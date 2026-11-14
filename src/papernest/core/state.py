@@ -297,6 +297,18 @@ class State:
             )
         return Watermark(field=field, last_scanned=last_scanned, history=history)
 
+    def watermark_import(
+        self, field: str, last_scanned: str | None, history: list[dict[str, Any]]
+    ) -> Watermark:
+        """整行导入（旧库迁移用）：history 原样存入，不像 watermark_put 那样追加一条。"""
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO scan_watermarks(field, last_scanned, history_json) "
+                "VALUES(?,?,?)",
+                (field, last_scanned, json.dumps(history, ensure_ascii=False)),
+            )
+        return Watermark(field=field, last_scanned=last_scanned, history=history)
+
     # ---- review_items ----
 
     def review_add(

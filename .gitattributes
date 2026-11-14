@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# 迁移夹具里有刻意保留 CRLF 的笔记，不能被换行规范化
+tests/fixtures/legacy_small/** -text

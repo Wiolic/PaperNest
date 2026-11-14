@@ -12,6 +12,7 @@ FORBIDDEN: dict[str, set[str]] = {
     "core": {"adapters", "services", "interfaces"},
     "adapters": {"services", "interfaces"},
     "services": {"interfaces"},
+    "migrate": {"adapters", "services", "interfaces"},
 }
 
 

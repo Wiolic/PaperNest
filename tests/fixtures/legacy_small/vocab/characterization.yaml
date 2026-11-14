@@ -1,0 +1,8 @@
+prefixes: [in situ, operando]
+methods:
+  - name: XRD
+    aliases: [PXRD, powder XRD]
+  - name: Raman
+    aliases: [Raman spectroscopy]
+  - name: SEM
+    aliases: []

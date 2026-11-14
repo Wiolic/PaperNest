@@ -1,0 +1,8 @@
+citekey,row_id,test_type,reaction,electrolyte,temperature_C,catalyst_loading_mg_cm2,current_density_ref_mA_cm2,overpotential_mV,cell_voltage_V,tafel_slope_mV_dec,stability_duration_h,degradation_rate,other_metrics,source_location
+2021-JACS-Cobalt-Oxide-Water-Splitting,2021-JACS-Cobalt-Oxide-Water-Splitting#1,half-cell,OER,1 M KOH,25,0.5,10,320,,58,100,,,Fig. 3
+2021-JACS-Cobalt-Oxide-Water-Splitting,2021-JACS-Cobalt-Oxide-Water-Splitting#2,half-cell,OER,1 M KOH,25,0.5,100,410,,,,,,Fig. 3
+2023-ACIE-Acidic-Oer-Review,2023-ACIE-Acidic-Oer-Review#1,MEA,OER,,80,,1000,,1.9,,500,,"note, with comma",Table 1
+2023-ACIE-Acidic-Oer-Review,2023-ACIE-Acidic-Oer-Review#2,MEA,OER,,60,,500,,1.8,,200,,,Table 2
+2020-AdvMater-Perovskite-Film-Stability,2020-AdvMater-Perovskite-Film-Stability#1,full-cell,,,25,,,,,,,,,Fig. 5
+2019-ACSCatal-Iridium-Oxide-Stability,2019-ACSCatal-Iridium-Oxide-Stability#1,half-cell,OER,0.5 M H2SO4,25,0.2,10,290,,,50,,,Fig. 1
+2018-XYZ-Missing-Paper,2018-XYZ-Missing-Paper#1,unknown,,,,,,,,,,,,
