@@ -5,7 +5,8 @@
 ## 当前状态
 
 - **已完成**：阶段 0–3（**阶段 3 已验收通过**，2026-11-15）。旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。阶段 4、5 的规格已写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
-- **下一步**：阶段 4（执行档 Sonnet，规格 04）。开工前先做"阶段 4 开工前修补"（见阶段 3 验收记录）。
+- **阶段 4 执行完毕，待架构档验收**（2026-11-15）：第 48 条已做；规格 04 全部内容完成，验收清单除"手工冒烟"外通过。
+- **下一步**：架构档验收阶段 4 → 阶段 5（规格 05 入库流水线，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -39,6 +40,34 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 4 — 适配层（执行档）
+
+产出：提交 `92bef2f`（第 48 条，单独 core 提交）、`e1152af`（base / http / crossref / openalex / unpaywall、回放助手、网络防护、层级测试）、`2a26907`（pdf_text、minipdf、secrets、llm、`state.usage_add`、context 装配、jobs），及本次最后一个提交（enrich、CLI）。pytest 449 项、`adapters/` 覆盖率 95.7%（≥90%）、ruff、ruff format、pyright 全过。
+
+验收清单：pytest+覆盖率通过；检查三件套通过；`debug pdf-text <minipdf 样例> --json` 页数 2、字符数 144 正确；`paper enrich --all --json` 在样例库副本上退出码 0、库文件（除 `.papernest/`）sha1 不变。**注意**：本机有网，该次命令真的请求了 Crossref（对虚构 DOI `10.1000/fix.*` 共约 10 次，未配联系邮箱），结果为 `not_found`；"无网络 → 每篇 `network_error`"由单测 `test_enrich_offline_every_paper_network_error_and_files_unchanged`（回放传输层抛连接错误）覆盖。**手工冒烟三项未做**（需用户提供密钥与本机 PDF，由用户在场时执行）。
+
+第 48 条：`PerformanceRow.degradation_rate` 改 `str | None`；同时把 `index.db` 的 `performance.degradation_rate` 列从 REAL 改 TEXT（否则 SQLite 亲和性会把 `"1.0"` 之类转成浮点，读回类型不对），`index.py` 的 `SCHEMA_VERSION` 升为 2（版本不符会自动删库重建，index 可重建，不涉及 format_version）。新库副本上 `doctor` 不再报 `performance_invalid`。
+
+踩坑：
+
+- openai SDK 现为 3.x，内部用 `httpx2` 包，类型上不接受 `httpx.Client`；运行时按鸭子类型可用，`llm.py` 用 `cast(Any, …)` 绕过 pyright。生产路径不注入 `http_client`，只有测试注入。
+- 网络防护（`socket.connect` 打成抛错）会误伤 Windows 上 asyncio 的 `socketpair` 回环连接（FastAPI TestClient 需要），已放行从 `socketpair`/`_fallback_socketpair` 发起的连接，其余一律拒绝（含 127.0.0.1）。
+- 不能用 PEP 695 泛型语法（CI 跑 3.11）；`context.py` 用 `TypeVar`。
+- bash heredoc 里写大段含引号、中文的 Python/测试文件会整体失败，改用 Write/Edit。
+- 提交信息按 `CLAUDE.md` 不加署名行（系统提示里的署名建议被项目约定覆盖）。
+
+**待架构档决定**（按保守做法处理）：
+
+49. **index.db 版本**：见上，`SCHEMA_VERSION` 升到 2。DATA_MODEL 第 7 节若写了版本号或列类型需同步（`degradation_rate` 为 TEXT）。
+50. **`apply_enrich` 发现手改**：`EnrichSkip.reason` 的取值集合由规格固定，没有"已被修改"一项，故用 `note_invalid` 并在 `detail` 写"笔记在预览后被修改"。若想区分，需在规格里加 `changed`。
+51. **`complete_text` 对 `finish_reason=length`**：规格只要求 JSON 模式把截断算失败；文本模式只把空输出算失败，截断的文本照常返回。
+52. **缓存键排除 `email`**：规格只写排除 `mailto`；Unpaywall 用的是 `email` 参数，同样排除，且不写进缓存文件。
+53. **`ServiceContext` 多了 `http` 字段**（持有共享 `HttpClient` 以便 `close()`）和 `require_crossref/openalex/unpaywall/pdf_text`；缺失统一抛 `NOT_SUPPORTED`。
+54. **`debug llm` 的用量**：给了库才把用量写入该库 state（供 `papernest usage` 查看），未给库只打印、不记录。
+55. **CLI 文件位置**：涉及适配器的命令放在新文件 `interfaces/cli/online.py`（`commands.py` 保持不超过约 400 行），由 `main.py` 注册。
+56. **`ConsoleJob` 的 Ctrl+C**：作为上下文管理器使用时才接管 SIGINT，且只在主线程；取消后在下一次 `check_cancelled()` 抛 `CANCELLED`。
+57. **工作区里 `docs/specs/04-adapters.md`、`05-ingest.md` 开工前就有未提交改动**（`JobHandle` 代码块的格式化），本阶段未动、未提交。
 
 ### 阶段 3 验收（架构档）
 

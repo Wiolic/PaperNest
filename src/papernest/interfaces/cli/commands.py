@@ -25,7 +25,7 @@ from papernest.migrate import legacy as legacy_migrate
 from papernest.migrate import report as migrate_report
 from papernest.migrate import verify as migrate_verify
 from papernest.services import doctor as doctor_service
-from papernest.services.context import ServiceContext
+from papernest.services.context import AdapterMode, ServiceContext
 
 JsonOpt = Annotated[bool, typer.Option("--json", help="以 JSON 输出（stdout 只有一个 JSON 文档）")]
 LibraryOpt = Annotated[
@@ -78,8 +78,10 @@ def _library_root(ctx: typer.Context, local: Path | None) -> Path:
 
 
 @contextmanager
-def _context(ctx: typer.Context, local: Path | None) -> Iterator[ServiceContext]:
-    sc = ServiceContext.open(_library_root(ctx, local))
+def _context(
+    ctx: typer.Context, local: Path | None, adapters: AdapterMode = "none"
+) -> Iterator[ServiceContext]:
+    sc = ServiceContext.open(_library_root(ctx, local), adapters=adapters)
     try:
         yield sc
     finally:
