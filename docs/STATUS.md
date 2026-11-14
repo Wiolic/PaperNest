@@ -4,8 +4,8 @@
 
 ## 当前状态
 
-- **已完成**：阶段 0、阶段 1、阶段 2（**已验收通过**）。阶段 4、5 的规格已提前写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
-- **下一步**：阶段 3（旧库迁移），执行档按 `docs/specs/03-migration.md` 先做**第 0 节核心层修补**，再写迁移工具。阶段 3 的真实库执行与 ★ 验收之后进入阶段 4。
+- **已完成**：阶段 0、阶段 1、阶段 2（**已验收通过**）。阶段 4、5 的规格已提前写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。阶段 3 进行中：规格 03 第 0 节 7 项核心修补已完成，旧笔记解析器（`migrate/legacy_parse.py`）已完成。
+- **下一步**：阶段 3 续做——`legacy_fixture`（`tests/fixtures/legacy_small/`）、字段映射与 `legacy.analyze`/`apply`（第 4–7 节）、`report.py`、`verify.py`、`migrate-legacy` 命令。阶段 3 的真实库执行与 ★ 验收之后进入阶段 4。
 - **新文献库位置**：未定。计划默认 `D:\Desktop\Reference\PaperNest-Library`，阶段 3 在真实库上执行前由用户确认。
 
 ## 待用户决定
@@ -37,6 +37,29 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 3 第一段 — 核心修补 + 旧笔记解析器（执行档）
+
+产出：提交 `71e9766`（规格 03 第 0 节 7 项，单独一个 `core` 提交）与 `migrate/legacy_parse.py` + `tests/unit/test_legacy_parse.py`（第 3 节规则逐条单测）、`tests/unit/test_core_fixes.py`（第 0 节测试）。pytest 340 项全过，ruff、pyright 无报错。样例库 `doctor --json` 修补前后逐字节相同。**未碰旧库，未运行迁移。**
+
+实现要点：
+
+- `state.py` `SCHEMA_VERSION` 升为 2；打开 v1 库时补 `jobs.heartbeat_at` 并升版本（新表由 `CREATE TABLE IF NOT EXISTS` 补）。
+- 样例库 `vocab/characterization.yaml` 用 `save()` 重生成，前缀变为映射形式（别名为空，保持 doctor 输出不变）。`Library.create` 写出的默认文件带三个前缀的别名。
+- `doctor` 新增 `doi_invalid`（warning），位置在 `duplicate_doi` 之后。
+- `normalize_doi` 依赖 `textsim.is_missing_doi`，故 `models` 现在 import `textsim`（均在 core 内，分层测试通过）。
+
+踩坑：
+
+- 仓库里 `.py` 是 CRLF，用 Python 脚本改文件时换行会保持 CRLF；`ruff format` 会统一。bash 里套多层 heredoc 写含引号的长脚本容易整体失败，改用 Write/Edit。
+- `ruff --fix` 会把 `while` 里的 if/elif 链自动合并成一个超长条件，需手动拆开。
+
+**待架构档决定**（规格 03 第 3 节没写清，按保守做法处理）：
+
+39. **列表值的 yaml 采纳条件**：`[...]` 的 `yaml.safe_load` 结果只有在"全是字符串"时才采用，否则（`yes`→True、`010`→8、`3`→3、`a: b`→映射）一律走回退切分以保留原文。后果是含纯数字关键词（如 `[2D, 3]`）的笔记会进"需人工看一眼"清单，数量可能比预期多。若报告里这类太多，可放宽为"整数按原文还原"。
+40. **无方括号的列表值**（`tags: a, b`）：规格未说，按回退路径逗号切分并记入"需人工看一眼"。
+41. **frontmatter 里既非空行也非 `键: 值` 的行**（如缩进续行）：解析器记入 `unparsed_lines`，分析阶段应判阻断（同"未知键"的不丢数据原则）；重复键记 `duplicate_keys`、后者覆盖前者，分析阶段是否阻断待定（建议警告）。
+42. **标量去引号只去一层，不做转义还原**（`"a\"b"` 保持反斜杠）。旧笔记是手拼字符串写出的，不应有转义；若真实库里出现再裁决。
 
 ### 阶段 2 验收 + 阶段 4、5 规格（架构档）
 
