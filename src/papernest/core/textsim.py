@@ -54,6 +54,15 @@ def title_similarity(a: str, b: str) -> float:
     return float(fuzz.ratio(na, nb)) / 100
 
 
+def normalize_journal_name(name: str) -> str:
+    """casefold、去首尾空格、去开头的 `the `、`&` 视同 `and`、连续空白压成一个空格。"""
+    s = name.casefold().replace("&", " and ")
+    s = re.sub(r"\s+", " ", s).strip()
+    if s.startswith("the "):
+        s = s[4:].strip()
+    return s
+
+
 def is_si_token(token: str) -> bool:
     t = token.lower()
     return t in SI_MARKERS or bool(SI_TOKEN_RE.match(t))

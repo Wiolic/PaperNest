@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import atomic_write
+from papernest.core.textsim import normalize_journal_name
 
 _ABBR_RE = re.compile(r"^[A-Za-z0-9]+$")
 
@@ -53,15 +54,6 @@ class MethodEntry(_Entry):
     name: str
     aliases: list[str] = Field(default_factory=list)
     parent: str | None = None
-
-
-def normalize_journal_name(name: str) -> str:
-    """casefold、去首尾空格、去开头的 `the `、`&` 视同 `and`、连续空白压成一个空格。"""
-    s = name.casefold().replace("&", " and ")
-    s = re.sub(r"\s+", " ", s).strip()
-    if s.startswith("the "):
-        s = s[4:].strip()
-    return s
 
 
 def _fold(s: str) -> str:

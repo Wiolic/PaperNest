@@ -13,7 +13,13 @@ FORBIDDEN: dict[str, set[str]] = {
     "adapters": {"services", "interfaces"},
     "services": {"interfaces"},
     "migrate": {"adapters", "services", "interfaces"},
+    "prompts": {"adapters", "services", "interfaces"},
 }
+
+# adapters 不得 import 的 core 模块
+ADAPTER_FORBIDDEN_CORE = {"index", "state", "vocab", "note_io", "citekey"}
+# adapters 内部允许互相 import 的模块
+ADAPTER_SHARED = {"base", "http"}
 
 
 def _imported_layers(path: Path) -> set[str]:
@@ -41,4 +47,34 @@ def test_layering() -> None:
             bad = _imported_layers(path) & forbidden
             if bad:
                 violations.append(f"{path.relative_to(SRC)} imports {sorted(bad)}")
+    assert not violations, "\n".join(violations)
+
+
+def _imported_modules(path: Path) -> set[str]:
+    mods: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            mods.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mods.add(node.module)
+            mods.update(f"{node.module}.{a.name}" for a in node.names)
+    return mods
+
+
+def test_adapters_rules() -> None:
+    violations: list[str] = []
+    for path in (SRC / "adapters").glob("*.py"):
+        me = path.stem
+        for mod in _imported_modules(path):
+            parts = mod.split(".")
+            if (
+                parts[:2] == ["papernest", "core"]
+                and len(parts) > 2
+                and parts[2] in ADAPTER_FORBIDDEN_CORE
+            ):
+                violations.append(f"{path.name} imports {mod}")
+            if parts[:2] == ["papernest", "adapters"] and len(parts) > 2:
+                other = parts[2]
+                if other != me and other not in ADAPTER_SHARED:
+                    violations.append(f"{path.name} imports {mod}")
     assert not violations, "\n".join(violations)

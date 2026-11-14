@@ -1,0 +1,340 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/abc.2024.001",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/abc.2024.001",
+     "type": "journal-article",
+     "title": [
+      "Hybrid <i>Membrane</i> Design   for  Electrolysis"
+     ],
+     "author": [
+      {
+       "given": "Ada",
+       "family": "Lovelace"
+      },
+      {
+       "name": "Fictional Consortium"
+      }
+     ],
+     "container-title": [
+      "Journal of Imaginary Chemistry"
+     ],
+     "short-container-title": [
+      "J. Imag. Chem."
+     ],
+     "volume": "12",
+     "issue": "3",
+     "page": "101-110",
+     "ISSN": [
+      "1234-5678"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2024,
+        3
+       ]
+      ]
+     },
+     "created": {
+      "date-parts": [
+       [
+        2023,
+        11,
+        2
+       ]
+      ]
+     },
+     "abstract": "<jats:p>An <jats:italic>abstract</jats:italic> here.</jats:p>",
+     "URL": "https://doi.org/10.5555/abc.2024.001"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/num.2024.9",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/num.2024.9",
+     "type": "journal-article",
+     "title": [
+      "Article Number Paper"
+     ],
+     "container-title": [
+      "Journal of Imaginary Chemistry"
+     ],
+     "article-number": "e0042",
+     "issued": {
+      "date-parts": [
+       [
+        2022
+       ]
+      ]
+     },
+     "created": {
+      "date-parts": [
+       [
+        2020,
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/missing.1",
+   "params": {}
+  },
+  "response": {
+   "status": 404,
+   "text": "not found"
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Hybrid Membrane Design for Electrolysis",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": [
+      {
+       "DOI": "10.5555/preprint.001",
+       "type": "posted-content",
+       "title": [
+        "Hybrid Membrane Design for Electrolysis"
+       ],
+       "author": [
+        {
+         "given": "Ada",
+         "family": "Lovelace"
+        },
+        {
+         "name": "Fictional Consortium"
+        }
+       ],
+       "container-title": [
+        "Journal of Imaginary Chemistry"
+       ],
+       "short-container-title": [
+        "J. Imag. Chem."
+       ],
+       "volume": "12",
+       "issue": "3",
+       "page": "101-110",
+       "ISSN": [
+        "1234-5678"
+       ],
+       "created": {
+        "date-parts": [
+         [
+          2023,
+          11,
+          2
+         ]
+        ]
+       },
+       "abstract": "<jats:p>An <jats:italic>abstract</jats:italic> here.</jats:p>",
+       "URL": "https://doi.org/10.5555/abc.2024.001"
+      },
+      {
+       "DOI": "10.5555/abc.2024.001",
+       "type": "journal-article",
+       "title": [
+        "Hybrid <i>Membrane</i> Design   for  Electrolysis"
+       ],
+       "author": [
+        {
+         "given": "Ada",
+         "family": "Lovelace"
+        },
+        {
+         "name": "Fictional Consortium"
+        }
+       ],
+       "container-title": [
+        "Journal of Imaginary Chemistry"
+       ],
+       "short-container-title": [
+        "J. Imag. Chem."
+       ],
+       "volume": "12",
+       "issue": "3",
+       "page": "101-110",
+       "ISSN": [
+        "1234-5678"
+       ],
+       "published-print": {
+        "date-parts": [
+         [
+          2024,
+          3
+         ]
+        ]
+       },
+       "created": {
+        "date-parts": [
+         [
+          2023,
+          11,
+          2
+         ]
+        ]
+       },
+       "abstract": "<jats:p>An <jats:italic>abstract</jats:italic> here.</jats:p>",
+       "URL": "https://doi.org/10.5555/abc.2024.001"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Only Preprints Exist Here",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": [
+      {
+       "DOI": "10.5555/preprint.001",
+       "type": "posted-content",
+       "title": [
+        "Only Preprints Exist Here"
+       ],
+       "author": [
+        {
+         "given": "Ada",
+         "family": "Lovelace"
+        },
+        {
+         "name": "Fictional Consortium"
+        }
+       ],
+       "container-title": [
+        "Journal of Imaginary Chemistry"
+       ],
+       "short-container-title": [
+        "J. Imag. Chem."
+       ],
+       "volume": "12",
+       "issue": "3",
+       "page": "101-110",
+       "ISSN": [
+        "1234-5678"
+       ],
+       "created": {
+        "date-parts": [
+         [
+          2023,
+          11,
+          2
+         ]
+        ]
+       },
+       "abstract": "<jats:p>An <jats:italic>abstract</jats:italic> here.</jats:p>",
+       "URL": "https://doi.org/10.5555/abc.2024.001"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Completely Unrelated Query Words",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": [
+      {
+       "DOI": "10.5555/abc.2024.001",
+       "type": "journal-article",
+       "title": [
+        "Hybrid <i>Membrane</i> Design   for  Electrolysis"
+       ],
+       "author": [
+        {
+         "given": "Ada",
+         "family": "Lovelace"
+        },
+        {
+         "name": "Fictional Consortium"
+        }
+       ],
+       "container-title": [
+        "Journal of Imaginary Chemistry"
+       ],
+       "short-container-title": [
+        "J. Imag. Chem."
+       ],
+       "volume": "12",
+       "issue": "3",
+       "page": "101-110",
+       "ISSN": [
+        "1234-5678"
+       ],
+       "published-print": {
+        "date-parts": [
+         [
+          2024,
+          3
+         ]
+        ]
+       },
+       "created": {
+        "date-parts": [
+         [
+          2023,
+          11,
+          2
+         ]
+        ]
+       },
+       "abstract": "<jats:p>An <jats:italic>abstract</jats:italic> here.</jats:p>",
+       "URL": "https://doi.org/10.5555/abc.2024.001"
+      }
+     ]
+    }
+   }
+  }
+ }
+]

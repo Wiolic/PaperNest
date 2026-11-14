@@ -1,0 +1,46 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.unpaywall.org/v2/10.5555/oa.2024.1",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "is_oa": true,
+    "best_oa_location": {
+     "url_for_pdf": "https://example.org/a.pdf",
+     "url": "https://example.org/a",
+     "license": "cc-by",
+     "host_type": "publisher"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.unpaywall.org/v2/10.5555/closed.1",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "is_oa": false,
+    "best_oa_location": null
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.unpaywall.org/v2/10.5555/none.1",
+   "params": {}
+  },
+  "response": {
+   "status": 404,
+   "text": "not found"
+  }
+ }
+]
