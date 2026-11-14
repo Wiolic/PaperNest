@@ -242,6 +242,7 @@ fields:
 `citekey,row_id,test_type,reaction,electrolyte,temperature_C,catalyst_loading_mg_cm2,current_density_ref_mA_cm2,overpotential_mV,cell_voltage_V,tafel_slope_mV_dec,stability_duration_h,degradation_rate,other_metrics,source_location`
 
 - `row_id` = `<citekey>#<n>`。`test_type` ∈ `half-cell` | `MEA` | `full-cell` | `unknown`。
+- 数值列（空单元格 = null）：`temperature_C`、`catalyst_loading_mg_cm2`、`current_density_ref_mA_cm2`、`overpotential_mV`、`cell_voltage_V`、`tafel_slope_mV_dec`、`stability_duration_h`。其余列为自由文本。`degradation_rate` 是文本（带单位或描述，如 `1.0 mV/h`、`0.15 mV/cycle`、`stable operation`），不是数值。
 - 每个 `citekey` 必须存在于 `notes/`（doctor 检查）。
 
 ## 7. index.db（可重建）

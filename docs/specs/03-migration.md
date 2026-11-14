@@ -112,7 +112,7 @@ papernest migrate-legacy --verify <旧库> <新库> [--json]
 
 1. 数量总览：笔记、主文件、SI、全文缓存、性能数据行、综述。
 2. 阻断级问题（有则不能 `--apply`）。
-3. 自动修正统计：frontmatter 引号修复数、type 归一、DOI 占位值清理、unmapped 拆分、performance citekey 修正。
+3. 自动修正统计：frontmatter 引号修复数（分两项计：旧 frontmatter 不是合法 YAML、靠容错解析读入的笔记数；标量值被去引号的笔记数）、type 归一、DOI 占位值清理、unmapped 拆分、performance citekey 修正。
 4. 警告清单（逐条带 citekey）。
 5. 需要用户决定的事项：词表外标签、期刊缩写冲突、疑似同义标签。
 6. 不迁移的内容清单。
@@ -142,7 +142,7 @@ papernest migrate-legacy --verify <旧库> <新库> [--json]
 
 1. `papernest migrate-legacy "D:\Desktop\Reference\PaperTrail" <新库> --report <仓库外的临时路径>`，把报告的第 2、5 节贴给用户。
 2. 有阻断级问题：停下，交回执行档修工具，不要手改数据。
-3. 无阻断：经用户同意后加 `--apply`。预期数字：笔记 406、`papers/` 文件 434（其中 SI 28）、全文缓存 406、性能数据 1047 行、综述 3。
+3. 无阻断：经用户同意后加 `--apply`。预期数字：笔记 406、`papers/` 文件 434（其中 SI 28）、全文缓存 406、性能数据 1047 行、主题综述文件（`topics/`）3。
 4. 跑 `papernest --library <新库> doctor`，把结果摘要贴给用户。
 5. 真实库的报告和数据**不进 git**。
 

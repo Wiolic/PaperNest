@@ -4,13 +4,15 @@
 
 ## 当前状态
 
-- **已完成**：阶段 0、阶段 1、阶段 2（**已验收通过**）。阶段 4、5 的规格已提前写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。阶段 3 工具已写完：核心修补、旧笔记解析器、`legacy_small` 夹具、`legacy.analyze/apply`、`report`、`verify`、`migrate-legacy` 命令，对夹具跑通 analyze→apply→verify（pytest 357 项全过）。**尚未在真实旧库上运行。**
-- **下一步**：阶段 3 第 11 节——杂务档（Haiku）在真实旧库上先只分析（`--report` 写到仓库外），把报告第 2、5 节给用户；无阻断且用户同意后 `--apply`；再由架构档做第 12 节验收。之后进入阶段 4。
-- **新文献库位置**：未定。计划默认 `D:\Desktop\Reference\PaperNest-Library`，阶段 3 在真实库上执行前由用户确认。
+- **已完成**：阶段 0–3（**阶段 3 已验收通过**，2026-11-15）。旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。阶段 4、5 的规格已写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
+- **下一步**：阶段 4（执行档 Sonnet，规格 04）。开工前先做"阶段 4 开工前修补"（见阶段 3 验收记录）。
 
 ## 待用户决定
 
-- 新文献库放在哪。
+- ~~新文献库放在哪~~：已在 `D:\Dev\papernest-library`（阶段 3 执行时定）。
+- 新库里需手改一处：`2019-NatEnergy-Poly-Aryl-Piperidinium-Membranes-HEMFC` 的 keywords 里 `"2", 2-trifluoroacetophenone` 应改回一项 `"2,2,2-trifluoroacetophenone"`（旧笔记无引号，逗号切分时被拆开）。
+- 新库 67 个 `unreviewed` 标签待确认（多数只出现 1 次，如 `体育经济学`、`白血病`，可考虑并入或删除）；3 组期刊缩写冲突（JMS/JMembrSci、JPCL/JPhysChemLett、JES/JElectrochemSoc）已按多数取用，citekey 未改。
+- `performance.csv` 有 16 行指向 4 个不存在的 citekey（旧数据里 citekey 写短了，如 `2023-Science-La-Mn-Co-Spinel-OER` 实际是 `…-OER-PEMWE`），原样保留，待用户或后续工具改。
 - 本地仓库文件夹仍叫 `D:\Dev\papertrail`，是否改成 `D:\Dev\papernest`（需在会话外改，改后 `.venv` 要重建）。
 - 旧 DeepSeek key 需要轮换（明文存在旧库的 `scripts/.local_config.json` 与 `.claude/settings.local.json`）。
 
@@ -37,6 +39,39 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 3 验收（架构档）
+
+**验收结论：阶段 3 通过。** 依据：
+
+- 迁移报告（执行时写在仓库外）：可迁移 406/406，无阻断；自动修正：容错解析 71 篇、去引号 0、type 归一 406、DOI 占位清理 11、unmapped 拆分 121、performance citekey 修正 28 行；列表回退 5 篇。
+- 本会话在新库的**副本**上复跑 `migrate-legacy --verify`（verify 会重建 index.db，故不在新库本体上跑）：11 项全过，含正文逐篇相等、434 个文件 sha256 相等、旧库 1835 个文件大小与 mtime 未变。
+- 抽查 10 篇，逐项比对旧/新 frontmatter 与 papers 文件：标题含冒号 ×4（`1992-PhysRevLett-State-Specific…`、`2012-ProcIEEE-Water-Electrolysis…`、`unknown-AdvFunctMater-MXene…`、`unknown-unknown-PDF-Heterogeneous…`）；`unknown-` 开头 ×2；带 SI ×3（两篇 `.docx` SI、一篇 `.pdf` SI）；带 unmapped ×5；列表回退 ×2；期刊缩写冲突 ×1（`2016-JElectrochemSoc-…`）。title、authors（取 `authors_full`）、year/journal 的 `unknown`→空、类型、方法、体系、表征拆分、si_files、added 均符合规格 03 第 4 节。**无数据丢失**，发现两处问题：
+  1. `2019-NatEnergy-Poly-Aryl-Piperidinium-Membranes-HEMFC` 的关键词 `2,2,2-trifluoroacetophenone` 被回退切分成 `"2", 2-trifluoroacetophenone`（旧笔记本身有歧义，已在"需人工看一眼"清单里）。其余 4 篇回退结果正确（方括号/星号项被正确加引号）。交用户手改，见"待用户决定"。
+  2. doctor 报 `performance_invalid` 216 行：全部因为 `degradation_rate` 被模型定成 float，而旧数据里这一列 216 个非空值**全是文本**（`1.0 mV/h`、`stable operation` 等）。数据本身没问题，是模型类型错了，见下方第 48 条。
+- 另：DOI 被 `normalize_doi` 转小写（如 `10.1109/JPROC…` → `10.1109/jproc…`）。DOI 不区分大小写，按第 27 条裁决接受。doctor 的 218 种 unmapped 写法、67 个 unreviewed 标签都是预期内的词表整理工作，不是迁移缺陷。
+
+**待决定第 39–47 条的裁决**：
+
+| 条 | 裁决 |
+|---|---|
+| 39 | 采纳。真实库只有 5 篇走列表回退，远少于担心的量，不放宽。 |
+| 40 | 采纳（无方括号列表走回退并记入清单）。真实库未出现。 |
+| 41 | 采纳：`unparsed_lines` 判阻断；重复键判**警告**、后者覆盖。真实库两者都未出现。 |
+| 42 | 采纳。真实库去引号计数为 0。 |
+| 43 | 采纳。verify 保留 core 层等价检查；真 doctor 由规格 03 第 11 节第 4 步在 CLI 层单独跑，两者互补，不让 migrate 依赖 services。 |
+| 44 | 关闭。真实库报告里没有 `characterization_vocab_unrecognized`，表征词表读出 63 项；台账导入 474 条、源文件已不存在跳过 236 条，结构识别正确。 |
+| 45 | 关闭。实现已不把"只因 `unmapped:` 而回退"的情形记入清单（报告里清单 5 条全是 keywords）。保持现状。 |
+| 46 | 采纳全部细节。 |
+| 47 | 采纳两个计数，已写进规格 03 第 8 节。 |
+
+**新增裁决**：
+
+48. **`PerformanceRow.degradation_rate` 改为 `str | None`**（从数值校验器列表里去掉）。DATA_MODEL 第 6 节已写明数值列清单，其余列为文本。属模型修正、不改文件格式，不递增 format_version。由执行档在阶段 4 开工前做，附测试：带单位的文本可读入；改后对新库副本跑 doctor 不再报 `performance_invalid`。
+
+**文档改动**：DATA_MODEL 第 6 节补列类型；规格 03 第 8 节写明引号修复的两个计数，第 11 节"综述 3"改为"主题综述文件 3"（报告里的"综述 85"是 type=review 的笔记数，两者不是一回事）。
+
+**阶段 4 开工前修补**：第 48 条。
 
 ### 阶段 3 第二段 — 迁移工具与全流程测试（执行档）
 
