@@ -1,4 +1,10 @@
-prefixes: [in situ, operando, ex situ]
+prefixes:
+- name: in situ
+  aliases: []
+- name: operando
+  aliases: []
+- name: ex situ
+  aliases: []
 methods:
 - name: XAS
   aliases: [XAFS]

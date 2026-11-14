@@ -7,18 +7,13 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from papernest.core.textsim import is_missing_doi
 
 CITEKEY_RE = re.compile(r"^(\d{4}|unknown)-[A-Za-z0-9]+-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$")
-
-_DOI_PREFIXES = (
-    "https://doi.org/",
-    "http://doi.org/",
-    "https://dx.doi.org/",
-    "http://dx.doi.org/",
-    "doi:",
-)
 
 
 class _Model(BaseModel):
@@ -47,20 +42,64 @@ class EntryType(StrEnum):
     OTHER = "other"
 
 
+_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+$")
+_DOI_PREFIX_RE = re.compile(
+    r"^(?:https?://(?:dx\.)?doi\.org/|(?:dx\.)?doi\.org/|doi\s*:\s*|doi\s+)", re.IGNORECASE
+)
+
+
+def _balanced_strip(s: str) -> str:
+    """去尾随的 `.,;:`，以及不成对的 `)`、`]`（`S0000-0000(00)00000-0` 的括号成对，保留）。"""
+    while s:
+        unpaired_paren = s[-1] == ")" and s.count(")") > s.count("(")
+        unpaired_bracket = s[-1] == "]" and s.count("]") > s.count("[")
+        if s[-1] in ".,;:" or unpaired_paren or unpaired_bracket:
+            s = s[:-1]
+        else:
+            break
+    return s
+
+
 def normalize_doi(raw: str | None) -> str | None:
-    """去前缀、转小写、去空白；空串返回 None。"""
-    if raw is None:
+    """DOI 的唯一归一化入口（DATA_MODEL 3.2）；占位值与空串返回 None。"""
+    if raw is None or is_missing_doi(raw):
         return None
-    s = raw.strip()
-    changed = True
-    while changed:
-        changed = False
-        for p in _DOI_PREFIXES:
-            if s.lower().startswith(p):
-                s = s[len(p) :].strip()
-                changed = True
-    s = s.lower()
-    return s or None
+    s = unquote(raw).strip().strip("<>\"'").strip()
+    while True:
+        m = _DOI_PREFIX_RE.match(s)
+        if not m:
+            break
+        s = s[m.end() :].strip()
+    s = _balanced_strip(s.strip()).lower()
+    if not s or is_missing_doi(s):
+        return None
+    return s
+
+
+def is_valid_doi(doi: str | None) -> bool:
+    return doi is not None and _DOI_RE.fullmatch(doi) is not None
+
+
+_STR_FIELDS = (
+    "citekey",
+    "title",
+    "journal",
+    "doi",
+    "volume",
+    "issue",
+    "pages",
+    "methods",
+    "system",
+)
+_LIST_FIELDS = (
+    "authors",
+    "tags",
+    "keywords",
+    "characterization",
+    "characterization_unmapped",
+    "related",
+    "si_files",
+)
 
 
 class Paper(_Model):
@@ -88,6 +127,25 @@ class Paper(_Model):
     related: list[str]
     si_files: list[str]
     added: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ints_to_str(cls, data: Any) -> Any:
+        """手写 `volume: 12`、`keywords: [2D, 3]` 合法：整数（非布尔）转字符串。"""
+        if not isinstance(data, dict):
+            return data
+
+        def conv(v: Any) -> Any:
+            return str(v) if isinstance(v, int) and not isinstance(v, bool) else v
+
+        out = dict(data)
+        for key in _STR_FIELDS:
+            if key in out:
+                out[key] = conv(out[key])
+        for key in _LIST_FIELDS:
+            if isinstance(out.get(key), list):
+                out[key] = [conv(x) for x in out[key]]
+        return out
 
     @field_validator("citekey")
     @classmethod
@@ -254,6 +312,7 @@ class IngestCfg(_Model):
     si_orphan_auto_threshold: float = 0.85
     si_orphan_report_threshold: float = 0.55
     crossref_title_threshold: float = 0.90
+    exclude_folder_names: list[str] = Field(default_factory=list)
 
 
 def _default_sections() -> list[SectionCfg]:

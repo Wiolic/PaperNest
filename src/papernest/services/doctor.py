@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from papernest.core.errors import PaperNestError
-from papernest.core.models import CITEKEY_RE, Note, PerformanceRow
+from papernest.core.models import CITEKEY_RE, Note, PerformanceRow, is_valid_doi
 from papernest.core.note_io import read_note
 from papernest.core.textsim import find_similar_titles
 from papernest.services.context import ServiceContext
@@ -153,6 +153,17 @@ def check(ctx: ServiceContext) -> DoctorReport:
     for doi, cks in sorted(by_doi.items()):
         if len(cks) > 1:
             add("duplicate_doi", "warning", f"DOI {doi} 被多篇使用", cks, doi=doi)
+
+    # 6b. doi_invalid —— 笔记校验不拒绝格式不对的 DOI，在这里提示
+    bad_doi = [ck for ck, n in notes.items() if n.paper.doi and not is_valid_doi(n.paper.doi)]
+    if bad_doi:
+        add(
+            "doi_invalid",
+            "warning",
+            f"{len(bad_doi)} 篇的 DOI 格式不合法",
+            bad_doi,
+            values={ck: notes[ck].paper.doi for ck in bad_doi},
+        )
 
     # 7. similar_titles
     threshold = lib.config.ingest.title_duplicate_threshold

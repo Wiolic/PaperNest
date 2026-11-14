@@ -14,21 +14,22 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import datetime
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, get_args
 
 from pydantic import BaseModel, ConfigDict
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS jobs(
     id TEXT PRIMARY KEY, kind TEXT, params_json TEXT, status TEXT,
     progress_done INTEGER, progress_total INTEGER, message TEXT,
-    result_json TEXT, error_json TEXT, created_at TEXT, started_at TEXT, finished_at TEXT);
+    result_json TEXT, error_json TEXT, created_at TEXT, started_at TEXT, finished_at TEXT,
+    heartbeat_at TEXT);
 CREATE TABLE IF NOT EXISTS job_logs(job_id TEXT, seq INTEGER, at TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS review_items(
     id TEXT PRIMARY KEY, kind TEXT, job_id TEXT, payload_json TEXT, status TEXT,
@@ -38,6 +39,9 @@ CREATE TABLE IF NOT EXISTS ingest_ledger(
     detail TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS scan_watermarks(
     field TEXT PRIMARY KEY, last_scanned TEXT, history_json TEXT);
+CREATE TABLE IF NOT EXISTS extract_cache(
+    sha256 TEXT, prompt_version TEXT, model TEXT, result_json TEXT, at TEXT,
+    PRIMARY KEY (sha256, prompt_version, model));
 CREATE TABLE IF NOT EXISTS wanted(
     id TEXT PRIMARY KEY, doi TEXT, title TEXT, journal TEXT, year INTEGER, category TEXT,
     source_field TEXT, status TEXT, detail TEXT, created_at TEXT, updated_at TEXT);
@@ -46,14 +50,27 @@ CREATE TABLE IF NOT EXISTS llm_usage(
     prompt_tokens INTEGER, completion_tokens INTEGER);
 """
 
-LedgerOutcome = Literal["ingested", "duplicate", "skipped", "error", "pending_review"]
-ReviewKind = Literal["duplicate", "doi_unverified", "si_pairing", "metadata_missing", "non_journal"]
+LedgerOutcome = Literal[
+    "ingested",
+    "duplicate",
+    "skipped",
+    "excluded",
+    "error",
+    "pending_review",
+    "in_progress",
+]
+ReviewKind = Literal[
+    "duplicate",
+    "doi_unverified",
+    "si_pairing",
+    "metadata_missing",
+    "non_journal",
+    "needs_ocr",
+]
 ReviewStatus = Literal["open", "resolved", "dismissed"]
 
-_LEDGER_OUTCOMES = frozenset({"ingested", "duplicate", "skipped", "error", "pending_review"})
-_REVIEW_KINDS = frozenset(
-    {"duplicate", "doi_unverified", "si_pairing", "metadata_missing", "non_journal"}
-)
+_LEDGER_OUTCOMES = frozenset(get_args(LedgerOutcome))
+_REVIEW_KINDS = frozenset(get_args(ReviewKind))
 
 
 class _Model(BaseModel):
@@ -92,7 +109,7 @@ def _now() -> str:
 
 
 def _bad(message: str, **details: Any) -> PaperNestError:
-    return PaperNestError(ErrorCode.INTERNAL, message, details)
+    return PaperNestError(ErrorCode.INVALID_ARGUMENT, message, details)
 
 
 def _not_yet(name: str, stage: int) -> NoReturn:
@@ -133,6 +150,9 @@ class State:
                         raise
                     time.sleep(0.05)
             row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            if row is not None and int(row[0]) < SCHEMA_VERSION:
+                self._upgrade(conn)
+                row = (str(SCHEMA_VERSION),)
             if row is None:
                 conn.execute(
                     "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)",
@@ -146,6 +166,19 @@ class State:
                 )
             self._conn = conn
             return conn
+
+    @staticmethod
+    def _upgrade(conn: sqlite3.Connection) -> None:
+        """旧版 state.db 的纯增量升级（新表已由 _SCHEMA 补建，这里补列并记版本）。"""
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+        if "heartbeat_at" not in cols:
+            try:
+                conn.execute("ALTER TABLE jobs ADD COLUMN heartbeat_at TEXT")
+            except sqlite3.OperationalError:
+                # 另一个连接刚好先补了
+                if "heartbeat_at" not in {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}:
+                    raise
+        conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
 
     def close(self) -> None:
         with self._lock:
@@ -352,11 +385,11 @@ class State:
             row = conn.execute("SELECT * FROM review_items WHERE id=?", (item_id,)).fetchone()
             if row is None:
                 raise PaperNestError(
-                    ErrorCode.INTERNAL, f"找不到审核条目：{item_id}", {"id": item_id}
+                    ErrorCode.REVIEW_NOT_FOUND, f"找不到审核条目：{item_id}", {"id": item_id}
                 )
             if row["status"] != "open":
                 raise PaperNestError(
-                    ErrorCode.INTERNAL,
+                    ErrorCode.REVIEW_CLOSED,
                     f"审核条目已处理（{row['status']}）：{item_id}",
                     {"id": item_id, "status": row["status"]},
                 )

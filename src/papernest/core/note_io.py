@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -18,6 +19,9 @@ from papernest.core.models import Note, Paper, Section, SectionCfg
 _RISKY_CHARS = set(':,#[]{}"')
 _RISKY_FIRST = set("-?:,[]{}#&*!|>'\"%@`")
 _ESCAPE_EXTRA = {"\x7f": "\\u007f", "\x85": "\\u0085", " ": "\\u2028", " ": "\\u2029"}
+
+
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _err(message: str, **details: Any) -> PaperNestError:
@@ -39,8 +43,21 @@ def _split_frontmatter(text: str) -> tuple[str, str]:
 
 def _split_sections(body: str, sections_cfg: list[SectionCfg]) -> list[Section]:
     raw: list[tuple[str, list[str]]] = [("", [])]
+    fence: tuple[str, int] | None = None  # (围栏字符, 开围栏长度)；未闭合则延续到文件末尾
     for line in body.split("\n"):
-        if line.startswith("## ") and line[3:].strip():
+        m = _FENCE_RE.match(line)
+        in_fence = fence is not None
+        if fence is None:
+            if m:
+                fence = (m.group(1)[0], len(m.group(1)))
+        elif (
+            m
+            and m.group(1)[0] == fence[0]
+            and len(m.group(1)) >= fence[1]
+            and not m.group(2).strip()
+        ):
+            fence = None
+        if not in_fence and line.startswith("## ") and line[3:].strip():
             raw.append((line[3:].strip(), []))
         else:
             raw[-1][1].append(line)

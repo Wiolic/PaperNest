@@ -19,6 +19,14 @@ class ErrorCode(StrEnum):
     LLM_OUTPUT_INVALID = "llm_output_invalid"
     EXTERNAL_SERVICE = "external_service"
     NOT_SUPPORTED = "not_supported"
+    INVALID_ARGUMENT = "invalid_argument"
+    CREDENTIALS_MISSING = "credentials_missing"
+    CREDENTIALS_INVALID = "credentials_invalid"
+    JOB_NOT_FOUND = "job_not_found"
+    REVIEW_NOT_FOUND = "review_not_found"
+    REVIEW_CLOSED = "review_closed"
+    SOURCE_MISSING = "source_missing"
+    CANCELLED = "cancelled"
     INTERNAL = "internal"
 
 

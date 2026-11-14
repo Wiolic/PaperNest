@@ -46,7 +46,17 @@ _DIRS = (
 _DEFAULT_VOCAB = {
     "tags.yaml": "tags: []\n",
     "journals.yaml": "journals: []\n",
-    "characterization.yaml": 'prefixes: ["in situ", "operando", "ex situ"]\nmethods: []\n',
+    # 与 vocab.DEFAULT_PREFIXES 经 Vocab.save() 写出的内容一致（有测试守护）
+    "characterization.yaml": (
+        "prefixes:\n"
+        "- name: in situ\n"
+        "  aliases: [in-situ, insitu, 原位]\n"
+        "- name: operando\n"
+        "  aliases: [工况下, 工况]\n"
+        "- name: ex situ\n"
+        "  aliases: [ex-situ, exsitu, 非原位, 离线]\n"
+        "methods: []\n"
+    ),
     "discovery.yaml": "fields: []\n",
 }
 

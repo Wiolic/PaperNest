@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import atomic_write
 
-DEFAULT_PREFIXES = ("in situ", "operando", "ex situ")
 _ABBR_RE = re.compile(r"^[A-Za-z0-9]+$")
 
 
@@ -36,6 +35,18 @@ class JournalEntry(_Entry):
     aliases: list[str] = Field(default_factory=list)
     top: bool = False
     unreviewed: bool = False
+
+
+class PrefixEntry(_Entry):
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+
+
+DEFAULT_PREFIXES = (
+    PrefixEntry(name="in situ", aliases=["in-situ", "insitu", "原位"]),
+    PrefixEntry(name="operando", aliases=["工况下", "工况"]),
+    PrefixEntry(name="ex situ", aliases=["ex-situ", "exsitu", "非原位", "离线"]),
+)
 
 
 class MethodEntry(_Entry):
@@ -102,7 +113,11 @@ _T = TypeVar("_T", bound=BaseModel)
 
 
 def _entries(path: Path, key: str, model: type[_T]) -> list[_T]:
-    raw = _read_yaml(path).get(key) or []
+    return _entries_from(_read_yaml(path), path, key, model)
+
+
+def _entries_from(data: dict[str, Any], path: Path, key: str, model: type[_T]) -> list[_T]:
+    raw = data.get(key) or []
     if not isinstance(raw, list):
         raise _vocab_error(f"{path.name} 的 {key} 应为列表", path=str(path))
     out: list[_T] = []
@@ -122,7 +137,7 @@ class Vocab:
         vocab_dir: Path,
         tags: list[TagEntry],
         journals: list[JournalEntry],
-        prefixes: list[str],
+        prefixes: list[PrefixEntry],
         methods: list[MethodEntry],
     ) -> None:
         self.vocab_dir = Path(vocab_dir)
@@ -138,16 +153,22 @@ class Vocab:
     def load(cls, vocab_dir: Path) -> Vocab:
         d = Path(vocab_dir)
         char = _read_yaml(d / "characterization.yaml")
-        prefixes = char.get("prefixes")
-        if prefixes is None:
-            prefixes = list(DEFAULT_PREFIXES)
-        if not isinstance(prefixes, list) or not all(isinstance(p, str) for p in prefixes):
-            raise _vocab_error("characterization.yaml 的 prefixes 应为字符串列表")
+        raw_prefixes = char.get("prefixes")
+        if raw_prefixes is None:
+            prefixes = [p.model_copy(deep=True) for p in DEFAULT_PREFIXES]
+        elif not isinstance(raw_prefixes, list):
+            raise _vocab_error("characterization.yaml 的 prefixes 应为列表")
+        else:
+            # 纯字符串等同于没有别名的映射
+            normalized = [{"name": p} if isinstance(p, str) else p for p in raw_prefixes]
+            prefixes = _entries_from(
+                {"prefixes": normalized}, d / "characterization.yaml", "prefixes", PrefixEntry
+            )
         return cls(
             d,
             _entries(d / "tags.yaml", "tags", TagEntry),
             _entries(d / "journals.yaml", "journals", JournalEntry),
-            list(prefixes),
+            prefixes,
             _entries(d / "characterization.yaml", "methods", MethodEntry),
         )
 
@@ -163,7 +184,7 @@ class Vocab:
             d / "characterization.yaml",
             _dump(
                 {
-                    "prefixes": list(self.prefixes),
+                    "prefixes": [p.model_dump() for p in self.prefixes],
                     "methods": [m.model_dump() for m in self.methods],
                 }
             ),
@@ -185,7 +206,7 @@ class Vocab:
         for m in self.methods:
             for key in (m.name, *m.aliases):
                 self._method_map.setdefault(_fold(key), m)
-        self._prefix_res = [(p, _prefix_regex(p)) for p in self.prefixes]
+        self._prefix_res = _prefix_patterns(self.prefixes)
 
     # ---- 标签 ----
 
@@ -263,7 +284,7 @@ class Vocab:
         for p, rx in self._prefix_res:
             m = rx.match(s)
             if m and s[m.end() :].strip():
-                prefix, rest = p, s[m.end() :].strip()
+                prefix, rest = p.name, s[m.end() :].strip()
                 break
         entry = self._method_map.get(_fold(rest))
         if entry is None:
@@ -277,7 +298,20 @@ class Vocab:
         }
 
 
-def _prefix_regex(prefix: str) -> re.Pattern[str]:
-    # `in situ` 也接受 `in-situ`、`insitu`、`In Situ`；前缀后须跟空格或连字符
-    words = [re.escape(w) for w in prefix.split()]
-    return re.compile(r"[\s\-]*".join(words) + r"[\s\-]+", re.IGNORECASE)
+def _prefix_patterns(prefixes: list[PrefixEntry]) -> list[tuple[PrefixEntry, re.Pattern[str]]]:
+    """每个前缀一条正则，名称与别名合并；长的写法在前，避免"原位"吃掉"非原位"的一部分。"""
+    out: list[tuple[PrefixEntry, re.Pattern[str]]] = []
+    for p in prefixes:
+        forms = sorted({p.name, *p.aliases}, key=len, reverse=True)
+        alts = []
+        for form in forms:
+            words = [re.escape(w) for w in form.split()]
+            if not words:
+                continue
+            body = r"[\s\-]*".join(words)
+            # 含非 ASCII（中文）的写法可与方法名粘连（"原位Raman"），其余须以空格或连字符隔开
+            glued = any(ord(c) > 127 for c in form)
+            alts.append(body + (r"[\s\-]*" if glued else r"[\s\-]+"))
+        if alts:
+            out.append((p, re.compile("(?:" + "|".join(alts) + ")", re.IGNORECASE)))
+    return out

@@ -13,16 +13,28 @@ WEB_DIST = Path(__file__).resolve().parents[2] / "web_dist"
 
 # 错误码到 HTTP 状态的映射；未列出的按 500
 _STATUS: dict[str, int] = {
+    ErrorCode.CREDENTIALS_MISSING: 400,
     ErrorCode.LIBRARY_NOT_FOUND: 404,
     ErrorCode.CITEKEY_NOT_FOUND: 404,
+    ErrorCode.JOB_NOT_FOUND: 404,
+    ErrorCode.REVIEW_NOT_FOUND: 404,
+    ErrorCode.SOURCE_MISSING: 404,
     ErrorCode.CITEKEY_EXISTS: 409,
-    ErrorCode.LOCKED: 423,
+    ErrorCode.LIBRARY_EXISTS: 409,
+    ErrorCode.FILE_EXISTS: 409,
+    ErrorCode.VOCAB_CONFLICT: 409,
+    ErrorCode.LIBRARY_FORMAT_TOO_NEW: 409,
+    ErrorCode.REVIEW_CLOSED: 409,
+    ErrorCode.CANCELLED: 409,
     ErrorCode.NOTE_INVALID: 422,
     ErrorCode.CITEKEY_INVALID: 422,
-    ErrorCode.LIBRARY_FORMAT_TOO_NEW: 409,
+    ErrorCode.CONFIG_INVALID: 422,
+    ErrorCode.INVALID_ARGUMENT: 422,
+    ErrorCode.LOCKED: 423,
     ErrorCode.NOT_SUPPORTED: 501,
     ErrorCode.EXTERNAL_SERVICE: 502,
     ErrorCode.LLM_OUTPUT_INVALID: 502,
+    ErrorCode.CREDENTIALS_INVALID: 502,
 }
 
 

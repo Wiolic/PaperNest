@@ -52,7 +52,7 @@ def test_sample_vocab_roundtrip_is_byte_stable(tmp_path: Path) -> None:
 def test_load_missing_dir_gives_empty_vocab(tmp_path: Path) -> None:
     v = Vocab.load(tmp_path / "nope")
     assert v.tags == [] and v.journals == [] and v.methods == []
-    assert v.prefixes == ["in situ", "operando", "ex situ"]
+    assert [x.name for x in v.prefixes] == ["in situ", "operando", "ex situ"]
 
 
 @pytest.mark.parametrize("bad", ["tags: 3", "- a", "tags:\n  - {name: x, bogus: 1}", "tags: [: ["])
