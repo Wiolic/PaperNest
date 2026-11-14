@@ -92,6 +92,14 @@ class Watermark(_Model):
     history: list[dict[str, Any]]
 
 
+class UsageSummaryRow(_Model):
+    tier: str
+    model: str
+    calls: int
+    prompt_tokens: int
+    completion_tokens: int
+
+
 class ReviewItem(_Model):
     id: str
     kind: ReviewKind
@@ -445,5 +453,51 @@ class State:
     def wanted_update(self, *args: Any, **kwargs: Any) -> NoReturn:
         _not_yet("wanted_update", 8)
 
-    def usage_add(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("usage_add", 5)
+    def usage_add(
+        self,
+        *,
+        at: datetime,
+        job_id: str | None,
+        tier: str,
+        model: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> None:
+        """记一次 LLM 往返的用量（参数用基本类型，core 不 import adapters）。"""
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO llm_usage(at, job_id, tier, model, prompt_tokens, completion_tokens) "
+                "VALUES(?,?,?,?,?,?)",
+                (
+                    at.replace(microsecond=0).isoformat(),
+                    job_id,
+                    tier,
+                    model,
+                    prompt_tokens,
+                    completion_tokens,
+                ),
+            )
+
+    def usage_summary(self, since: datetime | None = None) -> list[UsageSummaryRow]:
+        """按 tier + model 汇总。"""
+        sql = (
+            "SELECT tier, model, COUNT(*) AS calls, SUM(prompt_tokens) AS p, "
+            "SUM(completion_tokens) AS c FROM llm_usage"
+        )
+        args: tuple[str, ...] = ()
+        if since is not None:
+            sql += " WHERE at >= ?"
+            args = (since.replace(microsecond=0).isoformat(),)
+        sql += " GROUP BY tier, model ORDER BY tier, model"
+        with self._lock:
+            rows = self._connect().execute(sql, args).fetchall()
+        return [
+            UsageSummaryRow(
+                tier=r["tier"],
+                model=r["model"],
+                calls=r["calls"],
+                prompt_tokens=r["p"] or 0,
+                completion_tokens=r["c"] or 0,
+            )
+            for r in rows
+        ]

@@ -167,10 +167,36 @@ def test_concurrent_writes_no_lost_update(tmp_path: Path) -> None:
         lambda s: s.wanted_add(),
         lambda s: s.wanted_list(),
         lambda s: s.wanted_update(),
-        lambda s: s.usage_add(),
     ],
 )
 def test_reserved_interfaces_not_supported(state: State, call) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(PaperNestError) as ei:
         call(state)
     assert ei.value.code == ErrorCode.NOT_SUPPORTED
+
+
+def test_usage_add_and_summary(state: State) -> None:
+    from datetime import datetime
+
+    t = datetime(2026, 1, 2, 3, 4, 5)
+    state.usage_add(
+        at=t, job_id=None, tier="extract", model="m1", prompt_tokens=10, completion_tokens=2
+    )
+    state.usage_add(
+        at=t, job_id="j1", tier="extract", model="m1", prompt_tokens=5, completion_tokens=1
+    )
+    state.usage_add(
+        at=datetime(2025, 1, 1),
+        job_id=None,
+        tier="summarize",
+        model="m2",
+        prompt_tokens=7,
+        completion_tokens=3,
+    )
+    rows = {(r.tier, r.model): r for r in state.usage_summary()}
+    assert rows[("extract", "m1")].calls == 2
+    assert rows[("extract", "m1")].prompt_tokens == 15
+    assert rows[("summarize", "m2")].completion_tokens == 3
+    recent = state.usage_summary(since=datetime(2026, 1, 1))
+    assert [(r.tier, r.model) for r in recent] == [("extract", "m1")]
+    assert state.usage_summary(since=datetime(2030, 1, 1)) == []

@@ -4,11 +4,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, TypeVar
 
+from papernest.adapters.base import (
+    CrossrefClient,
+    LLMClient,
+    OpenAlexClient,
+    PdfTextExtractor,
+    UnpaywallClient,
+    UsageRecord,
+)
+from papernest.adapters.http import HttpClient
+from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import Index
 from papernest.core.library import Library
 from papernest.core.state import State
 from papernest.core.vocab import Vocab
+
+AdapterMode = Literal["none", "offline", "online"]
+T = TypeVar("T")
 
 
 @dataclass
@@ -17,24 +31,92 @@ class ServiceContext:
     index: Index
     state: State
     vocab: Vocab
-    # 适配器在阶段 3 以后以 Protocol 注入；本阶段一律为 None
-    llm: object | None = None
-    crossref: object | None = None
-    openalex: object | None = None
-    unpaywall: object | None = None
-    pdf_text: object | None = None
-    browser: object | None = None
+    llm: LLMClient | None = None
+    crossref: CrossrefClient | None = None
+    openalex: OpenAlexClient | None = None
+    unpaywall: UnpaywallClient | None = None
+    pdf_text: PdfTextExtractor | None = None
+    browser: object | None = None  # 阶段 8 再定类型
+    http: HttpClient | None = None
 
     @classmethod
-    def open(cls, root: Path) -> ServiceContext:
+    def open(cls, root: Path, *, adapters: AdapterMode = "none") -> ServiceContext:
         library = Library.open(root)
-        return cls(
+        ctx = cls(
             library=library,
             index=Index(library),
             state=State(library),
             vocab=Vocab.load(library.root / "vocab"),
         )
+        if adapters != "none":
+            ctx._install_adapters(online=adapters == "online")
+        return ctx
+
+    def _install_adapters(self, *, online: bool) -> None:
+        from papernest.adapters.pdf_text import PdfiumExtractor
+
+        self.pdf_text = PdfiumExtractor()
+        if not online:
+            return
+        from papernest.adapters import secrets
+        from papernest.adapters.crossref import CrossrefApi
+        from papernest.adapters.llm import OpenAICompatLLM
+        from papernest.adapters.openalex import OpenAlexApi
+        from papernest.adapters.unpaywall import UnpaywallApi
+
+        email = self.library.config.network.contact_email
+        http = HttpClient(cache_dir=self.library.state_dir / "cache", contact_email=email)
+        self.http = http
+        self.crossref = CrossrefApi(http)
+        self.openalex = OpenAlexApi(http, email)
+        self.unpaywall = UnpaywallApi(http, email)
+        key = secrets.get_llm_api_key()
+        if key:
+            self.llm = OpenAICompatLLM(self.library.config.llm, key, usage_sink=self._record_usage)
+
+    def _record_usage(self, rec: UsageRecord) -> None:
+        self.state.usage_add(
+            at=rec.at,
+            job_id=rec.job_id,
+            tier=rec.tier,
+            model=rec.model,
+            prompt_tokens=rec.prompt_tokens,
+            completion_tokens=rec.completion_tokens,
+        )
+
+    # ---- 适配器缺失时的统一报错 ----
+
+    def require_llm(self) -> LLMClient:
+        if self.llm is None:
+            raise PaperNestError(
+                ErrorCode.CREDENTIALS_MISSING,
+                "未设置 LLM 密钥：运行 `papernest config set-key` 或设置环境变量 "
+                "PAPERNEST_LLM_API_KEY",
+            )
+        return self.llm
+
+    def require_crossref(self) -> CrossrefClient:
+        return _need(self.crossref, "Crossref 客户端")
+
+    def require_openalex(self) -> OpenAlexClient:
+        return _need(self.openalex, "OpenAlex 客户端")
+
+    def require_unpaywall(self) -> UnpaywallClient:
+        return _need(self.unpaywall, "Unpaywall 客户端")
+
+    def require_pdf_text(self) -> PdfTextExtractor:
+        return _need(self.pdf_text, "PDF 文字抽取")
 
     def close(self) -> None:
+        if self.http is not None:
+            self.http.close()
         self.index.close()
         self.state.close()
+
+
+def _need(value: T | None, what: str) -> T:
+    if value is None:
+        raise PaperNestError(
+            ErrorCode.NOT_SUPPORTED, f"当前运行方式没有装配{what}", {"adapter": what}
+        )
+    return value

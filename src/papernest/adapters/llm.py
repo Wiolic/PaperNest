@@ -1,0 +1,222 @@
+"""OpenAI 兼容的 LLM 客户端（规格 04 第 5 节）。
+
+密钥卫生：api_key 只交给 SDK，不进异常消息、details、日志与 repr；
+对外抛的错误只带状态码，不带 SDK 异常原文。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any, cast
+
+import httpx
+from pydantic import ValidationError
+
+from papernest.adapters.base import M, Tier, UsageRecord
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.models import LlmCfg
+
+log = logging.getLogger(__name__)
+
+_RETRY_STATUS = {429, 500, 502, 503, 504}
+_BACKOFF = (2.0, 4.0, 8.0, 16.0)
+_MAX_WAIT = 60.0
+_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+
+
+class LLMOutputError(PaperNestError):
+    def __init__(self, message: str, details: dict[str, Any]) -> None:
+        super().__init__(ErrorCode.LLM_OUTPUT_INVALID, message, details)
+
+
+def _strip_fence(s: str) -> str:
+    s = s.strip()
+    m = _FENCE_RE.match(s)
+    return m.group(1).strip() if m else s
+
+
+def _retry_after(headers: Any) -> float:
+    try:
+        return max(0.0, float(headers.get("retry-after", "")))
+    except (ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+class OpenAICompatLLM:
+    def __init__(
+        self,
+        cfg: LlmCfg,
+        api_key: str,
+        *,
+        usage_sink: Callable[[UsageRecord], None] | None = None,
+        http_client: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        max_retries: int = 4,
+    ) -> None:
+        try:
+            import openai
+        except ImportError as e:
+            raise PaperNestError(
+                ErrorCode.NOT_SUPPORTED,
+                "缺少依赖 openai，请运行 `uv sync --extra llm` 安装",
+                {"package": "openai"},
+            ) from e
+        self._openai = openai
+        self._cfg = cfg
+        self._client = openai.OpenAI(
+            api_key=api_key,
+            base_url=cfg.base_url,
+            timeout=float(cfg.timeout_seconds),
+            max_retries=0,
+            # openai 3.x 声明的是 httpx2 的 Client 类型；运行时按鸭子类型使用
+            http_client=cast(Any, http_client),
+        )
+        self._sink = usage_sink
+        self._sleep = sleep
+        self._max_retries = max_retries
+        self._sem = threading.BoundedSemaphore(max(1, cfg.max_concurrency))
+
+    def __repr__(self) -> str:
+        return f"OpenAICompatLLM(base_url={self._cfg.base_url!r})"
+
+    # ---- 一次 HTTP 往返（含重试） ----
+
+    def _model(self, tier: Tier) -> str:
+        return self._cfg.model_extract if tier == "extract" else self._cfg.model_summarize
+
+    def _record(self, tier: Tier, model: str, usage: Any, job_id: str | None) -> None:
+        if self._sink is None or usage is None:
+            return
+        try:
+            self._sink(
+                UsageRecord(
+                    at=datetime.now(),
+                    tier=tier,
+                    model=model,
+                    prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+                    completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+                    job_id=job_id,
+                )
+            )
+        except Exception:  # sink 出错不影响主流程
+            log.warning("记录 LLM 用量失败", exc_info=False)
+
+    def _chat(
+        self,
+        tier: Tier,
+        messages: list[dict[str, str]],
+        *,
+        json_mode: bool,
+        job_id: str | None,
+    ) -> tuple[str, str | None]:
+        openai = self._openai
+        model = self._model(tier)
+        kwargs: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0}
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        last_status: int | None = None
+        for attempt in range(self._max_retries + 1):
+            wait = 0.0
+            try:
+                with self._sem:
+                    resp = self._client.chat.completions.create(**kwargs)
+            except openai.APIStatusError as e:
+                status = e.status_code
+                last_status = status
+                if status in (401, 403):
+                    raise PaperNestError(
+                        ErrorCode.CREDENTIALS_INVALID,
+                        "LLM 密钥无效或无权限，请检查密钥",
+                        {"status": status},
+                    ) from None
+                if status not in _RETRY_STATUS:
+                    raise PaperNestError(
+                        ErrorCode.EXTERNAL_SERVICE,
+                        f"LLM 服务返回错误状态 {status}",
+                        {"status": status},
+                    ) from None
+                wait = _retry_after(e.response.headers)
+            except (openai.APIConnectionError, openai.APITimeoutError):
+                last_status = None
+            else:
+                choice = resp.choices[0]
+                self._record(tier, model, resp.usage, job_id)
+                return choice.message.content or "", choice.finish_reason
+            if attempt == self._max_retries:
+                break
+            base = _BACKOFF[min(attempt, len(_BACKOFF) - 1)]
+            self._sleep(min(_MAX_WAIT, max(base, wait)))
+        raise PaperNestError(
+            ErrorCode.EXTERNAL_SERVICE,
+            "LLM 服务多次重试后仍失败（限流、超时或服务端错误）",
+            {"status": last_status},
+        )
+
+    # ---- 对外接口 ----
+
+    def complete_json(
+        self,
+        tier: Tier,
+        system: str,
+        user: str,
+        schema: type[M],
+        *,
+        job_id: str | None = None,
+    ) -> M:
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        errors: list[str] = []
+        raw = ""
+        for round_no in range(2):
+            raw, finish = self._chat(tier, messages, json_mode=True, job_id=job_id)
+            problem: str | None = None
+            if finish == "length":
+                problem = "输出被截断（超过长度上限）"
+            else:
+                try:
+                    return schema.model_validate(json.loads(_strip_fence(raw)))
+                except json.JSONDecodeError as e:
+                    problem = f"JSON 解析失败：{e}"
+                except ValidationError as e:
+                    problem = f"字段校验失败：{e}"
+            errors.append(problem)
+            if round_no == 0:
+                messages = [
+                    *messages,
+                    {"role": "assistant", "content": raw},
+                    {
+                        "role": "user",
+                        "content": f"上一次输出不合法：{problem[:1500]}。"
+                        "只输出修正后的完整 JSON 对象。",
+                    },
+                ]
+        raise LLMOutputError(
+            "LLM 输出不符合要求的格式",
+            {"errors": errors, "raw_excerpt": raw[:2000]},
+        )
+
+    def complete_text(
+        self, tier: Tier, system: str, user: str, *, job_id: str | None = None
+    ) -> str:
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        errors: list[str] = []
+        raw = ""
+        for _ in range(2):
+            raw, _ = self._chat(tier, messages, json_mode=False, job_id=job_id)
+            if raw.strip():
+                return raw
+            errors.append("输出为空")
+        raise LLMOutputError(
+            "LLM 没有给出可用的文本输出", {"errors": errors, "raw_excerpt": raw[:2000]}
+        )
