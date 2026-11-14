@@ -9,6 +9,20 @@
 - 不读取 `scripts/.local_config.json`、`.claude/` 下任何文件。
 - 新库目标目录必须不存在或为空，否则拒绝执行。
 
+## 0. 开工前：核心层修补（来自阶段 2 验收）
+
+这些改动影响迁移写出的数据，必须在写迁移工具之前完成，单独提交（范围 `core`）。依据是 `STATUS.md` 待决定第 11–38 条的裁决与更新后的 `DATA_MODEL.md`。
+
+1. **错误码**：`ErrorCode` 增加 `INVALID_ARGUMENT`、`CREDENTIALS_MISSING`、`CREDENTIALS_INVALID`、`JOB_NOT_FOUND`、`REVIEW_NOT_FOUND`、`REVIEW_CLOSED`、`SOURCE_MISSING`、`CANCELLED`。`interfaces/api/app.py` 的映射按 ARCHITECTURE 第 7 节的表补全；加一条测试：除 `INTERNAL` 外每个 `ErrorCode` 都在映射表里。`state.py` 里"非法取值"改用 `INVALID_ARGUMENT`（原为 `INTERNAL`）；`review_resolve` 对已处理条目改抛 `REVIEW_CLOSED`。
+2. **note_io**：切小节时跳过围栏代码块（DATA_MODEL 3.1）。测试：小节内容含 ```` ``` ```` 围栏、围栏里有 `## x` 行，往返不变量成立且小节数不变；未闭合的围栏延续到文件末尾。
+3. **models 宽松规则**：str 与 list[str] 字段接受 YAML 整数并转字符串（DATA_MODEL 3.2）。布尔、浮点仍拒绝。测试含 `volume: 12`、`keywords: [2D, 3]`。
+4. **DOI 归一化**：`normalize_doi` 按 DATA_MODEL 3.2 重写（URL 解码、多种前缀、尾随标点与不成对括号、占位值 → None），`Paper.doi` 校验器使用它；新增 `is_valid_doi`。`doctor` 增加 `doi_invalid`（warning）。测试覆盖 `https://doi.org/10.1/ABC.`、`doi:10.1/x)`、`10.1016/S0000-0000(00)00000-0`（括号成对，保留）、`N/A`、`%2F` 编码。样例库不改，doctor 对样例库的期望输出不变。
+5. **表征方法前缀**：`characterization.yaml` 的 `prefixes` 改为 `{name, aliases}`，兼容纯字符串；支持中文前缀与粘连写法（`原位Raman` → `in situ Raman`，`工况下 XAS` → `operando XAS`，`非原位XPS` → `ex situ XPS`）；`Library.create` 写出的默认 `characterization.yaml` 带 DATA_MODEL 第 5 节示例里的三个前缀与别名（`methods: []`）；样例库词表用 `save()` 重新生成并保持往返字节不变的测试。
+6. **配置**：`IngestCfg` 增加 `exclude_folder_names: list[str] = []`。
+7. **state.db**：按 DATA_MODEL 第 8 节——台账 `outcome` 增加 `excluded`、`in_progress`；审核 `kind` 增加 `needs_ocr`；`jobs` 增加 `heartbeat_at` 列；新建 `extract_cache` 表（本阶段只建表，读写接口阶段 5 做）。`schema_version` 加 1，打开旧版 state.db 时自动补列补表（测试：先用旧建表语句造一个库，再用新代码打开）。
+
+完成后 pytest、ruff、pyright 全过，`doctor` 对样例库的输出与阶段 2 验收时相同。
+
 ## 1. 命令
 
 ```
@@ -75,7 +89,9 @@ papernest migrate-legacy --verify <旧库> <新库> [--json]
 | `scripts/top_journals.txt` | `vocab/journals.yaml` | 见第 7 节 |
 | `scripts/.scan_state.json` | `state.db` 的 `scan_watermarks` | 字段 → 行，`history` 原样存 JSON |
 | `inbox/*.pdf` 等 | `inbox/` | 复制（不含 `.meta_cache/`） |
-| `scripts/.ingest_state.json` | `state.db` 的 `ingest_ledger` | 旧 key 是绝对路径，源文件若仍存在则算 sha256 入账；不存在的跳过并计数 |
+| `scripts/.ingest_state.json` | `state.db` 的 `ingest_ledger` | 旧 key 是绝对路径，源文件若仍存在则算 sha256 入账；不存在的跳过并计数。状态映射：`done`→`ingested`、`skipped_duplicate`→`duplicate`、`skipped_non_journal`→`skipped`（`detail` 写 `non_journal`）、`excluded_by_user`→`excluded`、`error`→`error`；其他值不导入，计入报告。`original_name` 取旧路径的文件名，`citekey` 照抄（为空则 null） |
+
+`papernest.toml` 由 `Library.create` 生成后，把 `[ingest].exclude_folder_names` 设为 `["电镜资料"]`（LEGACY R08），库名取 `PaperNest 文献库`；其余用默认值。
 
 **不迁移**：`notes-readable/`、`library.bib`、`INDEX.md`、`KEYWORDS.md`、`exports/`、`scripts/`、`github_upload*/`、`prompts/`、`schema/`、`templates/`、其余状态文件。报告里列出这份清单。
 

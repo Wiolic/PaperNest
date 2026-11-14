@@ -19,17 +19,20 @@
 interfaces/   api  cli  mcp  web(前端构建产物)
      │  只调用 services，不直接碰 core 的写操作
 services/     ingest dedupe si_pairing review acquire discovery citations topics
-              performance regenerate exports maintenance doctor word jobs
+              performance regenerate exports maintenance enrich doctor word jobs
      │  调用 adapters 和 core
-adapters/     llm crossref openalex unpaywall pdf_text secrets browser
-     │  只依赖 core.models 和第三方库，互不依赖
+adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser
+     │  只依赖 core 的纯模块与第三方库；除 base、http 外互不依赖
 core/         models note_io library index state vocab citekey textsim
               不依赖上面任何一层，不做网络访问
 ```
 
 规则：
 
-- 依赖只能向下。`core` 不 import `adapters`/`services`；`adapters` 之间不互相 import。
+- 依赖只能向下。`core` 不 import `adapters`/`services`；`adapters` 之间不互相 import，例外是共享的 `adapters.base`（Protocol 与数据类）和 `adapters.http`。
+- `adapters` 只可 import core 的纯模块：`core.models`、`core.errors`、`core.textsim`，以及 `core.library` 的模块级函数 `atomic_write`；不得使用 `Library`、`Index`、`State`、`Vocab` 实例（需要的东西由服务层以参数传入，例如缓存目录、联系邮箱、用量回调）。
+- `prompts/` 只依赖 `core.models`，被 `services` 使用。
+- `core` 内部可以直接调用模块级 `atomic_write`（`note_io` 即如此）；`services` 写文件一律经 `Library` 的方法。
 - 入口层不含业务逻辑：参数解析、调服务、格式化输出，仅此而已。
 - 所有对外部世界的访问（网络、LLM、Word、浏览器、系统凭据）都在 `adapters/` 或 `services/word`，并以 Protocol 接口注入服务，测试里用假实现替换。
 - `papernest.migrate` 是独立的一次性工具，只依赖 `core`。
@@ -43,11 +46,11 @@ papernest/                      仓库根
     __init__.py  __main__.py
     core/        models.py note_io.py library.py index.py state.py
                  vocab.py citekey.py textsim.py errors.py
-    adapters/    llm.py crossref.py openalex.py unpaywall.py
-                 pdf_text.py secrets.py browser.py http.py
+    adapters/    base.py http.py llm.py crossref.py openalex.py unpaywall.py
+                 pdf_text.py secrets.py browser.py
     services/    <上面列出的每个服务一个模块>  context.py
     prompts/     <每个 LLM 任务一个模块：system 模板 + pydantic 返回模型>
-    interfaces/  api/ (app.py routers/) cli/ (main.py commands/) mcp/ (server.py)
+    interfaces/  api/ (app.py routers/) cli/ (main.py commands.py → 超过约 400 行时拆成 commands/ 包) mcp/ (server.py)
     migrate/     legacy.py legacy_parse.py report.py verify.py
     web_dist/    前端构建产物（打包进 wheel，不进 git）
   web/           前端源码 (React + TypeScript + Vite)
@@ -60,11 +63,11 @@ papernest/                      仓库根
 
 | 模块 | 职责 |
 |---|---|
-| `models` | pydantic v2 模型：`Paper`（frontmatter）、`Note`（Paper + 正文各节）、`Attachment`、`PerformanceRow`、`ReviewItem`、`Job` 等。所有校验规则集中在这里。 |
+| `models` | pydantic v2 模型：`Paper`（frontmatter）、`Note`（Paper + 正文各节）、`Attachment`、`PerformanceRow`、`LibraryConfig` 等笔记与库文件的模型；DOI 归一化 `normalize_doi`。所有笔记校验规则集中在这里。 |
 | `note_io` | 笔记文件的读与写。读用 YAML 解析器，写用确定性输出（字段顺序固定、LF、UTF-8 无 BOM）。同一份 `Note` 写出的字节永远相同。 |
 | `library` | 库的目录布局、路径计算、打开与创建、`papernest.toml` 读写、原子写（临时文件 + `os.replace`）、库级写锁、回收区。按 citekey 找文件一律精确匹配，禁止前缀通配。 |
 | `index` | SQLite 索引（含 FTS5）。可随时删除重建；按笔记文件的大小 + mtime + 内容哈希做增量同步。只读查询接口供服务层使用。 |
-| `state` | 不可重建的运行状态：任务、审核队列、入库台账（以源文件 sha256 为键）、扫描水位、LLM 用量。 |
+| `state` | 不可重建的运行状态：任务、审核队列、入库台账（以源文件 sha256 为键）、抽取缓存、扫描水位、LLM 用量。行模型（`LedgerEntry`、`ReviewItem`、`JobRecord`、`Watermark` 等）定义在 `state.py` 内。 |
 | `vocab` | 标签词表、期刊表（全名、缩写、别名、是否顶刊）、表征方法词表、查新分类规则的加载、校验与归一化。 |
 | `citekey` | 生成（年份-期刊缩写-提炼标题）、校验、撞名加后缀。 |
 | `textsim` | 标题与文件名的归一化和相似度。全系统只有这一份实现，阈值来自库配置。 |
@@ -77,12 +80,16 @@ papernest/                      仓库根
 | `crossref` `openalex` `unpaywall` | 基于共享的 `http` 模块（httpx、礼貌限速、磁盘缓存到 `.papernest/cache/`）。联系邮箱从配置读，默认不带。 |
 | `pdf_text` | PDF 文本抽取（pypdfium2）与 docx 文本抽取。返回文本 + 是否疑似扫描件。 |
 | `secrets` | 通过 `keyring` 读写系统凭据库。环境变量 `PAPERNEST_LLM_API_KEY` 优先。任何地方都不把密钥写入库目录、日志或任务记录。 |
-| `browser` | Playwright 驱动系统自带 Edge（`channel="msedge"`，持久化用户目录在 `.papernest/browser/`）。只提供"打开登录窗口""带会话取回一个 URL 的 PDF"两件事。 |
+| `browser` | Playwright 驱动系统自带 Edge（`channel="msedge"`，持久化用户目录在 `.papernest/browser/`）。只提供"打开登录窗口""带会话取回一个 URL 的 PDF"两件事。阶段 8 实现，规格见 08。 |
+| `base` | 各适配器的 Protocol 与返回数据类（`WorkMeta`、`PdfText`、`OaResult`、`UsageRecord` …），服务层与测试替身都以它为准。 |
+| `http` | 共享 HTTP 客户端：httpx、按主机的最小请求间隔、磁盘缓存、User-Agent。 |
+
+细节见 `specs/04-adapters.md`。
 
 ## 6. 服务层约定
 
 - 每个服务模块导出若干纯函数，第一个参数是 `ctx: ServiceContext`。`ServiceContext` 持有打开的库、索引、状态库、词表和各适配器实例。入口层负责构造它。
-- 耗时操作（涉及 LLM、网络、批量文件）写成任务函数：`def run(ctx, params, job: JobHandle) -> Result`。`JobHandle` 提供 `progress(done, total, message)`、`log(text)`、`check_cancelled()`。
+- 耗时操作（涉及 LLM、网络、批量文件）写成任务函数：`def run(ctx, params, job: JobHandle) -> Result`。`JobHandle` 提供 `progress(done, total, message)`、`log(text)`、`check_cancelled()`。`JobHandle` 协议在阶段 4 定义（`services/jobs.py`），后台执行器在阶段 5 实现，见 `specs/05-ingest.md` 第 2 节。
   - API 下由 `services.jobs` 的后台线程池执行，状态落 `state`，可查询、可取消、进程重启后未完成的标记为 `interrupted` 并可续跑。
   - CLI 下同一个函数同步执行，进度打到终端。
 - 修改库的操作分两步：`plan_*` 返回将要发生的变更清单（预览），`apply_*` 执行。API 与 CLI 默认只预览，显式确认才执行。
@@ -95,14 +102,25 @@ papernest/                      仓库根
 
 - 前缀 `/api/v1`，FastAPI 自动生成 OpenAPI。只监听 `127.0.0.1`。
 - 启动时生成随机会话令牌，注入到前端页面；API 校验令牌与 `Host` 头，防止其他网页跨站调用本机服务。CLI/MCP 不经过 HTTP，不需要令牌。
-- 错误统一为 `{"error": {"code": "...", "message": "...", "details": {...}}}`，`code` 取自 `core.errors` 的枚举。
+- 错误统一为 `{"error": {"code": "...", "message": "...", "details": {...}}}`，`code` 取自 `core.errors` 的枚举。错误码到 HTTP 状态的映射只在 `interfaces/api/app.py` 维护一份，取值如下（表外的码一律 500）：
+
+| 状态 | 错误码 |
+|---|---|
+| 400 | `credentials_missing` |
+| 404 | `library_not_found`、`citekey_not_found`、`job_not_found`、`review_not_found`、`source_missing` |
+| 409 | `citekey_exists`、`library_exists`、`file_exists`、`vocab_conflict`、`library_format_too_new`、`review_closed`、`cancelled` |
+| 422 | `note_invalid`、`citekey_invalid`、`config_invalid`、`invalid_argument` |
+| 423 | `locked` |
+| 501 | `not_supported` |
+| 502 | `external_service`、`llm_output_invalid`、`credentials_invalid` |
 - 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送。
 - 静态前端由同一服务托管在 `/`。
 
 ### CLI
 
-- Typer。命令按名词分组：`papernest library|paper|ingest|review|discover|acquire|cite|topic|export|doctor|word|job|config|serve|mcp|migrate-legacy`。
-- 每条命令支持 `--json`（机器可读，stdout 只有一个 JSON 文档）和 `--library <路径>`（否则读环境变量 `PAPERNEST_LIBRARY`，再否则读用户级配置里的默认库）。
+- Typer。命令按名词分组：`papernest library|paper|ingest|review|discover|acquire|cite|topic|export|doctor|word|job|config|debug|serve|mcp|migrate-legacy`。`debug` 只放开发调试命令（直接调 LLM、抽 PDF 文字、查 Crossref），不承担业务。
+- 每条命令支持 `--json`（机器可读，stdout 只有一个 JSON 文档）和 `--library <路径>`（全局或子命令后均可，局部优先；否则读环境变量 `PAPERNEST_LIBRARY`，再否则读用户级配置里的默认库——用户级配置文件在阶段 6 规格里定）。
+- 出错时退出码 1；`--json` 下错误体 `{"error": {...}}` 写 stdout，否则错误信息写 stderr。
 - 会修改库的命令默认预览，加 `--apply` 才执行。
 
 ### MCP

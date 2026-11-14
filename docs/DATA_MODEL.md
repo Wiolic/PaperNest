@@ -61,6 +61,7 @@ si_filename_min_chars = 10
 si_orphan_auto_threshold = 0.85
 si_orphan_report_threshold = 0.55
 crossref_title_threshold = 0.90
+exclude_folder_names = []     # 扫描来源时整体跳过的文件夹名（精确匹配，不区分大小写）
 
 [note]
 language = "zh"
@@ -104,6 +105,8 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 
 - 正文是 Markdown。按 `papernest.toml` 的 `[note].sections` 顺序排列二级标题。读取时未知的二级标题原样保留在末尾（用户手写的额外小节不能丢）。
 - 小节内容允许为空字符串。
+- 切分小节时，围栏代码块（以 ```` ``` ```` 或 `~~~` 开头的行到对应的闭合行）里的 `## ` 行不算小节标题。
+- 配置里有、文件里没有的小节不补空节；同一标题重复出现时，只有第一个对应配置的 `id`，其余作为未知小节保留。
 
 ### 3.2 frontmatter 字段（固定顺序）
 
@@ -134,12 +137,14 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 
 - 模型禁止未知键（`extra="forbid"`）。读到未知键时报校验错误而不是静默丢弃。
 - `tags` 1–4、`keywords` 5–10 是**入库时**对 LLM 输出的要求，不是文件校验规则；文件校验只要求类型正确。
+- `doi` 的唯一归一化函数是 `core.models.normalize_doi`：URL 解码；去 `https://doi.org/`、`http://dx.doi.org/`、`doi:` 等前缀；去首尾空白与尾随的 `.,;:`（以及不成对的尾随 `)`、`]`）；转小写；R05 的缺失占位值（`textsim.is_missing_doi`）→ null。不符合 `^10\.\d{4,9}/\S+$` 的值：笔记校验**不**拒绝（避免手写或旧数据整篇读不进来），由 doctor 报 `doi_invalid`（warning）；入库与查新入口按 null 处理并记警告。
+- 读入时的宽松规则（只此一条）：类型为 str 或 list[str] 的字段，若 YAML 读出的是整数（不含布尔、浮点），转成十进制字符串（手写 `volume: 12` 合法，写回时为 `volume: "12"`）。`year`、`rating` 只接受整数。
 - 界面显示的中文标签（"类型：计算+实验"）由前端按 `type` 的值翻译，文件里只存英文代码。
 
 ### 3.3 YAML 输出规则（确定性）
 
 - 键顺序按上表。
-- 字符串：凡含 `: `、`#`、首尾空格、以特殊字符开头、或会被解析成非字符串（`true`、`null`、数字、日期样式）的，一律双引号；其余不加引号。实现方式：自定义 Dumper，写完后必须能被 `yaml.safe_load` 读回完全相同的值（测试强制）。
+- 字符串：凡含 `: `、`#`、首尾空格、以特殊字符开头、或会被解析成非字符串（`true`、`null`、数字、日期样式）的，一律双引号；其余不加引号。实现方式不限（现实现为手工逐键输出、逐个标量判定是否加引号），写完后必须能被 `yaml.safe_load` 读回完全相同的值（测试强制）。
 - 列表用行内流式 `[a, b, c]`，元素按同样规则加引号；空列表 `[]`。不折行（`width` 设为极大）。
 - null 写作空值（`rating:`），`added` 写不带引号的 ISO 字符串并在读取时按 datetime 解析。
 - `---` 与正文之间空一行；文件以单个换行结尾。
@@ -206,7 +211,10 @@ journals:
 
 ```yaml
 # vocab/characterization.yaml
-prefixes: ["in situ", "operando", "ex situ"]
+prefixes:                  # 规范前缀；aliases 不区分大小写，可含中文
+  - { name: in situ,  aliases: [in-situ, insitu, 原位] }
+  - { name: operando, aliases: [工况下, 工况] }
+  - { name: ex situ,  aliases: [ex-situ, exsitu, 非原位, 离线] }
 methods:
   - name: XRD
     aliases: [PXRD, powder XRD, GIXRD, SXRD]
@@ -222,6 +230,8 @@ fields:
     categories:            # 按标题正则粗分类，先命中先得；都不中为 Unclear
       - { name: Ir-based, pattern: "(?i)\\b(iridium|IrO|Ir-)" }
 ```
+
+`prefixes` 的元素也可以是纯字符串（等同于 `aliases: []`），读入时接受两种写法，写出一律用映射形式。前缀后可跟空格、连字符或直接粘连（中文前缀常见"原位Raman"）；归一化输出 `<规范前缀> <规范方法名>`。
 
 期刊名比较做归一化（忽略大小写、首尾空格、开头的 The），不再要求与笔记里逐字一致。
 
@@ -249,9 +259,14 @@ paper_characterization(citekey, method, mapped INT)
 paper_related(citekey, related_citekey)
 sections(citekey, section_id, content)                 -- 正文各节
 notes_fts USING fts5(citekey UNINDEXED, title, authors, keywords, body)
-fulltext_fts USING fts5(citekey UNINDEXED, text)       -- 来自 text/，可在配置中关闭
+fulltext_fts USING fts5(citekey UNINDEXED, text)       -- 来自 text/
+fulltext_state(citekey TEXT PRIMARY KEY, size INT, mtime REAL)
+index_errors(citekey TEXT PRIMARY KEY, error, size INT, mtime REAL, hash TEXT)
 performance(row_id TEXT PRIMARY KEY, citekey, …同 CSV 列…)
 ```
+
+- `meta` 另存 `vocab_hash`、`performance_sig`；词表文件变化时下次 `sync` 重新解析全部笔记。
+- FTS 对汉字在入库与查询两侧都按单字切开；全文检索默认不参与 `text` 查询，需显式 `include_fulltext`。
 
 - 同步：遍历 `notes/`，size + mtime 未变的跳过，变了的比对内容哈希后重新解析；库里已不存在的文件对应行删除。
 - 解析失败的笔记不进索引，记入 `index_errors(citekey, error)`，由 doctor 报告。
@@ -263,19 +278,25 @@ performance(row_id TEXT PRIMARY KEY, citekey, …同 CSV 列…)
 meta(key, value)                                        -- schema_version
 jobs(id TEXT PRIMARY KEY, kind, params_json, status,    -- queued|running|succeeded|failed|cancelled|interrupted
      progress_done INT, progress_total INT, message,
-     result_json, error_json, created_at, started_at, finished_at)
+     result_json, error_json, created_at, started_at, finished_at,
+     heartbeat_at)                                      -- 运行中每 ≤10 秒刷新；超过 60 秒未刷新的 running 视为 interrupted
 job_logs(job_id, seq INT, at, text)
-review_items(id TEXT PRIMARY KEY, kind,                 -- duplicate|doi_unverified|si_pairing|metadata_missing|non_journal
+review_items(id TEXT PRIMARY KEY, kind,                 -- duplicate|doi_unverified|si_pairing|metadata_missing|non_journal|needs_ocr
              job_id, payload_json, status,              -- open|resolved|dismissed
              decision_json, decided_by, created_at, decided_at)
-ingest_ledger(sha256 TEXT PRIMARY KEY, original_name, outcome,  -- ingested|duplicate|skipped|error|pending_review
-              citekey, detail, at)
+ingest_ledger(sha256 TEXT PRIMARY KEY, original_name, outcome,  -- ingested|duplicate|skipped|excluded|error|pending_review|in_progress
+              citekey, detail, at)                      -- in_progress 时 detail 为占用它的 job_id
+extract_cache(sha256 TEXT, prompt_version TEXT, model TEXT,     -- LLM 抽取结果缓存，续跑与审核裁决后复用
+              result_json, at, PRIMARY KEY (sha256, prompt_version, model))
 scan_watermarks(field TEXT PRIMARY KEY, last_scanned TEXT, history_json)
 wanted(id TEXT PRIMARY KEY, doi, title, journal, year, category, source_field,
        status,                                          -- wanted|downloaded|ingested|failed|dismissed
        detail, created_at, updated_at)                  -- 查新产出的"待下载"清单
 llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
 ```
+
+- `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
+- `review_items.kind` 的 `needs_ocr`：疑似扫描件，抽不出文字。
 
 ## 9. Word 文档内的引用（v1 约定，细节见阶段 10 规格）
 
@@ -288,3 +309,5 @@ llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
 
 - 任何改变本文件第 1–6、8 节的改动都要：递增 `format_version`、在 `core/library.py` 的迁移表里登记一个 `migrate_vN_to_vN+1(library)` 函数、补一个从旧版样例库升级的测试。
 - 新增可选的 frontmatter 字段也算格式改动（因为禁止未知键）。
+- 例外：`state.db` 的**纯增量**改动（新表、给已有表加可空列、给枚举型文本列新增取值）不递增 `format_version`，只递增 state 自己的 `schema_version`，由 `State` 打开时自动补建（`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`）。删列、改列含义、删除枚举取值仍按上一条处理。
+- `index.db` 的任何改动只递增其 `schema_version`（不符即重建），不算格式改动。
