@@ -25,7 +25,7 @@ from papernest.core.models import CITEKEY_RE, Note, PaperType, PerformanceRow, S
 from papernest.core.note_io import read_note
 from papernest.core.vocab import Vocab
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -57,7 +57,7 @@ CREATE TABLE performance(
   row_id TEXT PRIMARY KEY, citekey TEXT, test_type TEXT, reaction TEXT, electrolyte TEXT,
   temperature_C REAL, catalyst_loading_mg_cm2 REAL, current_density_ref_mA_cm2 REAL,
   overpotential_mV REAL, cell_voltage_V REAL, tafel_slope_mV_dec REAL,
-  stability_duration_h REAL, degradation_rate REAL, other_metrics TEXT, source_location TEXT);
+  stability_duration_h REAL, degradation_rate TEXT, other_metrics TEXT, source_location TEXT);
 CREATE TABLE index_errors(citekey TEXT PRIMARY KEY, error TEXT, note_size INT, note_mtime REAL,
   note_hash TEXT);
 """

@@ -142,6 +142,13 @@ def test_performance_row_blank_numeric() -> None:
         PerformanceRow(citekey="x", row_id="x#1", overpotential_mV="~80")
 
 
+@pytest.mark.parametrize("text", ["1.0 mV/h", "0.15 mV/cycle", "stable operation", "5% after 100h"])
+def test_performance_row_degradation_rate_is_text(text: str) -> None:
+    r = PerformanceRow(citekey="x", row_id="x#1", degradation_rate=text)
+    assert r.degradation_rate == text
+    assert PerformanceRow(citekey="x", row_id="x#2").degradation_rate is None
+
+
 def test_config_defaults_match_data_model() -> None:
     c = LibraryConfig()
     assert c.library.format_version == 1

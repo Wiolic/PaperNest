@@ -264,7 +264,7 @@ class PerformanceRow(_Model):
     cell_voltage_V: float | None = None
     tafel_slope_mV_dec: float | None = None
     stability_duration_h: float | None = None
-    degradation_rate: float | None = None
+    degradation_rate: str | None = None
     other_metrics: str | None = None
     source_location: str | None = None
 
@@ -276,7 +276,6 @@ class PerformanceRow(_Model):
         "cell_voltage_V",
         "tafel_slope_mV_dec",
         "stability_duration_h",
-        "degradation_rate",
         mode="before",
     )
     @classmethod
