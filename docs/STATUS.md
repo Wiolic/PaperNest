@@ -4,8 +4,8 @@
 
 ## 当前状态
 
-- **已完成**：阶段 0、阶段 1、阶段 2（**已验收通过**）。阶段 4、5 的规格已提前写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。阶段 3 进行中：规格 03 第 0 节 7 项核心修补已完成，旧笔记解析器（`migrate/legacy_parse.py`）已完成。
-- **下一步**：阶段 3 续做——`legacy_fixture`（`tests/fixtures/legacy_small/`）、字段映射与 `legacy.analyze`/`apply`（第 4–7 节）、`report.py`、`verify.py`、`migrate-legacy` 命令。阶段 3 的真实库执行与 ★ 验收之后进入阶段 4。
+- **已完成**：阶段 0、阶段 1、阶段 2（**已验收通过**）。阶段 4、5 的规格已提前写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。阶段 3 工具已写完：核心修补、旧笔记解析器、`legacy_small` 夹具、`legacy.analyze/apply`、`report`、`verify`、`migrate-legacy` 命令，对夹具跑通 analyze→apply→verify（pytest 357 项全过）。**尚未在真实旧库上运行。**
+- **下一步**：阶段 3 第 11 节——杂务档（Haiku）在真实旧库上先只分析（`--report` 写到仓库外），把报告第 2、5 节给用户；无阻断且用户同意后 `--apply`；再由架构档做第 12 节验收。之后进入阶段 4。
 - **新文献库位置**：未定。计划默认 `D:\Desktop\Reference\PaperNest-Library`，阶段 3 在真实库上执行前由用户确认。
 
 ## 待用户决定
@@ -37,6 +37,27 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 3 第二段 — 迁移工具与全流程测试（执行档）
+
+产出：`migrate/legacy.py`（`analyze`、`apply`、`snapshot_tree`）、`report.py`、`verify.py`、`migrate-legacy` 命令（`--apply`、`--report`、`--verify`、`--json`）、`tests/fixtures/legacy_small/`（8 篇虚构笔记，覆盖规格第 10 节全部场景，另含两个 SI 的笔记、同刊不同缩写、CRLF 笔记里的围栏代码块）、`tests/unit/test_migrate_legacy.py`（17 项）。另：`State.watermark_import`（整行导入水位，history 原样）；`test_layering` 增加 migrate 层规则（不得 import adapters/services/interfaces）；`.gitattributes` 对 `tests/fixtures/legacy_small/**` 设 `-text`，否则 CRLF 夹具会被 `eol=lf` 规范化。pytest 357 项、ruff、pyright 全过。**未碰真实旧库，未在其上运行任何东西。**
+
+实现要点：
+
+- 旧库快照（相对路径 → 大小、mtime_ns，只 stat）在 `analyze` 开头取，`apply` 写入新库 `.papernest/legacy_snapshot.json`；`--verify` 用它与旧库现状比对。缺快照时该项判失败。
+- 正文校验严格按规格：按小节解析再输出后与原正文（去首尾空白）不等就阻断。真实库里若小节间空行数不规范、或有只含空格的行，会批量阻断，届时需架构档决定是否放宽。
+- `apply` 失败时不清理已写内容（需换空目录重来）；开始前已检查目标不存在或为空、且与旧库不互相包含。
+
+踩坑：bash heredoc 里写 `"
+"` 会被吃成真换行，导致语法错误；含转义的源码改用 Edit。CliRunner 把 stderr 混进 `output`，测 `--json` 要读 `r.stdout`。
+
+**待架构档决定**（按保守做法处理）：
+
+43. **verify 里的 doctor 检查**：规格要求"doctor 不报 note_invalid、missing_main_file、si_mismatch"，但 doctor 在 services 层而 migrate 只能依赖 core。已在 `verify.py` 用 core 接口等价实现这三项（`doctor_equivalent`）。若希望真调 doctor，应由 CLI 层在 verify 后再跑，需架构档确认。
+44. **旧 `vocab/characterization.yaml` 的结构未读真实文件确认**（红线下没打开旧库任何数据）。`_old_methods` 容错接受：`methods` 为列表（字符串或 `{name|canonical, aliases, parent}`）或"名称→规格"的映射；认不出就警告并留空。真实库执行时看报告里有无 `characterization_vocab_unrecognized`，有则交回执行档按实际结构调。`.scan_state.json`（领域→`{last_scanned, history}`）与 `.ingest_state.json`（路径→`{status, citekey, si}`）的结构只依据 LEGACY_MAP 的描述，同样需在真实库试跑时核对。
+45. **待决定 39 的后果已出现**：旧 `表征方法` 里含 `unmapped: X` 的项，在 yaml 里会被读成映射，必然走回退切分，于是每篇带 unmapped 的笔记都会进"需人工看一眼"。真实库里这类笔记可能很多，清单会很长；建议架构档决定是否让"列表值里只因 `unmapped:` 而回退"的情形不记入该清单（数据不会丢，回退切分对它是正确的）。
+46. **词表细节**：同一标签只差大小写时只收编第一个拼写（`vocab` 本就按大小写折叠匹配），另一个拼写只出现在"疑似同义标签"里；期刊 abbr 并列时取字典序最小；顶刊名单里有而库里没有的期刊 abbr 为空串（`JournalEntry` 构造时不走 `add_journal` 的缩写校验）。`rating` 若写成纯数字按星数处理并警告；`added` 缺失或无法解析时改用文件 mtime 并警告。
+47. **"frontmatter 引号修复数"** 规格没定义。报告里给了两个计数：靠容错解析读入的笔记数（旧 frontmatter 不是合法 YAML）与标量值被去引号的笔记数。
 
 ### 阶段 3 第一段 — 核心修补 + 旧笔记解析器（执行档）
 
