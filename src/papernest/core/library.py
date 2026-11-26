@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -136,6 +137,14 @@ def render_config(config: LibraryConfig) -> str:
 
 def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "-", s).strip("-") or "op"
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 class Library:
@@ -335,14 +344,25 @@ class Library:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 tmp = target.with_name(f".{target.name}.tmp")
                 tmps.append(tmp)
+                digest = hashlib.sha256()
                 with open(tmp, "wb") as f:
                     if isinstance(content, bytes):
+                        digest.update(content)
                         f.write(content)
                     else:
                         with open(content, "rb") as src:
-                            shutil.copyfileobj(src, f, 1024 * 1024)
+                            while chunk := src.read(1024 * 1024):
+                                digest.update(chunk)
+                                f.write(chunk)
                     f.flush()
                     os.fsync(f.fileno())
+                # 重读临时文件比对：在任何替换之前发现写入损坏
+                if _sha256_file(tmp) != digest.hexdigest():
+                    raise PaperNestError(
+                        ErrorCode.INTERNAL,
+                        f"写入校验失败（sha256 与来源不一致）：{target.name}",
+                        {"path": str(target)},
+                    )
         except BaseException:
             for tmp in tmps:
                 with contextlib.suppress(OSError):

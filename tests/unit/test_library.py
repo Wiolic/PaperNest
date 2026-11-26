@@ -400,6 +400,45 @@ def test_commit_files_replace_stage_failure_rolls_back_to_trash(
     assert {p.name for p in trash[0].rglob("*") if p.is_file()} == {f"{NEW}.pdf", f"{NEW}.txt"}
 
 
+def test_commit_files_sha256_mismatch_fails_before_any_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    src = tmp_path / "src.pdf"
+    src.write_bytes(b"%PDF-content" * 100)
+    replaced: list[str] = []
+    real_replace = os.replace
+
+    def spy(a: object, b: object) -> None:
+        replaced.append(str(b))
+        real_replace(a, b)  # type: ignore[arg-type]
+
+    # 模拟临时文件写坏：重读得到的哈希与来源不一致
+    monkeypatch.setattr(library_mod, "_sha256_file", lambda p: "0" * 64)
+    monkeypatch.setattr(library_mod.os, "replace", spy)
+    items: list[tuple[Path, bytes | Path]] = [
+        (lib.papers_dir / f"{NEW}.pdf", src),
+        (lib.note_path(NEW), b"note"),
+    ]
+    with lib.write_lock(), pytest.raises(PaperNestError) as ei:
+        lib.commit_files(items, "ingest")
+    assert ei.value.code == "internal"
+    assert replaced == []
+    assert _files(lib) == set()
+    assert not list(lib.root.rglob("*.tmp"))
+
+
+def test_commit_files_sha256_ok_for_bytes_and_path(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    src = tmp_path / "big.bin"
+    src.write_bytes(os.urandom(3 * 1024 * 1024 + 17))
+    with lib.write_lock():
+        lib.commit_files(
+            [(lib.papers_dir / f"{NEW}.pdf", src), (lib.note_path(NEW), b"n")], "ingest"
+        )
+    assert (lib.papers_dir / f"{NEW}.pdf").read_bytes() == src.read_bytes()
+
+
 # ---- known_citekeys ----
 
 
