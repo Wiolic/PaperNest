@@ -63,6 +63,18 @@ _DEFAULT_VOCAB = {
 _REPLACE_RETRIES = 8
 
 
+def _replace_with_retry(src: Path, dest: Path) -> None:
+    # Windows 上目标被杀毒软件或索引器短暂占用时 replace 会失败，重试几次
+    for attempt in range(_REPLACE_RETRIES):
+        try:
+            os.replace(src, dest)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_RETRIES - 1:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+
+
 def atomic_write(path: Path, data: str | bytes) -> None:
     """同目录写临时文件 → flush + fsync → os.replace。文本一律 UTF-8、LF。"""
     path = Path(path)
@@ -294,6 +306,86 @@ class Library:
 
     def atomic_write(self, path: Path, data: str | bytes) -> None:
         atomic_write(path, data)
+
+    def commit_files(self, items: list[tuple[Path, bytes | Path]], operation: str) -> None:
+        """一次性新建若干文件（入库用）：全部成功，或库内没有任何新文件残留。
+
+        目标必须在库内且不存在。先把全部内容写成同目录的 `.<name>.tmp` 并 fsync，
+        再按给定顺序逐个 os.replace；调用方应把"最后才能出现"的文件（笔记）放在最后。
+        """
+        if not self._lock.is_locked:
+            raise PaperNestError(ErrorCode.INTERNAL, "commit_files 必须在 write_lock 内调用")
+        targets = [Path(t) for t, _ in items]
+        seen: set[Path] = set()
+        for t in targets:
+            self._rel(t)
+            key = t.resolve()
+            if key in seen:
+                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, f"目标重复：{t}", {"path": str(t)})
+            seen.add(key)
+        clash = [str(t) for t in targets if t.exists()]
+        if clash:
+            raise PaperNestError(
+                ErrorCode.FILE_EXISTS, "目标文件已存在，未写入任何文件。", {"paths": clash}
+            )
+
+        tmps: list[Path] = []
+        try:
+            for target, (_t, content) in zip(targets, items, strict=True):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(f".{target.name}.tmp")
+                tmps.append(tmp)
+                with open(tmp, "wb") as f:
+                    if isinstance(content, bytes):
+                        f.write(content)
+                    else:
+                        with open(content, "rb") as src:
+                            shutil.copyfileobj(src, f, 1024 * 1024)
+                    f.flush()
+                    os.fsync(f.fileno())
+        except BaseException:
+            for tmp in tmps:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+            raise
+
+        placed: list[Path] = []
+        try:
+            for target, tmp in zip(targets, tmps, strict=True):
+                if target.exists():
+                    raise PaperNestError(
+                        ErrorCode.FILE_EXISTS, f"目标文件已存在：{target}", {"path": str(target)}
+                    )
+                _replace_with_retry(tmp, target)
+                placed.append(target)
+        except BaseException:
+            for tmp in tmps:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+            if placed:
+                # 已到位的文件是库内容，不直接删，进回收区
+                self.trash(placed, f"{operation}-rollback")
+            raise
+
+    def known_citekeys(self) -> set[str]:
+        """库里出现过的全部 citekey：笔记、papers/、text/ 与回收区里的笔记（防止撞名复用）。"""
+        found: set[str] = set()
+        if self.notes_dir.is_dir():
+            found.update(p.stem for p in self.notes_dir.glob("*.md") if not p.name.startswith("."))
+        for name in self._papers_listing():
+            if name.startswith("."):
+                continue
+            stem = name.rsplit(".", 1)[0] if "." in name else name
+            found.add(re.sub(r"_SI\d*$", "", stem))
+        text_dir = self.root / "text"
+        if text_dir.is_dir():
+            found.update(p.stem for p in text_dir.glob("*.txt") if not p.name.startswith("."))
+        trash = self.state_dir / "trash"
+        if trash.is_dir():
+            for p in trash.glob("*/notes/*.md"):
+                found.add(p.stem)
+        found.discard("")
+        return found
 
     # ---- 回收区 ----
 

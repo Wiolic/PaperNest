@@ -293,3 +293,124 @@ def test_upgrade_missing_migration(small_lib_path: Path, monkeypatch: pytest.Mon
     with pytest.raises(PaperNestError) as ei:
         Library.open(small_lib_path)
     assert ei.value.code == "not_supported"
+
+
+# ---- commit_files ----
+
+NEW = "2030-ACSNano-Brand-New-Paper"
+
+
+def _files(lib: Library) -> set[str]:
+    return {
+        str(p.relative_to(lib.root)).replace("\\", "/")
+        for d in ("notes", "papers", "text")
+        for p in (lib.root / d).rglob("*")
+        if p.is_file()
+    }
+
+
+def test_commit_files_writes_all_in_order(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    src = tmp_path / "src.pdf"
+    src.write_bytes(b"%PDF-big" * 1000)
+    order: list[str] = []
+    real_replace = os.replace
+
+    def spy(a: object, b: object) -> None:
+        order.append(Path(str(b)).name)
+        real_replace(a, b)  # type: ignore[arg-type]
+
+    items: list[tuple[Path, bytes | Path]] = [
+        (lib.papers_dir / f"{NEW}.pdf", src),
+        (lib.root / "text" / f"{NEW}.txt", "正文".encode()),
+        (lib.note_path(NEW), b"note"),
+    ]
+    with lib.write_lock():
+        import unittest.mock as mock
+
+        with mock.patch.object(library_mod.os, "replace", spy):
+            lib.commit_files(items, "ingest")
+    assert order == [f"{NEW}.pdf", f"{NEW}.txt", f"{NEW}.md"]
+    assert (lib.papers_dir / f"{NEW}.pdf").read_bytes() == src.read_bytes()
+    assert (lib.root / "text" / f"{NEW}.txt").read_bytes() == "正文".encode()
+    assert not list(lib.root.rglob("*.tmp"))
+
+
+def test_commit_files_requires_write_lock(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    with pytest.raises(PaperNestError) as ei:
+        lib.commit_files([(lib.note_path(NEW), b"x")], "ingest")
+    assert ei.value.code == "internal"
+
+
+def test_commit_files_rejects_existing_and_outside(small_lib_path: Path, tmp_path: Path) -> None:
+    lib = Library.open(small_lib_path)
+    before = _files(lib)
+    with lib.write_lock():
+        with pytest.raises(PaperNestError) as ei:
+            lib.commit_files(
+                [(lib.papers_dir / "new.pdf", b"x"), (lib.note_path(CK), b"y")], "ingest"
+            )
+        assert ei.value.code == "file_exists"
+        with pytest.raises(PaperNestError):
+            lib.commit_files([(tmp_path / "outside.txt", b"x")], "ingest")
+        with pytest.raises(PaperNestError) as ei2:
+            lib.commit_files([(lib.papers_dir / "d.pdf", b"x")] * 2, "ingest")
+        assert ei2.value.code == "invalid_argument"
+    assert _files(lib) == before
+
+
+def test_commit_files_tmp_stage_failure_leaves_nothing(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    missing = tmp_path / "does-not-exist.pdf"
+    with lib.write_lock(), pytest.raises(FileNotFoundError):
+        lib.commit_files(
+            [(lib.papers_dir / f"{NEW}.pdf", b"x"), (lib.papers_dir / f"{NEW}-2.pdf", missing)],
+            "ingest",
+        )
+    assert _files(lib) == set()
+    assert not list(lib.root.rglob("*.tmp"))
+
+
+def test_commit_files_replace_stage_failure_rolls_back_to_trash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    real_replace = os.replace
+    calls = {"n": 0}
+
+    def flaky(a: object, b: object) -> None:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise OSError("disk gone")
+        real_replace(a, b)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(library_mod.os, "replace", flaky)
+    items: list[tuple[Path, bytes | Path]] = [
+        (lib.papers_dir / f"{NEW}.pdf", b"pdf"),
+        (lib.root / "text" / f"{NEW}.txt", b"txt"),
+        (lib.note_path(NEW), b"note"),
+    ]
+    with lib.write_lock(), pytest.raises(OSError, match="disk gone"):
+        lib.commit_files(items, "ingest")
+    assert _files(lib) == set()
+    assert not list(lib.root.rglob("*.tmp"))
+    trash = [p for p in (lib.state_dir / "trash").iterdir() if p.name.endswith("-ingest-rollback")]
+    assert len(trash) == 1
+    assert {p.name for p in trash[0].rglob("*") if p.is_file()} == {f"{NEW}.pdf", f"{NEW}.txt"}
+
+
+# ---- known_citekeys ----
+
+
+def test_known_citekeys_covers_notes_papers_text_and_trash(small_lib_path: Path) -> None:
+    lib = Library.open(small_lib_path)
+    touch(lib.papers_dir / "2030-X-Only-Pdf_SI2.docx")
+    touch(lib.papers_dir / "2030-X-Only-Pdf.PDF")
+    touch(lib.root / "text" / "2031-Y-Only-Text.txt")
+    touch(lib.state_dir / "trash" / "20260101-000000-remove" / "notes" / "2032-Z-Trashed.md")
+    keys = lib.known_citekeys()
+    assert CK in keys
+    assert {"2030-X-Only-Pdf", "2031-Y-Only-Text", "2032-Z-Trashed"} <= keys
+    assert not any("_SI" in k for k in keys)
+    assert keys >= set(lib.list_citekeys())
