@@ -1,0 +1,451 @@
+"""入库流水线：扫描与预览、执行（任务 `ingest`）、上传到 inbox（规格 05 第 3、9.4 节）。
+
+并行段（线程池）：占用 → 抽文字 → 本地 DOI 预查 → LLM 抽取 → Crossref 核实，只写台账占用与抽取缓存。
+串行段（写锁内逐篇）：查重 → 元数据缺失 → citekey → 落盘 → 台账与来源清理，见 `ingest_commit`。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from rapidfuzz import fuzz
+
+from papernest.adapters.base import M, PdfText, Tier
+from papernest.adapters.pdf_text import find_dois
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.library import sha256_file
+from papernest.core.textsim import normalize_title
+from papernest.prompts import ingest_extract
+from papernest.services.context import ServiceContext
+from papernest.services.ingest_commit import (
+    Applied,
+    MainItem,
+    Prepared,
+    SiRef,
+    apply_prepared,
+)
+from papernest.services.ingest_plan import (
+    CANDIDATE_EXTS,
+    DuplicateItem,
+    ErrorItem,
+    IngestedItem,
+    IngestParams,
+    IngestPlan,
+    IngestReport,
+    PlanFile,
+    PlanRole,
+    PlanStatus,
+    SiBoundItem,
+    SkippedItem,
+    plan_ingest,
+)
+from papernest.services.ingest_resolve import resolve_metadata
+from papernest.services.ingest_si import CREDENTIAL_CODES, handle_leftover_si
+from papernest.services.jobs import JobHandle, JobKind, register
+
+__all__ = [
+    "CANDIDATE_EXTS",
+    "DuplicateItem",
+    "ErrorItem",
+    "IngestParams",
+    "IngestPlan",
+    "IngestReport",
+    "IngestedItem",
+    "PlanFile",
+    "PlanRole",
+    "PlanStatus",
+    "SiBoundItem",
+    "SkippedItem",
+    "add_to_inbox",
+    "extract_with_cache",
+    "plan_ingest",
+    "prepare_main",
+    "run_ingest",
+]
+
+_CREDENTIAL_CODES = CREDENTIAL_CODES
+# pdfium 不是线程安全的；文字抽取串行化，耗时的 LLM 调用仍然并行
+_PDF_LOCK = threading.Lock()
+_LOCAL_DOI_TITLE_RATIO = 90
+
+
+# ---- 并行段 ----
+
+
+class _CountingLLM:
+    """数实际发出的 LLM 调用（缓存命中不算）。"""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.calls = 0
+        self._lock = threading.Lock()
+
+    def complete_json(
+        self, tier: Tier, system: str, user: str, schema: type[M], *, job_id: str | None = None
+    ) -> M:
+        with self._lock:
+            self.calls += 1
+        return self._inner.complete_json(tier, system, user, schema, job_id=job_id)
+
+    def complete_text(
+        self, tier: Tier, system: str, user: str, *, job_id: str | None = None
+    ) -> str:
+        with self._lock:
+            self.calls += 1
+        return self._inner.complete_text(tier, system, user, job_id=job_id)
+
+
+def build_system_prompt(ctx: ServiceContext) -> str:
+    cfg = ctx.library.config
+    profile_path = ctx.library.root / "profile.md"
+    profile = profile_path.read_text(encoding="utf-8-sig") if profile_path.is_file() else None
+    tags = [(t.name, t.description) for t in ctx.vocab.tags]
+    return ingest_extract.render_system(tags, profile, cfg.note.sections, cfg.note.language)
+
+
+def _local_doi_match(ctx: ServiceContext, page1: str) -> str | None:
+    """第 1 页的 DOI 命中库内某篇，且该篇标题也出现在第 1 页 → 重复（零 LLM 成本）。"""
+    norm_page = normalize_title(page1)
+    for doi in find_dois(page1):
+        for hit in ctx.index.find_by_doi(doi):
+            row = ctx.index.get(hit)
+            if row is not None and (
+                fuzz.partial_ratio(normalize_title(row.title), norm_page) >= _LOCAL_DOI_TITLE_RATIO
+            ):
+                return hit
+    return None
+
+
+def extract_with_cache(
+    ctx: ServiceContext,
+    sha: str,
+    text: str,
+    system: str,
+    section_ids: list[str],
+    job_id: str | None,
+) -> ingest_extract.IngestExtraction:
+    cfg = ctx.library.config
+    model = cfg.llm.model_summarize
+    schema = ingest_extract.schema_for(section_ids)
+    cached = ctx.state.extract_cache_get(sha, ingest_extract.PROMPT_VERSION, model)
+    if cached is not None:
+        try:
+            return schema.model_validate(cached)
+        except ValueError:
+            pass  # 缓存格式过期，重新抽取
+    excerpt = text[: cfg.llm.max_fulltext_chars]
+    result = ctx.require_llm().complete_json(
+        "summarize",
+        system,
+        ingest_extract.render_user(excerpt, len(text)),
+        schema,
+        job_id=job_id,
+    )
+    ctx.state.extract_cache_put(
+        sha, ingest_extract.PROMPT_VERSION, model, result.model_dump(mode="json")
+    )
+    return result
+
+
+def prepare_main(
+    ctx: ServiceContext,
+    item: MainItem,
+    *,
+    system: str,
+    job_id: str | None,
+    skip_non_journal: bool,
+    check_local_duplicate: bool = True,
+) -> Prepared:
+    """第 3.3 节第 2–6 步。异常（含密钥错误）原样抛出，由调用方决定怎么落账。"""
+    cfg = ctx.library.config
+    section_ids = [s.id for s in cfg.note.sections]
+    with _PDF_LOCK:
+        pdf: PdfText = ctx.require_pdf_text().extract(item.path)
+    if pdf.is_scanned:
+        return Prepared(
+            item=item, kind="needs_ocr", page_count=pdf.page_count, char_count=pdf.char_count
+        )
+    text = pdf.text()
+    if check_local_duplicate:
+        match = _local_doi_match(ctx, pdf.pages[0] if pdf.pages else "")
+        if match is not None:
+            return Prepared(item=item, kind="duplicate_local", match=match)
+    model = cfg.llm.model_summarize
+    ref = {"sha256": item.sha256, "prompt_version": ingest_extract.PROMPT_VERSION, "model": model}
+    ex = extract_with_cache(ctx, item.sha256, text, system, section_ids, job_id)
+    if not ex.is_journal_article and skip_non_journal:
+        return Prepared(item=item, kind="non_journal", text=text, extraction=ex, extract_ref=ref)
+    resolved = resolve_metadata(ctx, ex, Path(item.name).stem)
+    return Prepared(
+        item=item, kind="ready", text=text, extraction=ex, resolved=resolved, extract_ref=ref
+    )
+
+
+@dataclass
+class _Busy:
+    item: MainItem
+
+
+@dataclass
+class _Fatal:
+    item: MainItem
+    error: PaperNestError
+
+
+class _Claims:
+    """本任务占用过的 sha256；结束时统一释放（已落账的行不是 in_progress，释放是空操作）。"""
+
+    def __init__(self, ctx: ServiceContext, job_id: str) -> None:
+        self._ctx = ctx
+        self._job_id = job_id
+        self._shas: list[str] = []
+        self._lock = threading.Lock()
+
+    def claim(self, sha: str, name: str) -> bool:
+        if not self._ctx.state.ledger_claim(sha, name, self._job_id):
+            return False
+        with self._lock:
+            self._shas.append(sha)
+        return True
+
+    def release_all(self) -> None:
+        with self._lock:
+            shas, self._shas = self._shas, []
+        for sha in shas:
+            self._ctx.state.ledger_release(sha, self._job_id)
+
+
+def _work(
+    ctx: ServiceContext,
+    item: MainItem,
+    *,
+    claims: _Claims,
+    stop: threading.Event,
+    system: str,
+    job_id: str,
+    skip_non_journal: bool,
+) -> Prepared | _Busy | _Fatal | None:
+    if stop.is_set():
+        return None
+    if not claims.claim(item.sha256, item.name):
+        return _Busy(item)
+    item.si = [s for s in item.si if claims.claim(s.sha256, s.path.name)]
+    try:
+        return prepare_main(
+            ctx, item, system=system, job_id=job_id, skip_non_journal=skip_non_journal
+        )
+    except PaperNestError as e:
+        if e.code in _CREDENTIAL_CODES:
+            stop.set()
+            return _Fatal(item, e)
+        return Prepared(item=item, kind="error", error_code=e.code, error_message=e.message)
+    except Exception as e:  # noqa: BLE001 - 一篇出错不中断批次
+        return Prepared(
+            item=item,
+            kind="error",
+            error_code=ErrorCode.INTERNAL.value,
+            error_message=f"{type(e).__name__}: {e}",
+        )
+
+
+# ---- 执行（3.3） ----
+
+
+class _ReportBuilder:
+    def __init__(self) -> None:
+        self.report = IngestReport()
+
+    def add(self, name: str, path: Path, a: Applied) -> None:
+        r = self.report
+        if a.outcome == "ingested" and a.si_only:
+            r.si_bound.append(
+                SiBoundItem(source=name, path=str(path), citekey=a.citekey or "", dest=a.si_files)
+            )
+        elif a.outcome == "ingested":
+            r.ingested.append(
+                IngestedItem(
+                    citekey=a.citekey or "",
+                    source=name,
+                    path=str(path),
+                    si=a.si_files,
+                    warnings=a.warnings,
+                )
+            )
+        elif a.outcome == "duplicate":
+            r.duplicates.append(
+                DuplicateItem(source=name, path=str(path), match=a.match, layer=a.layer or "title")
+            )
+        elif a.outcome == "review":
+            if a.review_id:
+                r.review.append(a.review_id)
+        else:
+            r.errors.append(
+                ErrorItem(source=name, path=str(path), code=a.error_code, message=a.error_message)
+            )
+
+    def skip(self, name: str, path: Path, reason: str, detail: str = "") -> None:
+        self.report.skipped.append(
+            SkippedItem(source=name, path=str(path), reason=reason, detail=detail)
+        )
+
+
+def run_ingest(ctx: ServiceContext, params: IngestParams, job: JobHandle) -> IngestReport:
+    real_llm = ctx.require_llm()  # 没有密钥：在任何占用之前就失败
+    cfg = ctx.library.config
+    skip_non_journal = (
+        cfg.ingest.skip_non_journal if params.skip_non_journal is None else params.skip_non_journal
+    )
+    system = build_system_prompt(ctx)  # 语言不支持等问题也在占用之前暴露
+    job_id = job.job_id or "foreground"
+    counting = _CountingLLM(real_llm)
+    ctx.llm = counting
+    claims = _Claims(ctx, job_id)
+    builder = _ReportBuilder()
+    try:
+        with ctx.library.write_lock():  # 不同连接同时 sync 同一个索引会撞主键
+            ctx.index.sync()
+        plan = plan_ingest(ctx, params)
+        for f in plan.files:
+            if f.status != "pending":
+                builder.skip(f.name, f.path, f.reason or f.status, f.detail)
+
+        mains = plan.pending_mains
+        leftovers = [
+            f
+            for f in plan.files
+            if f.status == "pending"
+            and f.role in ("weak_si", "orphan_si", "si")
+            and not (f.role == "si" and f.main in {m.path for m in mains})
+        ]
+        total = len(mains) + len(leftovers)
+        done = 0
+        job.progress(0, total, "")
+        si_of: dict[Path, list[SiRef]] = {}
+        for f in plan.files:
+            if f.role == "si" and f.status == "pending" and f.main in {m.path for m in mains}:
+                si_of.setdefault(f.main, []).append(SiRef(f.path, f.sha256))  # type: ignore[arg-type]
+        items = [MainItem(m.path, m.sha256, m.name, list(si_of.get(m.path, []))) for m in mains]
+
+        stop = threading.Event()
+        workers = max(1, cfg.llm.max_concurrency)
+        futures: list[tuple[MainItem, Future[Any]]] = []
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="papernest-ingest") as pool:
+            try:
+                for item in items:
+                    futures.append(
+                        (
+                            item,
+                            pool.submit(
+                                _work,
+                                ctx,
+                                item,
+                                claims=claims,
+                                stop=stop,
+                                system=system,
+                                job_id=job_id,
+                                skip_non_journal=skip_non_journal,
+                            ),
+                        )
+                    )
+                for item, fut in futures:
+                    job.check_cancelled()
+                    res = fut.result()
+                    if res is None:
+                        continue
+                    if isinstance(res, _Busy):
+                        builder.skip(item.name, item.path, "in_progress", "已被另一个任务占用")
+                    elif isinstance(res, _Fatal):
+                        ctx.state.ledger_put(
+                            item.sha256, item.name, "error", None, str(res.error.code)
+                        )
+                        for s in item.si:
+                            ctx.state.ledger_delete(s.sha256)
+                        raise res.error
+                    else:
+                        builder.add(item.name, item.path, apply_prepared(ctx, res, job_id))
+                    done += 1
+                    job.progress(done, total, item.name)
+            except BaseException:
+                stop.set()
+                for _item, fut in futures:
+                    fut.cancel()
+                raise
+
+        for f in leftovers:
+            job.check_cancelled()
+            if not claims.claim(f.sha256, f.name):
+                builder.skip(f.name, f.path, "in_progress", "已被另一个任务占用")
+            else:
+                builder.add(f.name, f.path, handle_leftover_si(ctx, f, job_id))
+            done += 1
+            job.progress(done, total, f.name)
+    finally:
+        claims.release_all()
+        ctx.llm = real_llm
+    builder.report.llm_calls = counting.calls
+    return builder.report
+
+
+register(JobKind(name="ingest", params_model=IngestParams, fn=run_ingest, resumable=True))
+
+
+# ---- 上传到 inbox（9.4） ----
+
+_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_MAX_STEM = 150
+
+
+def sanitize_filename(filename: str, data: bytes) -> str:
+    last = re.split(r"[\\/]", filename)[-1]
+    last = _BAD_CHARS.sub("", last).strip(" .")
+    stem, dot, ext = last.rpartition(".")
+    if not dot:
+        stem, ext = last, ""
+    stem = stem.strip(" .")[:_MAX_STEM].strip(" .")
+    ext = ext.lower()
+    if not stem or stem.upper() in _RESERVED_NAMES or last in ("", ".", ".."):
+        stem = f"upload-{hashlib.sha256(data).hexdigest()[:8]}"
+    return f"{stem}.{ext}" if ext else stem
+
+
+def add_to_inbox(ctx: ServiceContext, filename: str, data: bytes) -> Path:
+    """把上传的文件放进 inbox/：文件名净化、相同内容不重复写、同名不同内容加 (2)、(3)。"""
+    lib = ctx.library
+    inbox = lib.root / "inbox"
+    name = sanitize_filename(filename, data)
+    digest = hashlib.sha256(data).hexdigest()
+    with lib.write_lock():
+        inbox.mkdir(parents=True, exist_ok=True)
+        for existing in sorted(inbox.rglob("*")):
+            if (
+                existing.is_file()
+                and existing.stat().st_size == len(data)
+                and sha256_file(existing) == digest
+            ):
+                return existing
+        stem, dot, ext = name.rpartition(".")
+        if not dot:
+            stem, ext = name, ""
+        target = inbox / name
+        n = 2
+        while target.exists():
+            target = inbox / (f"{stem} ({n})" + (f".{ext}" if ext else ""))
+            n += 1
+        lib.atomic_write(target, data)
+    return target

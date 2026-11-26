@@ -277,5 +277,5 @@ def apply_bind(ctx: ServiceContext, plan: BindPlan) -> list[str]:
         except BaseException:
             lib.trash(dests, "si-bind-rollback")
             raise
-    ctx.index.sync()
+        ctx.index.sync()  # 在锁内同步：别的连接同时 sync 同一个索引会撞主键
     return plan.dest_names
