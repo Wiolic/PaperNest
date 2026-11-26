@@ -8,7 +8,8 @@
 - **阶段 4 已验收通过**（2026-11-26，手工冒烟除外）。
 - **阶段 5 第一段已完成**（任务框架与 state 补齐，见下方"阶段 5 第一段（执行档）"；待架构档决定第 58 条起，已裁决）。
 - **阶段 5 第二段已完成**（`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手与 20 种情形，见下方"阶段 5 第二段（执行档）"；待架构档决定第 67–74 条）。
-- **下一步**：阶段 5 第三段（规格 05 第 14 节第 3 项：`ingest`、`review`、CLI、全流程测试，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 5 第三段已完成**（`ingest`、`review`、CLI、全流程测试，见下方"阶段 5 第三段（执行档）"；待架构档决定第 75 条起）。
+- **下一步**：阶段 5 第四段（覆盖率冲刺到 `services/` ≥ 85%、`scripts/compare_ingest.py`、自动化验收；13.1 真实对比另开 Haiku 会话）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -42,6 +43,29 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 5 第三段（执行档）
+
+规格 05 第 14 节第 3 项。提交：`9dc4850`（core：`State.ledger_delete`）、`3bac7a1`（services：ingest 全套 + 全流程测试）、`1338e86`（services：review）、`ddfbbfd`（cli）。收尾时 pytest 681 项全过，ruff check、ruff format --check、pyright 均无报错。**全流程测试与 `cases.yaml` 全部一致**：28 个文件逐项断言台账、审核 kind/reason、citekey、`si_files`、`papers/`、`text/`、LLM 调用次数（总 18）、入库 10 篇、词表新增、库外来源只读快照、inbox 来源进回收区、doctor 无 note_invalid/si_mismatch/orphan_file。
+
+模块划分（单文件超 600 行故拆分）：`ingest_plan.py`（参数/报告/计划模型、扫描）、`ingest_resolve.py`（`Resolved`、Crossref 核实）、`ingest_commit.py`（查重/缺失/citekey/组装/提交/清理/台账/审核条目）、`ingest_si.py`（弱信号、晚到与孤儿 SI）、`ingest.py`（并行段、`run_ingest`、上传，并 re-export 公开名）、`review.py`、`interfaces/cli/ingest.py`。
+
+测试：`test_ingest_flow.py`（全流程、续跑、取消、中断恢复、密钥缺失、LLMOutputError、并发）、`test_ingest_service.py`（回归用例同名测试、`test_ingest_is_atomic_on_failure` 三个注入点、上传、扫描规则）、`test_review.py`（每 kind 每 action、REVIEW_CLOSED、SOURCE_MISSING）、`test_cli_ingest.py`；共用 `tests/helpers/ingest_env.py`。jobs、prompt 部分的测试第 1、2 段已有。
+
+踩坑：不同连接同时 `Index.sync()` 会撞 `papers.citekey` 主键，故所有 sync 都在写锁内（`apply_bind` 也改为锁内同步）；pdfium 不是线程安全的，并行段的文字抽取用模块锁串行化；回收目录同秒重名会带 `-2` 后缀，测试 glob 要写 `*-ingest-inbox*`。
+
+待架构档决定（从 75 起）：
+
+75. **`State.ledger_delete(sha256)`**：规格 10.2 要求 `keep` 时"台账删除该行"，而 `ledger_release` 只能删本任务的 in_progress，故加了无条件删除（core 纯增量，附测试）。审核里撤回 SI 的占位行也用它。
+76. **`Resolved` 增加字段**：`extracted_doi`、`found_doi`、`found_title`、`found_work`（按标题找到的 WorkMeta），供 `doi_unverified` 审核展示，且 `use_doi` 选中 `found_doi` 时可不再触网地采信其元数据。采信 Crossref 时某字段 Crossref 为空则保留 LLM 的值（规格写"覆盖"，保守起见不丢已知年份等）。年份不在 1800–2100 视为缺失。
+77. **`IngestReport` 增加 `si_bound`**（单独绑定到已有文献的孤儿 SI），不算入 `ingested`（否则与样例 `ingested_papers=10` 不符）。`IngestPlan/PlanFile` 的结构（status: pending/processed/awaiting_review/claimed/skipped，reason，role）为实现自定；`llm_calls_estimate` 不含 `.doc` 孤儿。
+78. **SI 随主文献的台账**：主文献的强配对 SI 在占用主文献时一并占用；主文献入库 → SI 行 `ingested/si_of`；进审核 → SI 行 `pending_review`（payload 的 `si` 带上，裁决入库时一起落盘）；自动判重复、出错、取消 → SI 行撤回（回到待处理，之后按孤儿 SI 识别）。重复件的 SI 不进回收区。强配对 SI 的主文献已入库（SI 晚到）→ 直接绑定到该 citekey；主文献是其他状态 → 按孤儿 SI 内容识别。
+79. **串行段顺序**：先判 `doi_status=conflict`（进 `doi_unverified`），再查重，再元数据缺失，再 citekey；落盘顺序为 papers → SI → text → note，词表保存在落盘成功之后、索引同步之前；词表保存失败只记警告，文献仍算入库。台账 `pending_review` 的 `detail` 存审核条目 id；自动重复的 `detail` 存命中层。
+80. **审核裁决的细节**：`ingest` 类裁决若又触发别的问题（如缩写仍冲突），旧条目关闭、新建一个审核条目，`ResolveResult.warnings` 说明；`non_journal` 的 `ingest` 视为接受 `unknown`（不再因年份期刊缺失再进审核）；`duplicate` 的 `ingest` 以 `exclude={match}` 重新查重；`retry` 重新识别，不能绑定时关闭旧条目并新建一个；`ingest_as_paper` 需要对该文件抽取一次（会调 LLM、可能又产生新审核）；`skip`/`exclude`/`keep` 不要求源文件存在；`skip` 在非 duplicate 类写 `skipped`（库外来源之后会再次出现，要永久忽略用 `exclude`）。`decided_by` 不在三个取值内 → `invalid_argument`。
+81. **CLI 输出**：`ingest --apply --json` 输出 `{job_id, status, report, error}`（report 即 IngestReport）；任务 `failed` 退出码 1、`cancelled` 退出码 130。`ingest` 无论预览还是 `--apply` 都用 `adapters="online"`（预览不发请求）。`job resume` 对 failed/cancelled/interrupted 的 `ingest` 任务前台续跑。
+82. **LLM 调用计数**：`run_ingest` 临时把 `ctx.llm` 换成计数包装（含孤儿 SI 识别），结束时还原；缓存命中不计。取消/失败时用 `finally` 释放本任务全部占用，已缓存的抽取保留。
+
+未完成/留给第 4 段：覆盖率冲刺（未跑 `--cov`，`services/` ≥ 85% 未核实）、`scripts/compare_ingest.py`、自动化验收清单（第 13 节命令）；手工冒烟仍需用户在场。
 
 ### 阶段 5 第二段复核（架构档，2026-11-26）
 
