@@ -222,3 +222,43 @@ def test_job_list_show_and_resume(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
     assert code == 1 and j(out)["error"]["code"] == "job_not_found"
     code, out = run(env, "job", "resume", "nope", "--json")
     assert code == 1 and j(out)["error"]["code"] == "job_not_found"
+
+
+def test_cli_full_sample_matches_cases_yaml(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """规格 13 节三条命令的替身版：预览、--apply --json、review list --json 与 cases.yaml 一致。"""
+    llm = install_fakes(monkeypatch, env)
+    srcs = [str(env.lib / "inbox"), str(env.src.external_root)]
+    code, out = run(env, "ingest", *srcs, "--json")
+    assert code == 0, out
+    assert len(j(out)["files"]) == FX.totals["plan_files"]
+    assert llm.count() == 0 and not env.ctx.state.ledger_list()
+
+    code, out = run(env, "ingest", *srcs, "--apply", "--json")
+    assert code == 0, out
+    d = j(out)
+    assert d["status"] == "succeeded" and d["error"] is None
+    rep = d["report"]
+    assert len(rep["ingested"]) == FX.totals["ingested_papers"]
+    assert rep["llm_calls"] == FX.totals["llm_calls"] == llm.count()
+    assert not rep["errors"]
+    got = {i["citekey"] for i in rep["ingested"]}
+    want = {
+        f.expect["citekey"]
+        for f in FX.files
+        if (f.expect.get("ledger") or {}).get("outcome") == "ingested" and "citekey" in f.expect
+    }
+    assert want <= got
+
+    code, out = run(env, "review", "list", "--json")
+    assert code == 0
+    items = j(out)
+    expected = [
+        f.expect["review"] for f in FX.files if "review" in f.expect and f.expect["in_plan"]
+    ]
+    assert sorted(i["kind"] for i in items) == sorted(e["kind"] for e in expected)
+    want_reasons = sorted((e["kind"], e["reason"]) for e in expected if "reason" in e)
+    got_reasons = sorted(
+        (i["kind"], i["payload"]["reason"]) for i in items if "reason" in i["payload"]
+    )
+    assert got_reasons == want_reasons
+    assert sorted(rep["review"]) == sorted(i["id"] for i in items)
