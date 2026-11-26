@@ -6,7 +6,8 @@
 
 - **已完成**：阶段 0–3（**阶段 3 已验收通过**，2026-11-15）。旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。阶段 4、5 的规格已写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
 - **阶段 4 已验收通过**（2026-11-26，手工冒烟除外）。
-- **下一步**：阶段 5（规格 05 入库流水线，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 5 第一段已完成**（任务框架与 state 补齐，见下方"阶段 5 第一段（执行档）"；待架构档决定第 58 条起）。
+- **下一步**：阶段 5 第二段（规格 05 第 14 节第 2 项：`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -40,6 +41,36 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 5 第一段（执行档）
+
+规格 05 第 14 节第 1 项：第 0 节修补 + state 补齐 + 任务执行器 + `Library.commit_files`/`known_citekeys`。不含 si_pairing、dedupe、prompt、ingest、review、CLI（第 2–4 段）。
+
+提交：`7ee3627`（services：`SkipReason` 增加 `changed` 并补测试；test_layering 增加 prompts 规则）、`3ba77ee`（core：`commit_files`、`known_citekeys`）、`81f0ab5`（core：state 的 job_*、状态机、`mark_stale_jobs_interrupted`、`ledger_claim`/`ledger_release`、`extract_cache_get/put`）、`2257c83`（services：jobs 执行器）。收尾时 pytest 504 项全过，ruff check、ruff format --check、pyright 均无报错。
+
+产出与做法：
+
+- `core/state.py`：`JobRecord`、`JobLogLine`、`JobStatus`、`STALE_AFTER`；`job_create/get/list/update/log/logs/heartbeat`；`job_update` 只允许规格列出的列（`result`、`error` 以对象传入，内部存成 `*_json`），进入 running / 终态时自动补 `started_at` / `finished_at`。台账占用额外提供 `ledger_is_claimed(sha256)`（只读，供第 3.2 节预览判断"被占用"）。原先的 `_not_yet` 占位里 job_* 已删，`wanted_*` 仍保留。
+- `services/jobs.py`：`JobKind`、`register`、`get_kind`、`JobRunner`（`submit/cancel/resume/shutdown`）、`run_foreground`、`StateJob`（基于 state 的 `JobHandle`：进度合并写入 0.5 s、10 s 心跳线程、取消标志、日志与 error 过密钥清洗）；`NullJob`、`ConsoleJob` 原样保留。`run_foreground` 用传入的 ctx，同一线程执行，`ConsoleJob` 接管 Ctrl+C，并把进度镜像到 stderr（`console=False` 静默）；退出码 130 由 CLI 层按 `cancelled` 映射（第 3 段）。
+- `core/library.py`：`commit_files`（先写全部 `.<name>.tmp` 并 fsync，再按序 `os.replace`；临时文件阶段失败只删临时文件，替换阶段失败把已到位的目标移入 `<operation>-rollback` 回收目录）、`known_citekeys`。
+- 测试：新增 `tests/unit/test_state_jobs.py`（状态机、日志、心跳、中断、占用 / 释放、6 个连接并发占用只有 1 个成功、缓存键）、`tests/unit/test_jobs.py`（节流、取消、失败结构、密钥清洗、runner 并发 / 排队取消 / 续跑、中断恢复后台账可被新任务占用）、`test_library.py` 追加 commit_files 与 known_citekeys 用例；`test_state.py` 的"预留接口"参数化去掉了已实现的 job_*。
+
+踩坑：
+
+- 保存即格式化钩子与 ruff 的 `SIM105`：心跳与日志里"失败也不能打断任务"的 `try/except/pass` 要写成 `contextlib.suppress`。
+- 含大量中文与引号的 Python 脚本不要用 bash heredoc 传（会在引号处报 `unexpected EOF`），统一用 Write / Edit。
+
+待架构档决定（从 58 起）：
+
+58. **`State.ledger_is_claimed`**：规格没有，但第 3.2 节预览要判断"in_progress 且占用任务仍在运行"，不应让预览去调会写库的 `ledger_claim`，所以加了只读的 `ledger_is_claimed(sha256) -> bool`（判定与 `ledger_claim` 同一套：占用任务在 queued/running 且心跳不超过 60 s）。请确认是否写进规格 05 第 3.4 节。
+59. **job 状态转换细则**：规格 2.1 的转换图没列 `queued → cancelled`，但 2.2 要求"排队中的直接 cancelled"，故允许。终态之后任何 `job_update`（含只改 `message`）都抛 `INVALID_ARGUMENT`；同状态再写（如 running 上写 running）视为非转换，放行；`interrupted` 只由 `mark_stale_jobs_interrupted` 设置，`job_update(status="interrupted")` 抛 `INVALID_ARGUMENT`；`job_heartbeat` 对终态任务静默忽略（心跳线程与终态写入有竞争）；不存在的任务抛 `JOB_NOT_FOUND`。
+60. **排队任务的心跳**：规格 2.1 让 `queued | running` 都可被标 interrupted，但排队任务没有执行线程发心跳。做法：`job_create` 时就写 `heartbeat_at`；`mark_stale_jobs_interrupted` 与 `ledger_claim` 对 queued 同样按 `heartbeat_at`（缺省取 `created_at`）判断；`JobRunner` 起一个后台线程给自己队列里的 queued 任务代刷心跳。若架构档认为 queued 不该被标中断（只处理 running），改动只在 `mark_stale_jobs_interrupted` 的一条 SQL。
+61. **密钥清洗**：规格 2.2 写"经 4.6 的清洗"，但规格 04 第 4.6 节没有现成的清洗函数（密钥卫生只是"不进异常与日志"的约束，LLM 客户端靠不放密钥保证）。在 `services/jobs.py` 里实现了 `scrub_text`/`scrub`：替换环境变量 `PAPERNEST_LLM_API_KEY` 的值、`sk-…` 形态、`Bearer …`、`api_key|token|secret|password|authorization = 值` 形态。**没有**去读 keyring 里的密钥值（避免在日志路径上触碰凭据存储）。是否需要下沉到 `core`/`adapters` 做成共用单点，请架构档定。
+62. **同任务重复占用**：`ledger_claim` 对"已被有效占用"一律返回 False，包括占用者就是同一个 `job_id`——这样同一批里两份内容相同的 PDF（12.1 第 18 项）第二份会被当作"被占用"跳过。若希望同任务可重入，需改规格。
+63. **JobRunner 细节**：（a）runner 额外调一次 `ctx_factory()` 得到"控制用"`ServiceContext` 操作任务表，`shutdown` 时关闭；（b）`shutdown(wait=False)` 会给在运行的任务置取消标志并丢弃排队的 futures，被丢弃的排队任务保持 `queued`，由下次 `mark_stale_jobs_interrupted` 转为 interrupted；（c）`cancel` 对不是本 runner 启动的 queued/running 任务抛 `INVALID_ARGUMENT`（取消标志在内存里，跨进程取消不在本阶段范围）；（d）`resume` 把原 `params` 复制并加 `resumed_from`，**校验前**剔除该键，所以 `params_model` 不必 `extra="allow"`；`submit` 存进 state 的是校验后的 `model_dump(mode="json")`（`Path` 变成字符串）。
+64. **`JobKind.fn` 的类型**：规格写 `Callable[[ServiceContext, BaseModel, JobHandle], BaseModel]`，pyright 下具体任务函数（形参是 `IngestParams`）不满足参数逆变，故把参数模型位置标为 `Any`；`params_model` 保证传入类型正确。
+65. **`commit_files` 细则**：（a）"调用方必须持有 write_lock"用 `FileLock.is_locked` 判断，不满足抛 `INTERNAL`（不用 `assert`，`-O` 下会失效）；（b）`items` 里目标重复 → `INVALID_ARGUMENT`；（c）替换阶段才发现目标已存在（并发创建）→ `FILE_EXISTS` 并走回滚；（d）第 9.2 节要求的"复制后校验目标 sha256 与来源一致"**未在本段做**——`commit_files` 只负责写入与回滚，校验放在第 3 段 `ingest` 的单篇提交里（源为 `Path` 时先校验后再进入 replace 阶段做不到，需要在 `commit_files` 之前预算源 sha256、之后比对目标；若失败走第 3 段自己的回收）。请架构档确认校验放在哪一层。
+66. **`known_citekeys` 细则**：返回区分大小写的原始集合（大小写不敏感由 `citekey.uniquify` 处理）；`papers/` 里文件名先去最后一个扩展名再去 `_SI\d*` 后缀；不过滤格式不合法的名字（交给 doctor）；以 `.` 开头的文件跳过；回收区只扫 `.papernest/trash/*/notes/*.md`。
 
 ### 阶段 4 验收（架构档）
 
