@@ -45,6 +45,14 @@
 
 ## 记录
 
+### 阶段 5 第四段复核（架构档，2026-11-27）
+
+复跑规格 05 第 13 节前两条：pytest 696 项全过，`--cov=papernest.services --cov-fail-under=85` 通过（95.5%）；ruff、ruff format、pyright 全过。第 3 条（预览）真跑；第 4、5 条（`--apply`、`review list`）由替身全样例 CLI 测试覆盖，真 LLM 留给 13.1。第 83–86 条采纳。
+
+prompt 审读（`prompts/ingest_extract.py`）：第 4.2 节 9 条约束均已覆盖。一处小问题留到阶段验收一并处理：system prompt 里用小节**标题**原文（"与我课题的关联"、"质疑与局限"、"值得追的参考文献"）点名，用户在 `[note].sections` 改了标题就对不上；应改为按 id 引用或从配置取标题。改 prompt 要递增 `PROMPT_VERSION`。
+
+**阶段 5 的 ★ 关口尚未通过**：需 13.1 真实质量对比（约 20 次总结档调用，需用户同意花额度）由 Haiku 会话执行、架构档验收。
+
 ### 阶段 5 第四段（执行档）
 
 规格 05 第 14 节第 4 项。提交：`c7ae9db`（cli：预览改离线适配器 + 无密钥预览测试，即第 81 条裁决）、`32a2d61`、`bc7c186`（scripts：`compare_ingest.py` 及单元测试、lint 修补）、`cf3c268`（CLI 全样例对照）、`817a5cc`（ingest_si 覆盖率）。收尾时 pytest 696 项全过，`--cov=papernest.services` 总覆盖 95.5%（门槛 85%），`ingest_si.py` 由 78% 升到 100%；ruff check、ruff format --check、pyright 均无报错。
