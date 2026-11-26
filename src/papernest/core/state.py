@@ -1,6 +1,6 @@
 """state.db：不可重建的运行状态（DATA_MODEL 第 8 节）。
 
-本阶段实现建表与 ledger、watermark、review 三组读写；job_*、wanted_*、usage_add 只留接口。
+已实现建表与 ledger（含占用）、watermark、review、job_*、extract_cache、usage；wanted_* 只留接口。
 SQLite 事务保证每次写入"要么旧版要么新版"（LEGACY：test_state_write_is_atomic）。
 """
 
@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, NoReturn, get_args
 
 from pydantic import BaseModel, ConfigDict
@@ -68,6 +68,30 @@ ReviewKind = Literal[
     "needs_ocr",
 ]
 ReviewStatus = Literal["open", "resolved", "dismissed"]
+JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled", "interrupted"]
+
+# 心跳超过这个时间没刷新的 queued/running 任务视为已中断（DATA_MODEL 第 8 节）
+STALE_AFTER = timedelta(seconds=60)
+
+_JOB_TERMINAL = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
+# interrupted 只由 mark_stale_jobs_interrupted 设置；queued 可直接 cancelled（排队中取消）
+_JOB_TRANSITIONS: dict[str, frozenset[str]] = {
+    "queued": frozenset({"running", "cancelled"}),
+    "running": frozenset({"succeeded", "failed", "cancelled"}),
+}
+_JOB_FIELDS = frozenset(
+    {
+        "status",
+        "progress_done",
+        "progress_total",
+        "message",
+        "result",
+        "error",
+        "started_at",
+        "finished_at",
+        "heartbeat_at",
+    }
+)
 
 _LEDGER_OUTCOMES = frozenset(get_args(LedgerOutcome))
 _REVIEW_KINDS = frozenset(get_args(ReviewKind))
@@ -90,6 +114,28 @@ class Watermark(_Model):
     field: str
     last_scanned: str | None
     history: list[dict[str, Any]]
+
+
+class JobRecord(_Model):
+    id: str
+    kind: str
+    params: dict[str, Any]
+    status: JobStatus
+    progress_done: int = 0
+    progress_total: int = 0
+    message: str = ""
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    heartbeat_at: str | None = None
+
+
+class JobLogLine(_Model):
+    seq: int
+    at: str
+    text: str
 
 
 class UsageSummaryRow(_Model):
@@ -427,22 +473,273 @@ class State:
             row = conn.execute("SELECT * FROM review_items WHERE id=?", (item_id,)).fetchone()
         return self._review_from_row(row)
 
+    # ---- 台账占用（并行入库的互斥，规格 05 第 3.4 节） ----
+
+    def ledger_claim(self, sha256: str, original_name: str, job_id: str) -> bool:
+        """原子占用一个源文件：无记录、error/skipped、或失效的 in_progress 可被占用。"""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT outcome, detail FROM ingest_ledger WHERE sha256=?", (sha256,)
+            ).fetchone()
+            if row is not None:
+                if row["outcome"] == "in_progress":
+                    if self._job_alive(conn, row["detail"]):
+                        return False
+                elif row["outcome"] not in ("error", "skipped"):
+                    return False
+            conn.execute(
+                "INSERT OR REPLACE INTO ingest_ledger"
+                "(sha256, original_name, outcome, citekey, detail, at) VALUES(?,?,?,?,?,?)",
+                (sha256, original_name, "in_progress", None, job_id, _now()),
+            )
+        return True
+
+    def ledger_release(self, sha256: str, job_id: str) -> None:
+        """仅当该行仍由 job_id 占用时删除它；不恢复旧行（旧值释放后都等价于"待处理"）。"""
+        with self._tx() as conn:
+            conn.execute(
+                "DELETE FROM ingest_ledger WHERE sha256=? AND outcome='in_progress' AND detail=?",
+                (sha256, job_id),
+            )
+
+    def ledger_is_claimed(self, sha256: str) -> bool:
+        """该文件当前是否被一个仍在运行的任务占用（预览用，不改任何东西）。"""
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute(
+                "SELECT outcome, detail FROM ingest_ledger WHERE sha256=?", (sha256,)
+            ).fetchone()
+            return (
+                row is not None
+                and row["outcome"] == "in_progress"
+                and self._job_alive(conn, row["detail"])
+            )
+
+    @staticmethod
+    def _job_alive(conn: sqlite3.Connection, job_id: str | None) -> bool:
+        if not job_id:
+            return False
+        job = conn.execute(
+            "SELECT status, heartbeat_at, created_at FROM jobs WHERE id=?", (job_id,)
+        ).fetchone()
+        if job is None or job["status"] not in ("queued", "running"):
+            return False
+        beat = datetime.fromisoformat(job["heartbeat_at"] or job["created_at"])
+        return datetime.now() - beat <= STALE_AFTER
+
+    # ---- extract_cache ----
+
+    def extract_cache_get(
+        self, sha256: str, prompt_version: str, model: str
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            row = (
+                self._connect()
+                .execute(
+                    "SELECT result_json FROM extract_cache "
+                    "WHERE sha256=? AND prompt_version=? AND model=?",
+                    (sha256, prompt_version, model),
+                )
+                .fetchone()
+            )
+        if row is None:
+            return None
+        value = json.loads(row["result_json"])
+        return value if isinstance(value, dict) else None
+
+    def extract_cache_put(
+        self, sha256: str, prompt_version: str, model: str, result: dict[str, Any]
+    ) -> None:
+        """同键覆盖。只应存校验通过的结果。"""
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO extract_cache"
+                "(sha256, prompt_version, model, result_json, at) VALUES(?,?,?,?,?)",
+                (
+                    sha256,
+                    prompt_version,
+                    model,
+                    json.dumps(result, ensure_ascii=False, default=str),
+                    _now(),
+                ),
+            )
+
+    # ---- jobs ----
+
+    @staticmethod
+    def _job_from_row(row: sqlite3.Row) -> JobRecord:
+        return JobRecord(
+            id=row["id"],
+            kind=row["kind"],
+            params=json.loads(row["params_json"] or "{}"),
+            status=row["status"],
+            progress_done=row["progress_done"] or 0,
+            progress_total=row["progress_total"] or 0,
+            message=row["message"] or "",
+            result=json.loads(row["result_json"]) if row["result_json"] else None,
+            error=json.loads(row["error_json"]) if row["error_json"] else None,
+            created_at=row["created_at"],
+            started_at=row["started_at"],
+            finished_at=row["finished_at"],
+            heartbeat_at=row["heartbeat_at"],
+        )
+
+    def job_create(self, kind: str, params: dict[str, Any]) -> JobRecord:
+        now = _now()
+        job_id = uuid.uuid4().hex
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO jobs(id, kind, params_json, status, progress_done, progress_total, "
+                "message, created_at, heartbeat_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    job_id,
+                    kind,
+                    json.dumps(params, ensure_ascii=False, default=str),
+                    "queued",
+                    0,
+                    0,
+                    "",
+                    now,
+                    now,
+                ),
+            )
+        job = self.job_get(job_id)
+        assert job is not None
+        return job
+
+    def job_get(self, job_id: str) -> JobRecord | None:
+        with self._lock:
+            row = self._connect().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return None if row is None else self._job_from_row(row)
+
+    def job_list(
+        self,
+        *,
+        status: JobStatus | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+    ) -> list[JobRecord]:
+        clauses: list[str] = []
+        args: list[Any] = []
+        if status is not None:
+            clauses.append("status=?")
+            args.append(status)
+        if kind is not None:
+            clauses.append("kind=?")
+            args.append(kind)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        args.append(limit)
+        with self._lock:
+            rows = (
+                self._connect()
+                .execute(
+                    f"SELECT * FROM jobs{where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                    args,
+                )
+                .fetchall()
+            )
+        return [self._job_from_row(r) for r in rows]
+
+    def job_update(self, job_id: str, **fields: Any) -> None:
+        """只允许 _JOB_FIELDS 里的列；状态转换须合法，终态之后不可再改。
+
+        `interrupted` 只由 mark_stale_jobs_interrupted 设置。
+        进入 running / 终态时自动补 started_at / finished_at。
+        """
+        unknown = sorted(set(fields) - _JOB_FIELDS)
+        if unknown:
+            raise _bad(f"任务不允许修改这些字段：{', '.join(unknown)}", fields=unknown)
+        with self._tx() as conn:
+            row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                raise PaperNestError(
+                    ErrorCode.JOB_NOT_FOUND, f"找不到任务：{job_id}", {"id": job_id}
+                )
+            current: str = row["status"]
+            if current in _JOB_TERMINAL:
+                raise _bad(f"任务已结束（{current}），不能再修改", id=job_id, status=current)
+            new_status = fields.get("status")
+            if new_status is not None and new_status != current:
+                if new_status not in _JOB_TRANSITIONS.get(current, frozenset()):
+                    raise _bad(
+                        f"非法的任务状态转换：{current} → {new_status}",
+                        id=job_id,
+                        current=current,
+                        target=new_status,
+                    )
+                now = _now()
+                if new_status == "running":
+                    fields.setdefault("started_at", now)
+                    fields.setdefault("heartbeat_at", now)
+                if new_status in _JOB_TERMINAL:
+                    fields.setdefault("finished_at", now)
+            if not fields:
+                return
+            cols: list[str] = []
+            args: list[Any] = []
+            for name, value in fields.items():
+                if name in ("result", "error"):
+                    cols.append(f"{name}_json=?")
+                    args.append(
+                        None
+                        if value is None
+                        else json.dumps(value, ensure_ascii=False, default=str)
+                    )
+                else:
+                    cols.append(f"{name}=?")
+                    args.append(value)
+            args.append(job_id)
+            conn.execute(f"UPDATE jobs SET {', '.join(cols)} WHERE id=?", args)
+
+    def job_log(self, job_id: str, text: str) -> None:
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM job_logs WHERE job_id=?", (job_id,)
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO job_logs(job_id, seq, at, text) VALUES(?,?,?,?)",
+                (job_id, row[0] + 1, _now(), text),
+            )
+
+    def job_logs(self, job_id: str, after_seq: int = 0) -> list[JobLogLine]:
+        with self._lock:
+            rows = (
+                self._connect()
+                .execute(
+                    "SELECT seq, at, text FROM job_logs WHERE job_id=? AND seq>? ORDER BY seq",
+                    (job_id, after_seq),
+                )
+                .fetchall()
+            )
+        return [JobLogLine(seq=r["seq"], at=r["at"], text=r["text"]) for r in rows]
+
+    def job_heartbeat(self, job_id: str) -> None:
+        """刷新心跳；已结束的任务静默忽略（心跳线程与终态写入之间有竞争）。"""
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE jobs SET heartbeat_at=? WHERE id=? AND status IN ('queued','running')",
+                (_now(), job_id),
+            )
+
+    def mark_stale_jobs_interrupted(self, stale_after: timedelta = STALE_AFTER) -> list[str]:
+        """把心跳过期的 queued/running 任务标为 interrupted，返回它们的 id。"""
+        cutoff = datetime.now() - stale_after
+        marked: list[str] = []
+        with self._tx() as conn:
+            rows = conn.execute(
+                "SELECT id, heartbeat_at, created_at FROM jobs WHERE status IN ('queued','running')"
+            ).fetchall()
+            for r in rows:
+                beat = datetime.fromisoformat(r["heartbeat_at"] or r["created_at"])
+                if beat < cutoff:
+                    conn.execute(
+                        "UPDATE jobs SET status='interrupted', finished_at=? WHERE id=?",
+                        (_now(), r["id"]),
+                    )
+                    marked.append(r["id"])
+        return marked
+
     # ---- 留待后续阶段的接口 ----
-
-    def job_create(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("job_create", 5)
-
-    def job_get(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("job_get", 5)
-
-    def job_update(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("job_update", 5)
-
-    def job_list(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("job_list", 5)
-
-    def job_log(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("job_log", 5)
 
     def wanted_add(self, *args: Any, **kwargs: Any) -> NoReturn:
         _not_yet("wanted_add", 8)

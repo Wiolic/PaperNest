@@ -159,11 +159,6 @@ def test_concurrent_writes_no_lost_update(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "call",
     [
-        lambda s: s.job_create(),
-        lambda s: s.job_get(),
-        lambda s: s.job_update(),
-        lambda s: s.job_list(),
-        lambda s: s.job_log(),
         lambda s: s.wanted_add(),
         lambda s: s.wanted_list(),
         lambda s: s.wanted_update(),
