@@ -265,10 +265,7 @@ def run(base_path: Path, eval_path: Path, map_path: Path | None, out: Path) -> P
         raise SystemExit("报告含真实文献内容，--out 必须在仓库之外。")
     base_lib, eval_lib = Library.open(base_path), Library.open(eval_path)
     base, ev = load_notes(base_lib), load_notes(eval_lib)
-    if map_path:
-        pairs = [Pair(b, e, "map") for b, e in read_map(map_path)]
-    else:
-        pairs = auto_pairs(base, ev)
+    pairs = [Pair(b, e, "map") for b, e in read_map(map_path)] if map_path else auto_pairs(base, ev)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build_report(base_lib, eval_lib, pairs, base, ev), encoding="utf-8")
     return out
