@@ -139,7 +139,7 @@ def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "-", s).strip("-") or "op"
 
 
-def _sha256_file(path: Path) -> str:
+def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(1024 * 1024):
@@ -357,7 +357,7 @@ class Library:
                     f.flush()
                     os.fsync(f.fileno())
                 # 重读临时文件比对：在任何替换之前发现写入损坏
-                if _sha256_file(tmp) != digest.hexdigest():
+                if sha256_file(tmp) != digest.hexdigest():
                     raise PaperNestError(
                         ErrorCode.INTERNAL,
                         f"写入校验失败（sha256 与来源不一致）：{target.name}",

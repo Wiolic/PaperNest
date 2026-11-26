@@ -68,6 +68,12 @@ def is_si_token(token: str) -> bool:
     return t in SI_MARKERS or bool(SI_TOKEN_RE.match(t))
 
 
+def has_si_marker(stem: str) -> bool:
+    """文件名（不含扩展名）里是否有 SI 标记词或 mmc/moesm 形态的 token。"""
+    tokens = _NON_WORD_RE.split(unicodedata.normalize("NFKC", stem).casefold())
+    return any(t and is_si_token(t) for t in tokens)
+
+
 def normalize_filename(stem: str) -> str:
     """去 SI 标记词后再归一化。切词用 `[\\W_]+`（旧实现是 `[^a-z0-9]+`，会把中文文件名切光）。"""
     tokens = [t for t in _NON_WORD_RE.split(unicodedata.normalize("NFKC", stem).casefold()) if t]

@@ -414,7 +414,7 @@ def test_commit_files_sha256_mismatch_fails_before_any_replace(
         real_replace(a, b)  # type: ignore[arg-type]
 
     # 模拟临时文件写坏：重读得到的哈希与来源不一致
-    monkeypatch.setattr(library_mod, "_sha256_file", lambda p: "0" * 64)
+    monkeypatch.setattr(library_mod, "sha256_file", lambda p: "0" * 64)
     monkeypatch.setattr(library_mod.os, "replace", spy)
     items: list[tuple[Path, bytes | Path]] = [
         (lib.papers_dir / f"{NEW}.pdf", src),
