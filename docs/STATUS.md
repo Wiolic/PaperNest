@@ -9,7 +9,8 @@
 - **阶段 5 第一段已完成**（任务框架与 state 补齐，见下方"阶段 5 第一段（执行档）"；待架构档决定第 58 条起，已裁决）。
 - **阶段 5 第二段已完成**（`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手与 20 种情形，见下方"阶段 5 第二段（执行档）"；待架构档决定第 67–74 条）。
 - **阶段 5 第三段已完成**（`ingest`、`review`、CLI、全流程测试，见下方"阶段 5 第三段（执行档）"；待架构档决定第 75 条起）。
-- **下一步**：阶段 5 第四段（覆盖率冲刺到 `services/` ≥ 85%、`scripts/compare_ingest.py`、自动化验收；13.1 真实对比另开 Haiku 会话）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 5 第四段已完成**（见下方"阶段 5 第四段（执行档）"；待架构档决定第 83 条起）。
+- **阶段 5 执行完毕，待架构档验收**（13.1 真实对比待用户同意后由 Haiku 会话执行）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -43,6 +44,32 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 5 第四段（执行档）
+
+规格 05 第 14 节第 4 项。提交：`c7ae9db`（cli：预览改离线适配器 + 无密钥预览测试，即第 81 条裁决）、`32a2d61`、`bc7c186`（scripts：`compare_ingest.py` 及单元测试、lint 修补）、`cf3c268`（CLI 全样例对照）、`817a5cc`（ingest_si 覆盖率）。收尾时 pytest 696 项全过，`--cov=papernest.services` 总覆盖 95.5%（门槛 85%），`ingest_si.py` 由 78% 升到 100%；ruff check、ruff format --check、pyright 均无报错。
+
+做法：
+
+- **81 裁决**：`ingest` 不带 `--apply` 用 `adapters="offline"`，`--apply` 仍 `online`。`test_ingest_preview_works_without_key_and_offline` 用探针记录 `_install_adapters` 的 `online` 参数（预览 `[False]`、`--apply` 后 `[False, True]`），无密钥下预览退出 0、库内容（除 `.papernest/state.db`，打开即建）不变，`--apply` 报 `credentials_missing`。
+- **`scripts/compare_ingest.py`**：只 import `papernest.core`；`pyproject.toml` 的 wheel 只含 `src/papernest`，`scripts/` 不入包（有测试断言）。对应表 CSV 表头 `base_citekey,eval_citekey`（首列属第一个参数"基准库"，次列属"评估库"）；缺省时按评估库每篇找基准库对应篇：先 DOI、再标题相似度 ≥ 0.85（一篇基准只配一次），报告里标注对应方式，没对上的列在汇总后。逐篇表格含 title/year/journal/doi 与 citekey 是否一致、tags/keywords 交集与差集、characterization 差集、SI 数、各小节字数、各小节两边正文并排（表格单元内换行转 `<br>`、`|` 转义）；开头汇总 doi/year/journal/title、三项同时一致、citekey 相同的一致率。`--out` 若落在仓库内直接拒绝（报告含真实文献内容）。单元测试用 `library_small` 两份副本（改年份、期刊、tags、citekey、标题），out 写 tmp_path。
+- **规格第 13 节自动化验收**：
+
+| 条目 | 结果 |
+|---|---|
+| `uv run pytest --cov=papernest.services --cov-fail-under=85` | **真跑**：696 全过，覆盖 95.5% |
+| `ruff check`、`ruff format --check`、`pyright` | **真跑**：无报错 |
+| `papernest --library <临时库> ingest <样例目录> --json`（预览，库无变化） | **真跑**：临时库为 `library_small` 副本、样例目录由 `ingest_fixture` 生成（`inbox` 与库外目录），无密钥环境；退出 0，27 个文件（与 `cases.yaml` 的 `plan_files=27` 一致，`c18b` 为 `same_batch_duplicate` 跳过），预计 LLM 调用 20 次（≥ 实际 18），库内文件 md5 前后相同 |
+| `ingest <样例目录> --apply --json` | **替身**：未真调（需真 LLM 与网络）。新增 `test_cli_full_sample_matches_cases_yaml` 经 CLI 跑全样例（`FixtureLLM` + Crossref 回放）：状态 `succeeded`、入库 10 篇、`llm_calls=18`、无 errors、10 个预期 citekey 全在 |
+| `review list --json` | **替身**：同一测试，审核条目 kind 多重集与 `cases.yaml` 的 `review.kind` 一致，带 `reason` 的（`si_pairing`、`metadata_missing`）与 `payload.reason` 一致，且与报告里的 `review` id 集一致 |
+| 13.1 真实质量对比、规格 04 手工冒烟 | **未做**（需用户同意额度/在场） |
+
+待架构档决定（从 83 起）：
+
+83. **对应表列名与方向**：规格只说 `--map <对应表>`，格式自定；定为 CSV `base_citekey,eval_citekey`。"基准库"= 第一个参数（迁移后的新库），"评估库"= 第二个参数。请 Haiku 会话生成对应表时按此列名；若更愿意用 `old/new` 之类措辞，只需改 `read_map` 的两个键。
+84. **`compare_ingest.py` 的"一致"判定**：title 用 `normalize_title` 后全等（另列相似度），journal 用 `normalize_journal_name`，doi 小写后全等（两边都缺失视为一致），year 全等。判据偏严，不一致项由人读报告解释；若架构档想把"标题相似度 ≥ 某阈值"算一致，改 `compare_metadata`。
+85. **`scripts/` 不在 pyright 范围**（`pyrightconfig.json` 只含 `src`），ruff 照常检查。未改配置。
+86. **预览不再需要 Crossref/LLM 客户端**：`plan_ingest` 本就只用 `pdf_text`，故改动无副作用；`ServiceContext._install_adapters` 离线模式只装 `pdf_text`（原有行为）。
 
 ### 阶段 5 第三段复核（架构档，2026-11-26）
 
