@@ -1,0 +1,36 @@
+{
+  "is_journal_article": true,
+  "title": "Zinc anode dendrite suppression by gradient electrolyte additives",
+  "authors": [
+    "Mira Ostrova",
+    "Daniel Kessler"
+  ],
+  "year": 2024,
+  "journal": "Advanced Materials",
+  "doi": "10.5555/fx.c04",
+  "journal_abbr": "AdvMater",
+  "condensed_title": "Zinc-Anode-Dendrite-Suppression",
+  "type": "experimental",
+  "tags": [
+    "电池"
+  ],
+  "keywords": [
+    "fictional alpha",
+    "fictional beta",
+    "stability",
+    "catalysis",
+    "interface"
+  ],
+  "methods": "虚构方法关键词",
+  "characterization": [],
+  "system": "虚构研究体系",
+  "sections": {
+    "summary": "虚构样例：Zinc anode dendrite suppression by gradient electrolyte additives 的三句话总结。第二句。第三句。",
+    "problem_conclusion": "虚构样例：研究问题与核心结论，共三到六句。",
+    "method_points": "虚构样例：方法要点。原文未提供该数值，建议查全文/SI。",
+    "key_results": "虚构样例：关键图表与数据，仅描述文字里能读到的内容。",
+    "relevance": "未配置课题背景，无法判断与课题的关联。",
+    "caveats": "原文摘录部分未见明确讨论局限性，建议精读全文/结论部分核实",
+    "further_reading": "摘录部分未见明确引用线索，建议查全文参考文献列表"
+  }
+}

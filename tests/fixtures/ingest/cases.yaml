@@ -1,0 +1,845 @@
+# 入库样例的输入描述（规格 05 第 12.1 节）。由 tests/helpers/ingest_fixture.py 生成实际文件。
+version: 1
+description: 第 12.1 节 20 种来源情形；全部虚构。库用 library_small 的副本，库内已有文献的 DOI 是 10.1000/fix.*。
+config:
+  ingest:
+    exclude_folder_names:
+    - 电镜资料
+section_ids:
+- summary
+- problem_conclusion
+- method_points
+- key_results
+- relevance
+- caveats
+- further_reading
+totals:
+  llm_calls: 18
+  ingested_papers: 10
+  plan_files: 27
+files:
+- id: c01
+  cases:
+  - 1
+  - 20
+  root: inbox
+  path: cobalt-ketone-hydrogenation.pdf
+  kind: pdf
+  pages:
+  - 'Cobalt-catalyzed transfer hydrogenation of aliphatic ketones
+
+    Mira Ostrova, Daniel Kessler
+
+    Journal of the American Chemical Society, 2024
+
+    DOI: 10.5555/fx.c01
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c01
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2024-JACS-Cobalt-Ketone-Transfer-Hydrogenation
+    llm_calls: 1
+    citekey: 2024-JACS-Cobalt-Ketone-Transfer-Hydrogenation
+    source: crossref_doi
+    doi_status: verified
+    inbox_cleanup: trashed
+- id: c02
+  cases:
+  - 2
+  root: external
+  path: singles/no-doi-lithium-sulfur.pdf
+  kind: pdf
+  pages:
+  - 'Polysulfide anchoring on nitrogen-doped carbon hosts for lithium sulfur cells
+
+    Mira Ostrova, Daniel Kessler
+
+    Nature Energy, 2023
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c02
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2023-NatEnergy-Polysulfide-Anchoring-Nitrogen-Doped-Carbon
+    llm_calls: 1
+    citekey: 2023-NatEnergy-Polysulfide-Anchoring-Nitrogen-Doped-Carbon
+    source: crossref_title
+    doi_status: verified
+    doi: 10.5555/fx.c02
+- id: c03
+  cases:
+  - 3
+  root: external
+  path: singles/unindexed-study.pdf
+  kind: pdf
+  pages:
+  - 'Interfacial charge trapping in layered fluoride cathodes
+
+    Mira Ostrova, Daniel Kessler
+
+    ACS Nano, 2022
+
+    DOI: 10.5555/fx.c03
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c03
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2022-ACSNano-Interfacial-Charge-Trapping-Fluoride
+    llm_calls: 1
+    citekey: 2022-ACSNano-Interfacial-Charge-Trapping-Fluoride
+    source: llm
+    doi_status: unverified
+    doi: 10.5555/fx.c03
+    has_warning: true
+- id: c04
+  cases:
+  - 4
+  root: external
+  path: with-si/Zinc Anode Dendrite Suppression.pdf
+  kind: pdf
+  pages:
+  - 'Zinc anode dendrite suppression by gradient electrolyte additives
+
+    Mira Ostrova, Daniel Kessler
+
+    Advanced Materials, 2024
+
+    DOI: 10.5555/fx.c04
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c04
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2024-AdvMater-Zinc-Anode-Dendrite-Suppression
+    llm_calls: 1
+    citekey: 2024-AdvMater-Zinc-Anode-Dendrite-Suppression
+    source: crossref_doi
+    doi_status: verified
+    si_files:
+    - 2024-AdvMater-Zinc-Anode-Dendrite-Suppression_SI.pdf
+- id: c04_si
+  cases:
+  - 4
+  root: external
+  path: with-si/Zinc Anode Dendrite Suppression SI.PDF
+  kind: pdf
+  pages:
+  - 'Supporting Information
+
+    Extra fictional figures and tables for the zinc anode study.'
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    role: si_of
+    main: c04
+    pairing: strong
+    ledger:
+      outcome: ingested
+      citekey: 2024-AdvMater-Zinc-Anode-Dendrite-Suppression
+      detail: si_of
+    llm_calls: 0
+    dest: 2024-AdvMater-Zinc-Anode-Dendrite-Suppression_SI.pdf
+- id: c05
+  cases:
+  - 5
+  root: external
+  path: with-3si/Perovskite Interface Passivation Study.pdf
+  kind: pdf
+  pages:
+  - 'Perovskite interface passivation with fluorinated ammonium salts
+
+    Mira Ostrova, Daniel Kessler
+
+    Nature Communications, 2023
+
+    DOI: 10.5555/fx.c05
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c05
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium
+    llm_calls: 1
+    citekey: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium
+    source: crossref_doi
+    doi_status: verified
+    si_files:
+    - 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium_SI.pdf
+    - 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium_SI2.pdf
+    - 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium_SI3.docx
+- id: c05_si1
+  cases:
+  - 5
+  root: external
+  path: with-3si/Perovskite Interface Passivation Study SI-1.pdf
+  kind: pdf
+  pages:
+  - 'Supporting Information c05_si1
+
+    Fictional supplementary material.'
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    role: si_of
+    main: c05
+    pairing: strong
+    ledger:
+      outcome: ingested
+      citekey: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium
+      detail: si_of
+    llm_calls: 0
+    dest: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium_SI.pdf
+- id: c05_si2
+  cases:
+  - 5
+  root: external
+  path: with-3si/Perovskite Interface Passivation Study SI-2.pdf
+  kind: pdf
+  pages:
+  - 'Supporting Information c05_si2
+
+    Fictional supplementary material.'
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    role: si_of
+    main: c05
+    pairing: strong
+    ledger:
+      outcome: ingested
+      citekey: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium
+      detail: si_of
+    llm_calls: 0
+    dest: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium_SI2.pdf
+- id: c05_si3
+  cases:
+  - 5
+  root: external
+  path: with-3si/Perovskite Interface Passivation Study supplementary.docx
+  kind: docx
+  paragraphs:
+  - Supplementary notes
+  - Fictional word-format supplementary material.
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    role: si_of
+    main: c05
+    pairing: strong
+    ledger:
+      outcome: ingested
+      citekey: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium
+      detail: si_of
+    llm_calls: 0
+    dest: 2023-NatCommun-Perovskite-Interface-Passivation-Fluorinated-Ammonium_SI3.docx
+- id: c06
+  cases:
+  - 6
+  - 20
+  root: inbox
+  path: nickel-sac-duplicate-copy.pdf
+  kind: pdf
+  pages:
+  - 'Nickel single-atom catalysts: toward selective CO2 reduction
+
+    Mira Ostrova, Daniel Kessler
+
+    Journal of the American Chemical Society, 2023
+
+    DOI: 10.1000/fix.0001
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    ledger:
+      outcome: duplicate
+      citekey: 2023-JACS-Nickel-Catalyst-Selective
+    llm_calls: 0
+    dedupe_layer: doi_local
+    inbox_cleanup: trashed
+- id: c07
+  cases:
+  - 7
+  root: external
+  path: singles/cites-other-doi.pdf
+  kind: pdf
+  pages:
+  - 'Ligand-controlled selectivity in copper catalyzed C-H amination
+
+    Mira Ostrova, Daniel Kessler
+
+    Journal of the American Chemical Society, 2023
+
+    DOI: 10.5555/fx.c07
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.
+
+    Related work: see 10.1000/fix.0003 for an unrelated interface analysis.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c07
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2023-JACS-Ligand-Controlled-Copper-Catalyzed-Amination
+    llm_calls: 1
+    citekey: 2023-JACS-Ligand-Controlled-Copper-Catalyzed-Amination
+    source: crossref_doi
+    doi_status: verified
+- id: c08
+  cases:
+  - 8
+  root: external
+  path: singles/layered-oxide-transport-again.pdf
+  kind: pdf
+  pages:
+  - 'Layered oxide transport property
+
+    Mira Ostrova, Daniel Kessler
+
+    Science, 2021
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c08
+  expect:
+    in_plan: true
+    ledger:
+      outcome: duplicate
+      citekey: 2021-Science-Layered-Oxide-Transport
+    llm_calls: 1
+    dedupe_layer: title
+- id: c09
+  cases:
+  - 9
+  root: external
+  path: singles/ruthenium-acid-followup.pdf
+  kind: pdf
+  pages:
+  - 'Ruthenium acid stability: a short study II
+
+    Mira Ostrova, Daniel Kessler
+
+    Journal of the American Chemical Society, 2022
+
+    DOI: 10.5555/fx.c09
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c09
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2022-JACS-Ruthenium-Acid-Stability-Followup
+    llm_calls: 1
+    citekey: 2022-JACS-Ruthenium-Acid-Stability-Followup
+    source: crossref_doi
+    doi_status: verified
+    dedupe_layer: title_distinct
+    has_warning: true
+- id: c10
+  cases:
+  - 10
+  root: external
+  path: singles/nickel-sac-towards.pdf
+  kind: pdf
+  pages:
+  - 'Nickel single-atom catalysts: towards selective CO2 reduction
+
+    Mira Ostrova, Daniel Kessler
+
+    Journal of the American Chemical Society, 2023
+
+    DOI: 10.5555/fx.c10
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c10
+  expect:
+    in_plan: true
+    ledger:
+      outcome: pending_review
+    llm_calls: 1
+    review:
+      kind: duplicate
+    dedupe_layer: title_suspect
+    match: 2023-JACS-Nickel-Catalyst-Selective
+- id: c11
+  cases:
+  - 11
+  root: external
+  path: singles/doi-conflict.pdf
+  kind: pdf
+  pages:
+  - 'Operando X-ray absorption of iron nitrogen carbon oxygen reduction sites
+
+    Mira Ostrova, Daniel Kessler
+
+    Nature Communications, 2023
+
+    DOI: 10.5555/fx.c11a
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c11
+  expect:
+    in_plan: true
+    ledger:
+      outcome: pending_review
+    llm_calls: 1
+    review:
+      kind: doi_unverified
+    doi_status: conflict
+    extracted_doi: 10.5555/fx.c11a
+    found_doi: 10.5555/fx.c11b
+- id: c12
+  cases:
+  - 12
+  root: external
+  path: scans/scanned-article.pdf
+  kind: pdf
+  pages:
+  - ''
+  - ''
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    ledger:
+      outcome: pending_review
+    llm_calls: 0
+    review:
+      kind: needs_ocr
+- id: c13
+  cases:
+  - 13
+  root: external
+  path: misc/electrochemistry-textbook-chapter.pdf
+  kind: pdf
+  pages:
+  - 'Fundamentals of Electrochemical Engineering
+
+    Chapter 7: Mass Transport
+
+    Edition 3, fictional publisher'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c13
+  expect:
+    in_plan: true
+    ledger:
+      outcome: pending_review
+    llm_calls: 1
+    review:
+      kind: non_journal
+- id: c14
+  cases:
+  - 14
+  root: external
+  path: singles/missing-year.pdf
+  kind: pdf
+  pages:
+  - 'Operando mapping of lithium plating in graphite anodes
+
+    Mira Ostrova, Daniel Kessler
+
+    Joule
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c14
+  expect:
+    in_plan: true
+    ledger:
+      outcome: pending_review
+    llm_calls: 1
+    review:
+      kind: metadata_missing
+      reason: year
+- id: c15a
+  cases:
+  - 15
+  root: external
+  path: journals/new-journal-paper.pdf
+  kind: pdf
+  pages:
+  - 'Machine-learned potentials for amorphous silicon oxynitride films
+
+    Mira Ostrova, Daniel Kessler
+
+    Journal of Fictional Materials Chemistry, 2024
+
+    DOI: 10.5555/fx.c15a
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c15a
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2024-JFictMaterChem-Machine-Learned-Potentials-Amorphous-Silicon-Oxynitride
+    llm_calls: 1
+    citekey: 2024-JFictMaterChem-Machine-Learned-Potentials-Amorphous-Silicon-Oxynitride
+    source: crossref_doi
+    doi_status: verified
+    vocab_new:
+      journals:
+      - Journal of Fictional Materials Chemistry
+      tags:
+      - 机器学习势
+- id: c15b
+  cases:
+  - 15
+  root: external
+  path: journals/abbr-conflict-paper.pdf
+  kind: pdf
+  pages:
+  - 'Interlayer engineering of two-dimensional heterostructure photodetectors
+
+    Mira Ostrova, Daniel Kessler
+
+    Advanced Materials Interfaces, 2023
+
+    DOI: 10.5555/fx.c15b
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c15b
+  expect:
+    in_plan: true
+    ledger:
+      outcome: pending_review
+    llm_calls: 1
+    review:
+      kind: metadata_missing
+      reason: abbr_conflict
+- id: c16
+  cases:
+  - 16
+  root: external
+  path: weak-folder/Lithium metal anode interphase chemistry.pdf
+  kind: pdf
+  pages:
+  - 'Solid electrolyte interphase evolution on lithium metal anodes
+
+    Mira Ostrova, Daniel Kessler
+
+    Joule, 2024
+
+    DOI: 10.5555/fx.c16
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c16
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2024-Joule-Lithium-Metal-Interphase-Evolution
+    llm_calls: 1
+    citekey: 2024-Joule-Lithium-Metal-Interphase-Evolution
+    source: crossref_doi
+    doi_status: verified
+    si_files: []
+- id: c16_weak
+  cases:
+  - 16
+  root: external
+  path: weak-folder/extra-data-file.docx
+  kind: docx
+  paragraphs:
+  - Extra data
+  - A fictional word document whose name is unrelated to the main file.
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    role: weak_si
+    main: c16
+    pairing: weak
+    ledger:
+      outcome: pending_review
+    llm_calls: 0
+    review:
+      kind: si_pairing
+      reason: weak
+- id: c17a
+  cases:
+  - 17
+  root: external
+  path: orphans/auto/mmc1.pdf
+  kind: pdf
+  pages:
+  - 'Supporting Information
+
+    for: Copper-silver interface engineering
+
+    Fictional supplementary figures.'
+  marker: true
+  llm: c17a
+  expect:
+    in_plan: true
+    role: orphan
+    ledger:
+      outcome: ingested
+      citekey: 2022-AdvMater-Copper-Silver-Interface
+      detail: si_of
+    llm_calls: 1
+    orphan: bind
+    dest: 2022-AdvMater-Copper-Silver-Interface_SI.pdf
+- id: c17b
+  cases:
+  - 17
+  root: external
+  path: orphans/mid/SI_data.docx
+  kind: docx
+  paragraphs:
+  - Supplementary data
+  - Layered oxide transport in epitaxial thin films
+  - Fictional tables.
+  marker: true
+  llm: c17b
+  expect:
+    in_plan: true
+    role: orphan
+    ledger:
+      outcome: pending_review
+    llm_calls: 1
+    orphan: review
+    review:
+      kind: si_pairing
+      reason: ambiguous
+    best: 2021-Science-Layered-Oxide-Transport
+- id: c17c
+  cases:
+  - 17
+  root: external
+  path: orphans/legacy/supplementary.doc
+  kind: doc
+  raw_bytes: FICTIONAL LEGACY WORD DOCUMENT
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    role: orphan
+    ledger:
+      outcome: pending_review
+    llm_calls: 0
+    orphan: review
+    review:
+      kind: si_pairing
+      reason: unsupported_format
+- id: c18a
+  cases:
+  - 18
+  root: external
+  path: dups/copy-a.pdf
+  kind: pdf
+  pages:
+  - 'Grain boundary segregation in nanocrystalline nickel alloys
+
+    Mira Ostrova, Daniel Kessler
+
+    Nature, 2022
+
+    DOI: 10.5555/fx.c18
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: c18a
+  expect:
+    in_plan: true
+    ledger:
+      outcome: ingested
+      citekey: 2022-Nature-Grain-Boundary-Segregation-Nanocrystalline-Nickel
+    llm_calls: 1
+    citekey: 2022-Nature-Grain-Boundary-Segregation-Nanocrystalline-Nickel
+    source: crossref_doi
+    doi_status: verified
+- id: c18b
+  cases:
+  - 18
+  root: external
+  path: dups/copy-b.pdf
+  kind: copy
+  copy_of: c18a
+  marker: false
+  llm: null
+  expect:
+    in_plan: true
+    plan_skip: same_batch_duplicate
+    same_as: c18a
+    ledger:
+      outcome: ingested
+      citekey: 2022-Nature-Grain-Boundary-Segregation-Nanocrystalline-Nickel
+    llm_calls: 0
+- id: c19
+  cases:
+  - 19
+  root: external
+  path: 电镜资料/em-instrument-handbook.pdf
+  kind: pdf
+  pages:
+  - 'Instrument handbook for electron microscopy
+
+    Mira Ostrova, Daniel Kessler
+
+    Fictional Press, 2020
+
+    Abstract: a fictional abstract written for the PaperNest test fixtures.'
+  - '1. Introduction
+
+    This fictional body text exists only for tests.
+
+    2. Methods
+
+    Nothing real is described here.'
+  marker: true
+  llm: null
+  expect:
+    in_plan: false
+    ledger: null
+    llm_calls: 0

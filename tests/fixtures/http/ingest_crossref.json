@@ -1,0 +1,756 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c01",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c01",
+     "type": "journal-article",
+     "title": [
+      "Cobalt-catalyzed transfer hydrogenation of aliphatic ketones"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Journal of the American Chemical Society"
+     ],
+     "short-container-title": [],
+     "volume": "146",
+     "issue": "12",
+     "page": "4501-4510",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2024,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Polysulfide anchoring on nitrogen-doped carbon hosts for lithium sulfur cells",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": [
+      {
+       "DOI": "10.5555/fx.c02",
+       "type": "journal-article",
+       "title": [
+        "Polysulfide anchoring on nitrogen-doped carbon hosts for lithium sulfur cells"
+       ],
+       "author": [
+        {
+         "given": "Mira",
+         "family": "Ostrova"
+        },
+        {
+         "given": "Daniel",
+         "family": "Kessler"
+        }
+       ],
+       "container-title": [
+        "Nature Energy"
+       ],
+       "short-container-title": [],
+       "volume": "8",
+       "issue": "5",
+       "page": "500-509",
+       "ISSN": [
+        "0000-0000"
+       ],
+       "published-print": {
+        "date-parts": [
+         [
+          2023,
+          3
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c03",
+   "params": {}
+  },
+  "response": {
+   "status": 404,
+   "json": {}
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Interfacial charge trapping in layered fluoride cathodes",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": []
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c04",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c04",
+     "type": "journal-article",
+     "title": [
+      "Zinc anode dendrite suppression by gradient electrolyte additives"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Advanced Materials"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2024,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c05",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c05",
+     "type": "journal-article",
+     "title": [
+      "Perovskite interface passivation with fluorinated ammonium salts"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Nature Communications"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2023,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c07",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c07",
+     "type": "journal-article",
+     "title": [
+      "Ligand-controlled selectivity in copper catalyzed C-H amination"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Journal of the American Chemical Society"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2023,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Layered oxide transport property",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": []
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c09",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c09",
+     "type": "journal-article",
+     "title": [
+      "Ruthenium acid stability: a short study II"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Journal of the American Chemical Society"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2022,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.1000/fix.0012",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.1000/fix.0012",
+     "type": "journal-article",
+     "title": [
+      "Ruthenium acid stability: a short study"
+     ],
+     "author": [
+      {
+       "given": "Ada",
+       "family": "Fictional"
+      }
+     ],
+     "container-title": [
+      "Journal of the American Chemical Society"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2021,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c10",
+   "params": {}
+  },
+  "response": {
+   "status": 404,
+   "json": {}
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Nickel single-atom catalysts: towards selective CO2 reduction",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": []
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.1000/fix.0001",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.1000/fix.0001",
+     "type": "journal-article",
+     "title": [
+      "Nickel single-atom catalysts: toward selective CO2 reduction"
+     ],
+     "author": [
+      {
+       "given": "Ada",
+       "family": "Fictional"
+      }
+     ],
+     "container-title": [
+      "Journal of the American Chemical Society"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2023,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c11a",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c11a",
+     "type": "journal-article",
+     "title": [
+      "Template-free synthesis of mesoporous silica nanoparticles"
+     ],
+     "author": [
+      {
+       "given": "Pia",
+       "family": "Unrelated"
+      }
+     ],
+     "container-title": [
+      "Nature Communications"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2019,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Operando X-ray absorption of iron nitrogen carbon oxygen reduction sites",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": [
+      {
+       "DOI": "10.5555/fx.c11b",
+       "type": "journal-article",
+       "title": [
+        "Operando X-ray absorption of iron nitrogen carbon oxygen reduction sites"
+       ],
+       "author": [
+        {
+         "given": "Mira",
+         "family": "Ostrova"
+        },
+        {
+         "given": "Daniel",
+         "family": "Kessler"
+        }
+       ],
+       "container-title": [
+        "Nature Communications"
+       ],
+       "short-container-title": [],
+       "volume": "10",
+       "issue": "2",
+       "page": "100-110",
+       "ISSN": [
+        "0000-0000"
+       ],
+       "published-print": {
+        "date-parts": [
+         [
+          2023,
+          3
+         ]
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works",
+   "params": {
+    "query.bibliographic": "Operando mapping of lithium plating in graphite anodes",
+    "rows": "5"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "items": []
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c15a",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c15a",
+     "type": "journal-article",
+     "title": [
+      "Machine-learned potentials for amorphous silicon oxynitride films"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Journal of Fictional Materials Chemistry"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2024,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c15b",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c15b",
+     "type": "journal-article",
+     "title": [
+      "Interlayer engineering of two-dimensional heterostructure photodetectors"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Advanced Materials Interfaces"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2023,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c16",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c16",
+     "type": "journal-article",
+     "title": [
+      "Solid electrolyte interphase evolution on lithium metal anodes"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Joule"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2024,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.crossref.org/works/10.5555/fx.c18",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "message": {
+     "DOI": "10.5555/fx.c18",
+     "type": "journal-article",
+     "title": [
+      "Grain boundary segregation in nanocrystalline nickel alloys"
+     ],
+     "author": [
+      {
+       "given": "Mira",
+       "family": "Ostrova"
+      },
+      {
+       "given": "Daniel",
+       "family": "Kessler"
+      }
+     ],
+     "container-title": [
+      "Nature"
+     ],
+     "short-container-title": [],
+     "volume": "10",
+     "issue": "2",
+     "page": "100-110",
+     "ISSN": [
+      "0000-0000"
+     ],
+     "published-print": {
+      "date-parts": [
+       [
+        2022,
+        3
+       ]
+      ]
+     }
+    }
+   }
+  }
+ }
+]
