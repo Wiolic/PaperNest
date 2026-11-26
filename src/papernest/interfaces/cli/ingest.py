@@ -119,7 +119,8 @@ def ingest(
     as_json: JsonOpt = False,
 ) -> None:
     """把来源文件夹里的 PDF 入库（先预览，--apply 才执行）。"""
-    with _guard(as_json), _context(ctx, library, "online") as sc:
+    # 预览不调 LLM、不触网，不应依赖密钥或网络客户端
+    with _guard(as_json), _context(ctx, library, "online" if apply else "offline") as sc:
         params = IngestParams(
             sources=list(paths or []),
             limit=limit,

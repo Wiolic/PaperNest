@@ -15,7 +15,7 @@ from papernest.core.state import JobRecord
 from papernest.interfaces.cli.main import app
 from papernest.services.context import ServiceContext
 from tests.helpers.ingest_env import FX, Env, make_env
-from tests.helpers.ingest_fixture import FixtureLLM, make_crossref
+from tests.helpers.ingest_fixture import FixtureLLM, make_crossref, tree_snapshot
 from tests.unit.test_secrets import MemoryKeyring
 
 runner = CliRunner()
@@ -72,6 +72,34 @@ def test_ingest_preview_changes_nothing(env: Env, monkeypatch: pytest.MonkeyPatc
     assert llm.count() == 0
     code, text = run(env, "ingest", str(params.sources[0]))
     assert code == 0 and "--apply" in text
+
+
+def test_ingest_preview_works_without_key_and_offline(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """无密钥时预览可用、库无变化；预览用离线适配器，--apply 才用在线的（裁决 81）。"""
+    modes: list[bool] = []
+    real = ServiceContext._install_adapters
+
+    def spy(self: ServiceContext, *, online: bool) -> None:
+        modes.append(online)
+        real(self, online=online)
+
+    monkeypatch.setattr(ServiceContext, "_install_adapters", spy)
+    src = str(env.solo("c01", "c02", name="nokey").sources[0])
+
+    def content() -> dict[str, tuple[int, int]]:  # state.db 打开即建，不算库内容变化
+        return {k: v for k, v in tree_snapshot(env.lib).items() if not k.startswith(".papernest")}
+
+    before = content()
+    code, out = run(env, "ingest", src, "--json")
+    assert code == 0, out
+    assert len(j(out)["files"]) == 2
+    assert modes == [False]
+    assert content() == before
+    code, out = run(env, "ingest", src, "--apply", "--json")
+    assert code == 1 and j(out)["error"]["code"] == "credentials_missing"
+    assert modes == [False, True]
 
 
 def test_ingest_apply_json_and_second_run(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
