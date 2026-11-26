@@ -18,6 +18,8 @@ FORBIDDEN: dict[str, set[str]] = {
 
 # adapters 不得 import 的 core 模块
 ADAPTER_FORBIDDEN_CORE = {"index", "state", "vocab", "note_io", "citekey"}
+# prompts 不得 import 的 core 模块（数据由服务层传入）
+PROMPTS_FORBIDDEN_CORE = {"library", "index", "state", "vocab"}
 # adapters 内部允许互相 import 的模块
 ADAPTER_SHARED = {"base", "http"}
 
@@ -59,6 +61,20 @@ def _imported_modules(path: Path) -> set[str]:
             mods.add(node.module)
             mods.update(f"{node.module}.{a.name}" for a in node.names)
     return mods
+
+
+def test_prompts_rules() -> None:
+    violations: list[str] = []
+    for path in (SRC / "prompts").rglob("*.py"):
+        for mod in _imported_modules(path):
+            parts = mod.split(".")
+            if (
+                parts[:2] == ["papernest", "core"]
+                and len(parts) > 2
+                and parts[2] in PROMPTS_FORBIDDEN_CORE
+            ):
+                violations.append(f"{path.name} imports {mod}")
+    assert not violations, "\n".join(violations)
 
 
 def test_adapters_rules() -> None:

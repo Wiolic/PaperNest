@@ -16,7 +16,13 @@ from papernest.services.jobs import JobHandle, NullJob
 _FILL_FIELDS = ("volume", "issue", "pages")
 
 SkipReason = Literal[
-    "no_doi", "not_found", "title_mismatch", "network_error", "nothing_to_fill", "note_invalid"
+    "no_doi",
+    "not_found",
+    "title_mismatch",
+    "network_error",
+    "nothing_to_fill",
+    "note_invalid",
+    "changed",
 ]
 
 
@@ -156,7 +162,7 @@ def apply_enrich(ctx: ServiceContext, plan: EnrichPlan) -> EnrichResult:
                 failed.append(
                     EnrichSkip(
                         citekey=ch.citekey,
-                        reason="note_invalid",
+                        reason="changed",
                         detail=f"笔记在预览后被修改（{', '.join(stale)}），已跳过",
                     )
                 )

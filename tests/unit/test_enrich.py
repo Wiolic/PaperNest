@@ -177,4 +177,5 @@ def test_apply_skips_when_edited_meanwhile(ctx: ServiceContext) -> None:
     write_note(ctx.library.note_path(SOLID), edited)
     res = apply_enrich(ctx, plan)
     assert res.written == [] and res.failed[0].citekey == SOLID
+    assert res.failed[0].reason == "changed"
     assert note_of(ctx, SOLID).paper.volume == "88" and note_of(ctx, SOLID).paper.pages is None
