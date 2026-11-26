@@ -6,8 +6,9 @@
 
 - **已完成**：阶段 0–3（**阶段 3 已验收通过**，2026-11-15）。旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。阶段 4、5 的规格已写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
 - **阶段 4 已验收通过**（2026-11-26，手工冒烟除外）。
-- **阶段 5 第一段已完成**（任务框架与 state 补齐，见下方"阶段 5 第一段（执行档）"；待架构档决定第 58 条起）。
-- **下一步**：阶段 5 第二段（规格 05 第 14 节第 2 项：`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 5 第一段已完成**（任务框架与 state 补齐，见下方"阶段 5 第一段（执行档）"；待架构档决定第 58 条起，已裁决）。
+- **阶段 5 第二段已完成**（`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手与 20 种情形，见下方"阶段 5 第二段（执行档）"；待架构档决定第 67–74 条）。
+- **下一步**：阶段 5 第三段（规格 05 第 14 节第 3 项：`ingest`、`review`、CLI、全流程测试，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -41,6 +42,48 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 5 第二段（执行档）
+
+规格 05 第 14 节第 2 项，另含第 65 条 (d) 的修补。不含 `ingest`、`review`、CLI（第 3 段）。
+
+提交：`f607deb`（core：`commit_files` 在替换前校验临时文件 sha256，附测试；单独一个 core 提交）、`79f273d`（core：`sha256_file` 公开、`textsim.has_si_marker`）、`4ca413c`（prompts）、`8463afc`（services：dedupe）、`3a2e370`（services：si_pairing）、`1981173`（tests：入库样例与一致性测试）。收尾时 pytest 610 项全过，ruff check、ruff format --check、pyright 均无报错。
+
+产出与做法：
+
+- `commit_files` 校验：源为 `Path` 时流式复制同时算源 sha256，`bytes` 也算；写完并 fsync 后重读临时文件比对，不一致删全部临时件、抛 `INTERNAL`，发生在任何 `os.replace` 之前。重读用 `library.sha256_file`（原私有名，现公开，`si_pairing` 与第 3 段共用，测试里 monkeypatch 它模拟写坏）。
+- `prompts/ingest_extract.py`：`PROMPT_VERSION="ingest_extract/1"`、`render_system/render_user`、`IngestExtraction`（4.3 全部校验，小节 id 经 `context={"section_ids": [...]}` 传入）。system prompt 自写，覆盖 4.2 全部 9 条；测试逐条断言关键措辞。`prompts/si_identify.py` 同形。
+- `services/dedupe.py`：`check` 三层；用 `process.extractOne` + `score_cutoff`；层三独立核实两边。
+- `services/si_pairing.py`：`classify_folder`、`identify_orphan`、`plan_bind/apply_bind`。`.docx` 与 `.pdf` 都经 `ctx.pdf_text.extract(max_pages=1, max_chars=3000)`（`.docx` 由抽取器内部的 python-docx 取文字，不另写一份）。
+- 样例：`tests/helpers/ingest_fixture.py`（`load_fixture`、`build_sources`、`configure_library`、`FixtureLLM`、`make_crossref`、`make_ctx`、`tree_snapshot`）、`tests/fixtures/ingest/cases.yaml`（28 个文件覆盖 20 种情形，每个文件的 `expect` 写明 `in_plan`、台账 `ledger`、审核 `review{kind,reason}`、`citekey`、`si_files`、`llm_calls`、`doi_status`、`dedupe_layer` 等）、`ingest/llm/*.json`（18 个 LLM 响应）、`http/ingest_crossref.json`（20 条回放）。`tests/unit/test_ingest_fixture.py` 用已有的 dedupe、si_pairing 与适配层按规格 3、6、7 节逐文件推演一遍（本地 DOI 预查只命中 c06、Crossref 核实结果与 `doi_status` 一致、各层查重结论一致、孤儿 SI 结论一致、citekey 可由响应字段推出且互不撞名），所以预期值是验证过的。
+- 其余测试：`test_ingest_prompts.py`（39）、`test_dedupe.py`（12，含 `test_missing_doi_placeholders_single_definition`）、`test_si_pairing.py`（35，含 `test_si_extension_case_normalized`、`test_multiple_si_same_extension_no_overwrite`、`test_orphan_si_word_documents_text_extraction`）、`test_ingest_fixture.py`（18）。
+
+给第 3 段的使用说明：
+
+- 样例库用 `library_small` 副本；`configure_library(fx, lib)` 把 `exclude_folder_names=["电镜资料"]` 写进库配置；`build_sources(fx, lib, tmp/"external")` 生成文件（c01、c06 在库内 `inbox/`，其余在库外目录）。`make_ctx(lib, llm=FixtureLLM(), crossref=make_crossref()[0])` 得到不触网的上下文（真 PDF 抽取）。
+- `FixtureLLM` **不按调用顺序**，而按首页文字里 `[fx:<id>]` 标记查响应，所以并行段线程乱序也能对上；没有预置响应的标记（c06、c12、c19 等本不该调 LLM 的）一律 `AssertionError`；`count(id)` 数调用次数。真服务里用 `schema_for(section_ids)` 得到的子类去校验即可，响应都已通过。
+- 全流程预期总数：LLM 调用 18 次（c18b 是 c18a 的字节副本，同批重复，不调）、入库主文献 `totals.ingested_papers`、计划里的文件数 `totals.plan_files`。c18b 在预览阶段应为 `skipped`（`same_batch_duplicate`，指向 c18a）；c19 不在计划里。
+- 台账 `ingested` 的 SI 行：`detail="si_of"`、`citekey` 为主文献；弱信号 SI（c16_weak）进审核 `si_pairing` reason `weak`，其台账为 `pending_review`。
+- Crossref 回放对未列出的请求直接 `AssertionError`：第 3 段实现里**不要**多发请求（例如对已 `verified` 的 DOI 再按标题搜）。已列出的请求：by_doi（抽取 DOI；层三两边 DOI）与 search_title（无 DOI、DOI 未采信、c14/c08 的无 DOI 情形）。
+- 库内已有文献的 DOI 是 `10.1000/fix.*`（c06 的 doi_local、c07 的引用 DOI、层三的另一边），新文献 DOI 一律 `10.5555/fx.*`，与规格"虚构 DOI 用 10.5555/ 前缀"一致，库内既有的前缀不改。
+- `cases.yaml`、`llm/*.json`、`ingest_crossref.json` 由一次性脚本生成后入库，脚本不入库；以后直接手改这三处，互相的一致性由 `test_ingest_fixture.py` 把关。
+
+踩坑：
+
+- 用 bash heredoc 传含中文的 Python 脚本，Windows 下会按 GBK 解码，整段替换对不上；含中文的改动用 Edit。
+- 同一个测试里两次 `identify_orphan` 若 PDF 内容相同，第二次会命中 `extract_cache`（键是 sha256），断言要换文字。
+- 生成脚本用 `Path.write_text` 在 Windows 上写出 CRLF，git 会提示转换为 LF，无害；读取端（`yaml.safe_load`、`json.loads`）不受影响。
+
+待架构档决定（从 67 起）：
+
+67. **`sha256_file` 公开**：第 65 条 (d) 要求在 `commit_files` 内重读比对，顺手把 `library._sha256_file` 改名公开（`si_pairing`、第 3 段的 `sha256` 计算都用它，避免第二份实现）。纯 core 内部改动，不涉及文件格式。
+68. **`textsim.has_si_marker(stem)`**：规格 5.1 要求"SI 标记词与正则用 `core.textsim` 里已有的唯一定义"，但那里只有 `is_si_token`（对单个 token）与私有的切词正则，服务层无法安全复用，所以在 `textsim` 里加了这个公开函数（切词方式与 `normalize_filename` 相同）。
+69. **`FolderPairing` 细节**：`pairs` 只含有强配对 SI 的主文献（没有 SI 的主文献不出现），`weak` 同理；SI 按 `(文件名.casefold(), 文件名)` 排序，决定 `_SI`、`_SI2`… 的编号；相似度并列时 SI 配给排在前面的主文献。弱信号的 SI 只放 `weak`，**不**同时放 `unpaired_si`（避免既进审核又被内容识别）。弱信号判据：传入的候选文件恰好 2 个、1 主 1 SI、无强配对。`.docx/.doc` 永远不是主文献；因此"只有一个 docx"的文件夹里它是孤儿 SI。
+70. **`OrphanMatch` 增加 `action`（`bind`/`review`）与 `reason`（`ambiguous`/`no_match`/`not_si`/`unsupported_format`）**：规格 5.2 的返回结构没有这两个字段，但调用方（第 3 段）需要据此决定绑定还是建审核、审核 payload 的 `reason` 取什么。另外保守处理：（a）候选标题与库里**两条或以上**记录都 ≥ 0.85（如标题只差一字的 `Hybrid-Membrane-Design` 与 `-2`）不自动绑定，判 `ambiguous`；（b）`is_si=false` 即使相似度很高也进审核 `not_si`（附 best）；（c）`.doc` 不需要 LLM，也不要求配置密钥；（d）首页没有文字（扫描件）不调 LLM，判 `no_match`；（e）无密钥时对非 `.doc` 调用抛 `credentials_missing`；（f）`alternatives` 取次优至多 4 个且 ≥ 0.55，相似度用 `fuzz.ratio`（与 `title_similarity` 同一算法）。
+71. **`DedupeResult` 增加 `warnings` 与 `detail`**：规格 7 节要求层三放行时"加警告"、进审核时"payload 带两边的 DOI、标题与 Crossref 核实结果"，原结构没有地方放。`detail` 键：`new_doi`、`new_title`、`new_crossref_title`、`new_crossref_similarity`、`match_doi`、`match_title`、`match_crossref_title`、`match_crossref_similarity`、`crossref_available`。其他保守处理：（a）层二只比相似度最高的那一篇；（b）"有 DOI"按 `is_valid_doi` 判，形态不合法的 DOI 当作没有（直接判层二重复）；（c）层三只在 Crossref **两边都查得到且标题都 ≥ `crossref_title_threshold`** 时放行，Crossref 未装配或抛 `EXTERNAL_SERVICE` 视为不可用 → `suspect`，其他错误码照常抛；（d）`exclude` 同时排除层一与层二的候选；（e）层一命中时 `similarity=None`。
+72. **`IngestExtraction`**：（a）规格 0.1 要求"二者选一"的小节 id 校验方式，两种都提供：`model_validate(context={"section_ids": [...]})` 和 `schema_for(section_ids)`（动态子类，类变量 `expected_section_ids`），**服务层给 `complete_json` 时应传 `schema_for(...)`**，修复重试才带小节校验；（b）两者都没给时只检查每节非空白、`sections` 不为空；（c）新增字段 `warnings: list[str]`（DOI 形态不合法被丢弃时写入；会随 `model_dump` 进缓存，重读不重复写）；（d）`tags`/`keywords`/`authors`/`characterization` 去空串并按大小写不敏感去重后才计数；（e）prompt 里"与我课题的关联"等小节名写在 R34 的固定叫法上，而小节 id 与 heading 取自配置，库里改了 heading 时这句措辞不会跟着变，仅影响提示质量，不影响校验。
+73. **样例的 `FixtureLLM` 取代 `ScriptedLLM` 用于入库**：并行段线程乱序，`ScriptedLLM` 按调用顺序出响应会错位，改按文本标记分派（见上）。样例 PDF 的第 1 页因此带了 `[fx:<id>]` 标记行；不带标记的文件（SI、扫描件、重复件、被排除的）如果真去调了 LLM 会立刻断言失败，兼作"不该调 LLM"的断言。
+74. **`apply_bind` 的边界**：不删除源文件、不写台账与审核（清理与台账由调用方做，第 9.3 节、10.2 节）；绑定后调 `index.sync()`；若写笔记失败，把刚复制的 SI 移入 `si-bind-rollback` 回收区再抛原错；序号取"磁盘上 `<ck>_SI*` 与笔记 `si_files` 里"的最大序号加一（所以笔记里写着但文件已被删的序号不会被复用）；`plan_bind` 对不存在的 citekey 抛 `CITEKEY_NOT_FOUND`、源文件缺失抛 `SOURCE_MISSING`，`apply_bind` 对过期计划（目标已存在）抛 `FILE_EXISTS` 且不重复追加 `si_files`。
 
 ### 阶段 5 第一段复核（架构档，2026-11-26）
 
