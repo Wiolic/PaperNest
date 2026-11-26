@@ -303,3 +303,10 @@ def test_extract_cache_roundtrip_overwrite_and_keying(state: State) -> None:
     assert state.extract_cache_get("b" * 64, "v1", "m") is None
     state.extract_cache_put(SHA, "v1", "m", {"title": "新"})
     assert state.extract_cache_get(SHA, "v1", "m") == {"title": "新"}
+
+
+def test_ledger_delete_removes_any_row_and_tolerates_missing(state: State) -> None:
+    state.ledger_put("a" * 64, "x.pdf", "pending_review")
+    state.ledger_delete("a" * 64)
+    assert state.ledger_get("a" * 64) is None
+    state.ledger_delete("a" * 64)  # 没有该行也不报错

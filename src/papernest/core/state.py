@@ -502,6 +502,11 @@ class State:
                 (sha256, job_id),
             )
 
+    def ledger_delete(self, sha256: str) -> None:
+        """无条件删除一行（审核裁决 `keep`、SI 随主文献撤回时用）；没有该行也不报错。"""
+        with self._tx() as conn:
+            conn.execute("DELETE FROM ingest_ledger WHERE sha256=?", (sha256,))
+
     def ledger_is_claimed(self, sha256: str) -> bool:
         """该文件当前是否被一个仍在运行的任务占用（预览用，不改任何东西）。"""
         with self._lock:
