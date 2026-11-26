@@ -44,6 +44,10 @@
 
 ## 记录
 
+### 阶段 5 第三段复核（架构档，2026-11-26）
+
+复跑 pytest 681 项全过，`services/` 覆盖率 95%（≥85%），ruff、ruff format、pyright 全过。第 75–82 条裁决：75–80、82 采纳。81 **改**：`ingest` 不带 `--apply` 的预览改用 `adapters="offline"`（预览不调 LLM、不触网，不应依赖密钥或网络客户端），`--apply` 仍用 online；第 4 段先做并补一条"无密钥时预览可用"的 CLI 测试。
+
 ### 阶段 5 第三段（执行档）
 
 规格 05 第 14 节第 3 项。提交：`9dc4850`（core：`State.ledger_delete`）、`3bac7a1`（services：ingest 全套 + 全流程测试）、`1338e86`（services：review）、`ddfbbfd`（cli）。收尾时 pytest 681 项全过，ruff check、ruff format --check、pyright 均无报错。**全流程测试与 `cases.yaml` 全部一致**：28 个文件逐项断言台账、审核 kind/reason、citekey、`si_files`、`papers/`、`text/`、LLM 调用次数（总 18）、入库 10 篇、词表新增、库外来源只读快照、inbox 来源进回收区、doctor 无 note_invalid/si_mismatch/orphan_file。
