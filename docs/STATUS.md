@@ -5,8 +5,8 @@
 ## 当前状态
 
 - **已完成**：阶段 0–3（**阶段 3 已验收通过**，2026-11-15）。旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。阶段 4、5 的规格已写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
-- **阶段 4 执行完毕，待架构档验收**（2026-11-15）：第 48 条已做；规格 04 全部内容完成，验收清单除"手工冒烟"外通过。
-- **下一步**：架构档验收阶段 4 → 阶段 5（规格 05 入库流水线，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 4 已验收通过**（2026-11-26，手工冒烟除外）。
+- **下一步**：阶段 5（规格 05 入库流水线，执行档 Sonnet）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -40,6 +40,26 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 4 验收（架构档）
+
+**验收结论：阶段 4 通过**（规格 04 第 11 节手工冒烟三项仍待用户在场时做，不阻塞阶段 5）。本会话复跑：pytest 449 项全过；ruff check、ruff format --check、pyright 0 错误。核对了规格 05 依赖的接口（`LLMClient`/`CrossrefClient`/`PdfTextExtractor` 协议、`ServiceContext.require_*`、`Library.write_lock/trash`、`Index.find_by_doi/all_titles`、`State` 的台账与审核接口、`IngestCfg`/`LlmCfg` 字段），均已就位。
+
+**待决定第 49–57 条的裁决**：
+
+| 条 | 裁决 |
+|---|---|
+| 49 | 采纳。DATA_MODEL 第 7 节已注明 index `schema_version` 当前为 2、`performance` 非数值列为 TEXT。 |
+| 50 | **改**：`SkipReason` 增加 `changed`，写进规格 05 第 0 节，阶段 5 开工先做。 |
+| 51 | 采纳（文本模式截断照常返回）。 |
+| 52 | 采纳（`email` 与 `mailto` 同样排除出缓存键）。 |
+| 53 | 采纳。 |
+| 54 | 采纳。 |
+| 55 | 采纳；阶段 5 的命令放 `interfaces/cli/ingest.py`（规格 05 第 0.1 节）。 |
+| 56 | 采纳。 |
+| 57 | 关闭：两处只是代码块格式化（保存即格式化钩子所致），随本次验收提交。 |
+
+**规格 05 修订**（第 0、0.1 节）：抽取缓存的 state 接口与缓存键中 `model` 的来源（库配置，不改 LLM 协议）；prompt 模块的函数形态与依赖范围（ARCHITECTURE 第 2 节同步放宽为可 import `core.textsim`）；`ledger_release` 改为只删行、不恢复旧值；SI 台账行的字段；并行段共用 context 的前提；无密钥时在占用前失败；CLI 文件位置。
 
 ### 阶段 4 — 适配层（执行档）
 

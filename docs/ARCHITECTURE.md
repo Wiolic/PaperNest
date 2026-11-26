@@ -31,7 +31,7 @@ core/         models note_io library index state vocab citekey textsim
 
 - 依赖只能向下。`core` 不 import `adapters`/`services`；`adapters` 之间不互相 import，例外是共享的 `adapters.base`（Protocol 与数据类）和 `adapters.http`。
 - `adapters` 只可 import core 的纯模块：`core.models`、`core.errors`、`core.textsim`，以及 `core.library` 的模块级函数 `atomic_write`；不得使用 `Library`、`Index`、`State`、`Vocab` 实例（需要的东西由服务层以参数传入，例如缓存目录、联系邮箱、用量回调）。
-- `prompts/` 只依赖 `core.models`，被 `services` 使用。
+- `prompts/` 只依赖 `core`（`models`、`textsim` 等纯函数模块；不 import `library`、`index`、`state`、`vocab`），被 `services` 使用。
 - `core` 内部可以直接调用模块级 `atomic_write`（`note_io` 即如此）；`services` 写文件一律经 `Library` 的方法。
 - 入口层不含业务逻辑：参数解析、调服务、格式化输出，仅此而已。
 - 所有对外部世界的访问（网络、LLM、Word、浏览器、系统凭据）都在 `adapters/` 或 `services/word`，并以 Protocol 接口注入服务，测试里用假实现替换。

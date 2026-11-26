@@ -248,7 +248,7 @@ fields:
 ## 7. index.db（可重建）
 
 ```sql
-meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version, built_at
+meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version（当前 2，不符即删库重建）, built_at
 papers(citekey TEXT PRIMARY KEY, title, year INT, journal, journal_norm, doi,
        volume, issue, pages, entry_type, type, methods, system, status, rating INT,
        added TEXT, has_pdf INT, si_count INT, is_top_journal INT,
@@ -263,7 +263,7 @@ notes_fts USING fts5(citekey UNINDEXED, title, authors, keywords, body)
 fulltext_fts USING fts5(citekey UNINDEXED, text)       -- 来自 text/
 fulltext_state(citekey TEXT PRIMARY KEY, size INT, mtime REAL)
 index_errors(citekey TEXT PRIMARY KEY, error, size INT, mtime REAL, hash TEXT)
-performance(row_id TEXT PRIMARY KEY, citekey, …同 CSV 列…)
+performance(row_id TEXT PRIMARY KEY, citekey, …同 CSV 列…)    -- 数值列 REAL，其余（含 degradation_rate）TEXT
 ```
 
 - `meta` 另存 `vocab_hash`、`performance_sig`；词表文件变化时下次 `sync` 重新解析全部笔记。

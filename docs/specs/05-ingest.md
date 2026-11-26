@@ -7,6 +7,36 @@
 
 本阶段只做服务层与 CLI；REST 与 MCP 在阶段 6。
 
+## 0. 开工前修补（阶段 4 验收裁决，第一段最先做，单独一个提交）
+
+1. `services/enrich.py`：`SkipReason` 增加 `changed`，`apply_enrich` 发现笔记在预览后被修改时用它（原先借用 `note_invalid`）。补一条测试。
+2. `tests/unit/test_layering.py`：`prompts` 不得 import `core.library`、`core.index`、`core.state`、`core.vocab`（ARCHITECTURE 第 2 节已改）。
+3. 其余阶段 4 遗留（待决定 49、51–56）保持现状，不改代码。
+
+## 0.1 本阶段补充约定（架构档，2026-11-26）
+
+- **抽取缓存接口**（`core/state.py`）：
+  ```python
+  State.extract_cache_get(sha256, prompt_version, model) -> dict | None
+  State.extract_cache_put(sha256, prompt_version, model, result: dict) -> None   # 同键覆盖
+  ```
+  `model` 取库配置里该档位的模型名：入库抽取用 `llm.model_summarize`，孤儿 SI 识别用 `llm.model_extract`。不给 `LLMClient` 协议加方法。缓存只存校验通过的结果（`model_dump(mode="json")`）。
+- **prompt 模块的形态**：只依赖 `core`（`models`、`textsim`），不 import `Vocab`、`Library`。由服务层把数据传进去：
+  ```python
+  # prompts/ingest_extract.py
+  PROMPT_VERSION: str
+  def render_system(tags: list[tuple[str, str]], profile: str | None,
+                    sections: list[SectionCfg], language: str) -> str
+  def render_user(text: str, total_chars: int) -> str      # text 已截断；total_chars 是原长，用于"前 N 字符"说明
+  class IngestExtraction(BaseModel): ...                  # 4.3；小节 id 集合通过 model_validate(context=...) 传入
+  ```
+  `si_identify.py` 同形：`render_system()`、`render_user(first_page_text)`、`SiIdentification`。若需要在 `complete_json` 的修复重试中保持小节 id 校验，可在服务层用 `pydantic.create_model` 动态派生带校验器的子类，二者选其一，在 STATUS 里记下。
+- **台账释放**：`ledger_release(sha256, job_id)` 仅在该行仍是 `in_progress` 且 `detail == job_id` 时**删除该行**，不恢复旧行（可被占用的旧值 `error`/`skipped`/无记录/失效占用，释放后都等价于"待处理"）。3.4 的"保存旧行以便恢复"作废；第 3.3 节第 13 步同理。
+- **SI 的台账行**：`outcome=ingested`、`citekey` = 主文献 citekey、`detail="si_of"`。
+- **并行段与 SQLite**：`State`、`Index` 的连接已带锁、`check_same_thread=False`，并行段线程可直接共用任务自己的 `ServiceContext`；并行段只读索引、只写台账与缓存，**不写库文件**。
+- **CLI 位置**：`ingest`、`inbox`、`review`、`job` 四组命令放新文件 `interfaces/cli/ingest.py`，由 `main.py` 注册；不往 `commands.py`、`online.py` 里加。
+- **`ingest --apply` 无密钥**：`ServiceContext.open(adapters="online")` 在没有密钥时 `llm` 为 None；`run_ingest` 开头 `require_llm()`，在任何占用之前就以 `credentials_missing` 失败（不写台账）。
+
 ## 1. 模块总览
 
 | 模块 | 内容 |
@@ -79,17 +109,18 @@ def run_foreground(ctx, kind: str, params: dict, *, console: bool) -> JobRecord 
 
 ```python
 class IngestParams(BaseModel):
-    sources: list[Path] = []          # 空 = 库的 inbox/
+    sources: list[Path] = []  # 空 = 库的 inbox/
     recursive: bool = True
-    limit: int | None = None          # 本次最多处理多少篇主文献（不含 SI）
-    skip_non_journal: bool | None = None   # None = 读配置
+    limit: int | None = None  # 本次最多处理多少篇主文献（不含 SI）
+    skip_non_journal: bool | None = None  # None = 读配置
+
 
 class IngestReport(BaseModel):
-    ingested: list[IngestedItem]      # citekey、源文件名、SI 列表、警告
-    duplicates: list[DuplicateItem]   # 源文件名、命中的 citekey、命中层（doi_local|doi|title）
-    review: list[str]                 # 新建的审核条目 id
-    skipped: list[SkippedItem]        # 已处理过、已排除、被占用
-    errors: list[ErrorItem]           # 源文件名、code、message
+    ingested: list[IngestedItem]  # citekey、源文件名、SI 列表、警告
+    duplicates: list[DuplicateItem]  # 源文件名、命中的 citekey、命中层（doi_local|doi|title）
+    review: list[str]  # 新建的审核条目 id
+    skipped: list[SkippedItem]  # 已处理过、已排除、被占用
+    errors: list[ErrorItem]  # 源文件名、code、message
     llm_calls: int
 ```
 
@@ -131,7 +162,7 @@ class IngestReport(BaseModel):
 所有主文献处理完后：
 
 12. **孤儿 SI**（第 5.2 节）：本批未配对的 SI 候选逐个内容识别，自动绑定或进审核。
-13. 每处理完一个文件 `job.progress(done, total, 文件名)`；每篇之间 `check_cancelled()`。取消时，已经在并行段拿到结果但未落盘的条目释放占用（台账删除 `in_progress` 行或恢复原值），不丢已缓存的 LLM 结果。
+13. 每处理完一个文件 `job.progress(done, total, 文件名)`；每篇之间 `check_cancelled()`。取消时，已经在并行段拿到结果但未落盘的条目释放占用（台账删除 `in_progress` 行），不丢已缓存的 LLM 结果。
 
 **任何一篇出错都不中断批次**（除第 4 步的密钥错误）；台账 `error` 的文件下次运行会重试，而 LLM 结果已在缓存里，不重复花钱。
 
@@ -140,9 +171,9 @@ class IngestReport(BaseModel):
 ```python
 State.ledger_claim(sha256, original_name, job_id) -> bool
     # 事务内：无记录、或 outcome ∈ {error, skipped}、或 in_progress 但 detail 指向的任务不在 running/queued
-    #        或其 heartbeat 超过 60 s → 写 in_progress（保存旧行以便释放时恢复），返回 True
+    #        或其 heartbeat 超过 60 s → 写 in_progress（detail=job_id），返回 True
     # 否则返回 False
-State.ledger_release(sha256, job_id) -> None    # 仅当仍由该 job 占用时恢复旧行或删除
+State.ledger_release(sha256, job_id) -> None    # 仅当仍由该 job 占用时删除该行（见第 0.1 节）
 ```
 
 两个进程同时入库同一文件，只有一个拿到占用（回归用例 `test_concurrent_writes_no_lost_update` 的入库部分：两个任务同时各入库一篇，两篇都在；同时入库同一篇，LLM 只调一次）。
@@ -172,10 +203,10 @@ State.ledger_release(sha256, job_id) -> None    # 仅当仍由该 job 占用时�
 ### 4.3 返回模型
 
 ```python
-class IngestExtraction(BaseModel):          # extra="forbid"
+class IngestExtraction(BaseModel):  # extra="forbid"
     is_journal_article: bool
     title: str | None
-    authors: list[str]                      # "名 姓"，原文顺序
+    authors: list[str]  # "名 姓"，原文顺序
     year: int | None
     journal: str | None
     doi: str | None
@@ -265,12 +296,18 @@ def apply_bind(ctx, plan: BindPlan) -> list[str]
 
 ```python
 class Resolved(BaseModel):
-    title: str; authors: list[str]; year: int | None; journal: str | None; doi: str | None
-    volume: str | None; issue: str | None; pages: str | None
+    title: str
+    authors: list[str]
+    year: int | None
+    journal: str | None
+    doi: str | None
+    volume: str | None
+    issue: str | None
+    pages: str | None
     source: Literal["crossref_doi", "crossref_title", "llm"]
     doi_status: Literal["verified", "unverified", "conflict", "none"]
     warnings: list[str]
-    crossref_doi_title: str | None        # 用于 doi_unverified 的审核展示
+    crossref_doi_title: str | None  # 用于 doi_unverified 的审核展示
 ```
 
 1. 抽取有 DOI → `by_doi`。返回且 `work_type == journal-article` 且其标题与抽取标题相似度 ≥ `crossref_title_threshold` → 采信，`source=crossref_doi`，`doi_status=verified`。
@@ -468,7 +505,7 @@ uv run papernest --library <临时库> review list --json                     �
 
 预计 3–4 个会话：
 
-1. state 补齐（job、extract_cache、ledger_claim/release）+ `services/jobs.py` 执行器 + `Library.commit_files`/`known_citekeys`。
+1. 第 0 节修补 + state 补齐（job、extract_cache、ledger_claim/release）+ `services/jobs.py` 执行器 + `Library.commit_files`/`known_citekeys`。
 2. `si_pairing`（文件名配对、绑定）+ `dedupe` + 两个 prompt 模块与返回模型 + 样例生成助手。
 3. `ingest`（plan/run/提交/清理/上传）+ `review` + CLI；全流程测试。
 4. 补测试到覆盖率、`scripts/compare_ingest.py`、自动化验收；13.1 的真实对比另开 Haiku 会话。

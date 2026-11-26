@@ -233,12 +233,16 @@ def llm_key_source() -> Literal["env", "keyring", "none"]
 ```python
 class JobHandle(Protocol):
     job_id: str | None
+
     def progress(self, done: int, total: int, message: str = "") -> None: ...
     def log(self, text: str) -> None: ...
-    def check_cancelled(self) -> None: ...      # 已取消则抛 PaperNestError(CANCELLED)
+    def check_cancelled(self) -> None: ...  # 已取消则抛 PaperNestError(CANCELLED)
 
-class NullJob:  ...                              # 什么都不做，测试与小操作用
-class ConsoleJob: ...                            # 打到 stderr；--json 时静默；Ctrl+C 设置取消标志
+
+class NullJob: ...  # 什么都不做，测试与小操作用
+
+
+class ConsoleJob: ...  # 打到 stderr；--json 时静默；Ctrl+C 设置取消标志
 ```
 
 ## 8. services/enrich.py：卷期页补齐
