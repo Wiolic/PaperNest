@@ -9,6 +9,7 @@ import typer
 
 from papernest.core.library import Library
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.services import settings
 
 library_app = typer.Typer(help="文献库管理", no_args_is_help=True)
 
@@ -30,29 +31,17 @@ def library_init(
 def library_info(ctx: typer.Context, library: LibraryOpt = None, as_json: JsonOpt = False) -> None:
     """显示库的基本信息。"""
     with _guard(as_json), _context(ctx, library) as sc:
-        lib = sc.library
-        info = {
-            "root": str(lib.root.resolve()),
-            "name": lib.config.library.name,
-            "format_version": lib.config.library.format_version,
-            "papers": len(lib.list_citekeys()),
-            "vocab": {
-                "tags": len(sc.vocab.tags),
-                "journals": len(sc.vocab.journals),
-                "characterization": len(sc.vocab.methods),
-            },
-        }
+        info = settings.library_info(sc)
 
         def text() -> str:
-            v = info["vocab"]
+            v = info.vocab
             return "\n".join(
                 [
-                    f"名称：{info['name']}",
-                    f"位置：{info['root']}",
-                    f"格式版本：{info['format_version']}",
-                    f"文献数：{info['papers']}",
-                    f"词表：标签 {v['tags']}、期刊 {v['journals']}、"
-                    f"表征方法 {v['characterization']}",
+                    f"名称：{info.name}",
+                    f"位置：{info.root}",
+                    f"格式版本：{info.format_version}",
+                    f"文献数：{info.papers}",
+                    f"词表：标签 {v.tags}、期刊 {v.journals}、表征方法 {v.characterization}",
                 ]
             )
 

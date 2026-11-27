@@ -10,13 +10,14 @@ import json
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from papernest.adapters import secrets
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.library import render_config
+from papernest.core.library import Library, render_config
 from papernest.core.models import LibraryConfig
 from papernest.core.state import UsageSummaryRow
 from papernest.core.vocab import Vocab
@@ -51,6 +52,74 @@ def _read_text(path: Path) -> str:
     if not path.is_file():
         return ""
     return _lf(path.read_bytes().decode("utf-8-sig"))
+
+
+# ---- 库信息 ----
+
+
+class VocabCounts(BaseModel):
+    tags: int
+    journals: int
+    characterization: int
+
+
+class LibraryInfo(BaseModel):
+    root: str
+    name: str
+    format_version: int
+    papers: int
+    vocab: VocabCounts
+
+
+def library_info(ctx: ServiceContext) -> LibraryInfo:
+    lib = ctx.library
+    return LibraryInfo(
+        root=str(lib.root.resolve()),
+        name=lib.config.library.name,
+        format_version=lib.config.library.format_version,
+        papers=len(lib.list_citekeys()),
+        vocab=VocabCounts(
+            tags=len(ctx.vocab.tags),
+            journals=len(ctx.vocab.journals),
+            characterization=len(ctx.vocab.methods),
+        ),
+    )
+
+
+def init_library(path: Path, name: str) -> LibraryInfo:
+    """创建空库并返回其信息。"""
+    Library.create(path, name)
+    ctx = ServiceContext.open(path)
+    try:
+        return library_info(ctx)
+    finally:
+        ctx.close()
+
+
+# ---- LLM 密钥（值只进 keyring，永不回显） ----
+
+
+class KeyStatus(BaseModel):
+    source: Literal["env", "keyring", "none"]
+
+
+def key_status() -> KeyStatus:
+    return KeyStatus(source=secrets.llm_key_source())
+
+
+def set_llm_key(ctx: ServiceContext, key: str) -> KeyStatus:
+    value = key.strip()
+    if not value:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "密钥不能为空")
+    secrets.set_secret(secrets.LLM_KEY_NAME, value)
+    ctx.reload_llm()
+    return key_status()
+
+
+def delete_llm_key(ctx: ServiceContext) -> KeyStatus:
+    secrets.delete_secret(secrets.LLM_KEY_NAME)
+    ctx.reload_llm()
+    return key_status()
 
 
 # ---- 库配置 ----

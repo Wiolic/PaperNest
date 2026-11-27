@@ -547,6 +547,11 @@ def list_jobs(
     return ctx.state.job_list(status=status, kind=kind, limit=limit)  # type: ignore[arg-type]
 
 
+def active_jobs(ctx: ServiceContext) -> list[JobRecord]:
+    """排队中或运行中的任务（切换库前据此判断是否有活要干）。"""
+    return list_jobs(ctx, status="queued") + list_jobs(ctx, status="running")
+
+
 def get_job(ctx: ServiceContext, job_id: str) -> JobRecord:
     ctx.state.mark_stale_jobs_interrupted()
     rec = ctx.state.job_get(job_id)

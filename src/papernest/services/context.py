@@ -72,6 +72,7 @@ class ServiceContext:
     pdf_text: PdfTextExtractor | None = None
     browser: object | None = None  # 阶段 8 再定类型
     http: HttpClient | None = None
+    online: bool = False
 
     @classmethod
     def open(cls, root: Path, *, adapters: AdapterMode = "none") -> ServiceContext:
@@ -92,9 +93,7 @@ class ServiceContext:
         self.pdf_text = PdfiumExtractor()
         if not online:
             return
-        from papernest.adapters import secrets
         from papernest.adapters.crossref import CrossrefApi
-        from papernest.adapters.llm import OpenAICompatLLM
         from papernest.adapters.openalex import OpenAlexApi
         from papernest.adapters.unpaywall import UnpaywallApi
 
@@ -104,9 +103,22 @@ class ServiceContext:
         self.crossref = CrossrefApi(http)
         self.openalex = OpenAlexApi(http, email)
         self.unpaywall = UnpaywallApi(http, email)
+        self.online = True
+        self.reload_llm()
+
+    def reload_llm(self) -> None:
+        """按当前密钥（环境变量或 keyring）重新装配 LLM；非联网模式下什么都不做。"""
+        if not self.online:
+            return
+        from papernest.adapters import secrets
+        from papernest.adapters.llm import OpenAICompatLLM
+
         key = secrets.get_llm_api_key()
-        if key:
-            self.llm = OpenAICompatLLM(self.library.config.llm, key, usage_sink=self._record_usage)
+        self.llm = (
+            OpenAICompatLLM(self.library.config.llm, key, usage_sink=self._record_usage)
+            if key
+            else None
+        )
 
     def _record_usage(self, rec: UsageRecord) -> None:
         self.state.usage_add(

@@ -20,6 +20,7 @@ dependencies = [
     "filelock",
     "keyring",
     "numpy>=2.4.6",
+    "python-multipart",
 ]
 
 [project.optional-dependencies]

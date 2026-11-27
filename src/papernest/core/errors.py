@@ -27,6 +27,8 @@ class ErrorCode(StrEnum):
     REVIEW_CLOSED = "review_closed"
     SOURCE_MISSING = "source_missing"
     CANCELLED = "cancelled"
+    UNAUTHORIZED = "unauthorized"
+    BAD_HOST = "bad_host"
     INTERNAL = "internal"
 
 
