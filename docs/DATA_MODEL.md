@@ -115,7 +115,7 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 | `citekey` | str | 是 | 见第 4 节；必须等于文件名 | citekey |
 | `title` | str | 是 | 非空，单行 | title |
 | `authors` | list[str] | 是 | "名 姓"全名，原文顺序；未知时 `[]` | authors_full（旧 `authors` 显示串丢弃，改为派生） |
-| `year` | int \| null | 是 | 1800–2100；未知为 null | year（旧 `unknown` → null） |
+| `year` | int \| null | 是 | 1800–2100；未知为 null。取**卷期年**（Crossref 优先 `published-print`，再 `published-online`、`published`、`issued`），与引用格式一致；只有在线首发年时用在线年。旧库多为在线年，不回改 | year（旧 `unknown` → null） |
 | `journal` | str \| null | 是 | 期刊全名 | journal（旧 `unknown` → null） |
 | `doi` | str \| null | 是 | 小写、不带 `https://doi.org/` 前缀；无则 null | doi（旧 `N/A` 等占位值 → null） |
 | `volume` | str \| null | 是 | | 新增 |
