@@ -9,6 +9,7 @@ import typer
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.services import settings
 
 
 def usage(
@@ -28,7 +29,7 @@ def usage(
                     ErrorCode.INVALID_ARGUMENT, "--since 需要 YYYY-MM-DD 格式"
                 ) from e
         with _context(ctx, library) as sc:
-            rows = sc.state.usage_summary(since_dt)
+            rows = settings.usage_summary(sc, since_dt)
 
         def render() -> str:
             if not rows:

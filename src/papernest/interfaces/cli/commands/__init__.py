@@ -14,9 +14,10 @@ from papernest.interfaces.cli.commands import (
     migrate,
     paper,
     usage,
+    vocab,
 )
 
 
 def register(app: typer.Typer) -> None:
-    for module in (library, paper, index, doctor, migrate, config, debug, usage, ingest):
+    for module in (library, paper, index, doctor, migrate, config, debug, usage, ingest, vocab):
         module.register(app)
