@@ -1,4 +1,4 @@
-"""入库相关 CLI：ingest、inbox、review、job（规格 05 第 11 节）。
+"""入库相关 CLI：ingest、inbox、review（规格 05 第 11 节）；job 在 job.py。
 
 入口层只做参数与输出；业务在 services.ingest、services.review、services.jobs。
 """
@@ -19,15 +19,15 @@ from papernest.services.ingest import (
     IngestPlan,
     IngestReport,
     add_to_inbox,
+    list_inbox,
     plan_ingest,
 )
-from papernest.services.jobs import get_kind, run_foreground
+from papernest.services.jobs import run_foreground
 
 EXIT_CANCELLED = 130
 
 inbox_app = typer.Typer(help="inbox（待入库文件夹）", no_args_is_help=True)
 review_app = typer.Typer(help="审核队列", no_args_is_help=True)
-job_app = typer.Typer(help="后台任务", no_args_is_help=True)
 
 _ROLE = {"main": "主文献", "si": "SI", "weak_si": "弱信号 SI", "orphan_si": "孤儿 SI"}
 _STATUS = {
@@ -156,6 +156,20 @@ def inbox_add(
         _emit(out, as_json, lambda: "\n".join(f"{o['source']} → {o['inbox']}" for o in out))
 
 
+@inbox_app.command("list")
+def inbox_list(ctx: typer.Context, library: LibraryOpt = None, as_json: JsonOpt = False) -> None:
+    """列出 inbox/ 里待入库的文件。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        files = list_inbox(sc)
+
+        def render() -> str:
+            if not files:
+                return "inbox 是空的。"
+            return "\n".join(f"{f.path}  {f.size} 字节  {f.modified}" for f in files)
+
+        _emit([f.model_dump(mode="json") for f in files], as_json, render)
+
+
 # ---- review ----
 
 
@@ -243,92 +257,7 @@ def review_resolve(
         _emit(res, as_json, render)
 
 
-# ---- job ----
-
-
-def _job_line(r: JobRecord) -> str:
-    return f"{r.id}  {r.kind}  {r.status}  {r.progress_done}/{r.progress_total}  {r.created_at}"
-
-
-@job_app.command("list")
-def job_list(
-    ctx: typer.Context,
-    status: Annotated[str | None, typer.Option("--status", help="按状态过滤")] = None,
-    library: LibraryOpt = None,
-    as_json: JsonOpt = False,
-) -> None:
-    """列出任务（新的在前）。"""
-    with _guard(as_json), _context(ctx, library) as sc:
-        sc.state.mark_stale_jobs_interrupted()
-        rows = sc.state.job_list(status=status)  # type: ignore[arg-type]
-        _emit(
-            [r.model_dump(mode="json") for r in rows],
-            as_json,
-            lambda: "\n".join(_job_line(r) for r in rows) or "没有任务。",
-        )
-
-
-@job_app.command("show")
-def job_show(
-    ctx: typer.Context,
-    job_id: Annotated[str, typer.Argument(help="任务 id")],
-    logs: Annotated[bool, typer.Option("--logs", help="同时输出日志")] = False,
-    library: LibraryOpt = None,
-    as_json: JsonOpt = False,
-) -> None:
-    """查看任务详情。"""
-    with _guard(as_json), _context(ctx, library) as sc:
-        rec = sc.state.job_get(job_id)
-        if rec is None:
-            raise PaperNestError(ErrorCode.JOB_NOT_FOUND, f"找不到任务：{job_id}", {"id": job_id})
-        lines = sc.state.job_logs(job_id) if logs else []
-        payload = rec.model_dump(mode="json")
-        if logs:
-            payload["logs"] = [x.model_dump(mode="json") for x in lines]
-
-        def render() -> str:
-            out = [_job_line(rec)]
-            if rec.message:
-                out.append(f"进度：{rec.message}")
-            if rec.error:
-                out.append(f"错误：{rec.error.get('code')} {rec.error.get('message')}")
-            out += [f"[{x.seq}] {x.at} {x.text}" for x in lines]
-            return "\n".join(out)
-
-        _emit(payload, as_json, render)
-
-
-@job_app.command("resume")
-def job_resume(
-    ctx: typer.Context,
-    job_id: Annotated[str, typer.Argument(help="要续跑的任务 id")],
-    library: LibraryOpt = None,
-    as_json: JsonOpt = False,
-) -> None:
-    """前台续跑一个中断、失败或已取消的任务（新建任务，参数复制）。"""
-    with _guard(as_json), _context(ctx, library, "online") as sc:
-        sc.state.mark_stale_jobs_interrupted()
-        old = sc.state.job_get(job_id)
-        if old is None:
-            raise PaperNestError(ErrorCode.JOB_NOT_FOUND, f"找不到任务：{job_id}", {"id": job_id})
-        if not get_kind(old.kind).resumable:
-            raise PaperNestError(
-                ErrorCode.INVALID_ARGUMENT, f"任务种类 {old.kind} 不支持续跑", {"id": job_id}
-            )
-        if old.status not in ("interrupted", "failed", "cancelled"):
-            raise PaperNestError(
-                ErrorCode.INVALID_ARGUMENT,
-                f"只有中断、失败或已取消的任务可以续跑（当前：{old.status}）",
-                {"id": job_id, "status": old.status},
-            )
-        params = {**old.params, "resumed_from": job_id}
-        rec = run_foreground(sc, old.kind, params, console=not as_json)
-        text = _render_report(IngestReport.model_validate(rec.result)) if rec.result else ""
-        _finish(rec, as_json, text)
-
-
 def register(app: typer.Typer) -> None:
     app.command("ingest")(ingest)
     app.add_typer(inbox_app, name="inbox")
     app.add_typer(review_app, name="review")
-    app.add_typer(job_app, name="job")

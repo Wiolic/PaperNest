@@ -19,11 +19,12 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.state import JobRecord, State
+from papernest.core.state import JobLogLine, JobRecord, State
 from papernest.services.context import ServiceContext
 
 PROGRESS_MIN_INTERVAL = 0.5  # 同一任务两次写 state 的最小间隔（秒）
 HEARTBEAT_INTERVAL = 10.0
+CANCEL_POLL_INTERVAL = 0.5  # 轮询 state 里跨进程取消请求的最小间隔（秒）
 RESUMED_FROM = "resumed_from"
 
 
@@ -174,6 +175,7 @@ class StateJob:
         self._clock = clock
         self._lock = threading.Lock()
         self._last_write: float | None = None
+        self._last_cancel_poll: float | None = None
         self._pending: tuple[int, int, str] | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -200,12 +202,27 @@ class StateJob:
         self._state.job_log(self.job_id or "", text)
 
     def check_cancelled(self) -> None:
+        if not self._cancel.is_set() and self._cancel_requested_in_state():
+            self._cancel.set()
         if self._cancel.is_set():
             raise PaperNestError(ErrorCode.CANCELLED, "已取消")
         if self._mirror is not None:
             self._mirror.check_cancelled()
 
     # ---- 内部 ----
+
+    def _cancel_requested_in_state(self) -> bool:
+        """其他进程（`job cancel`、API）写下的取消请求；限频读取，免得每个检查点都查库。"""
+        if self.job_id is None:
+            return False
+        now = self._clock()
+        if (
+            self._last_cancel_poll is not None
+            and now - self._last_cancel_poll < CANCEL_POLL_INTERVAL
+        ):
+            return False
+        self._last_cancel_poll = now
+        return self._state.job_cancel_requested(self.job_id)
 
     def _write_pending(self, now: float) -> None:
         if self._pending is None or self.job_id is None:
@@ -428,23 +445,8 @@ class JobRunner:
                 # 刚好开始运行：取消标志会在下一个 check_cancelled 处生效
 
     def resume(self, job_id: str) -> str:
-        record = self.state.job_get(job_id)
-        if record is None:
-            raise PaperNestError(ErrorCode.JOB_NOT_FOUND, f"找不到任务：{job_id}", {"id": job_id})
-        kind = get_kind(record.kind)
-        if not kind.resumable:
-            raise PaperNestError(
-                ErrorCode.INVALID_ARGUMENT, f"任务种类 {record.kind} 不支持续跑", {"id": job_id}
-            )
-        if record.status not in ("interrupted", "failed", "cancelled"):
-            raise PaperNestError(
-                ErrorCode.INVALID_ARGUMENT,
-                f"只有中断、失败或已取消的任务可以续跑（当前：{record.status}）",
-                {"id": job_id, "status": record.status},
-            )
-        params = {k: v for k, v in record.params.items() if k != RESUMED_FROM}
-        params[RESUMED_FROM] = job_id
-        return self.submit(record.kind, params)
+        kind, params = resume_params(self.state, job_id)
+        return self.submit(kind, params)
 
     def shutdown(self, wait: bool) -> None:
         if not wait:
@@ -485,6 +487,28 @@ class JobRunner:
                     self.state.job_heartbeat(job_id)
 
 
+def resume_params(state: State, job_id: str) -> tuple[str, dict[str, Any]]:
+    """续跑所需的 (任务种类, 参数)：只有中断、失败或已取消、且种类支持续跑的任务可以续。"""
+    state.mark_stale_jobs_interrupted()
+    record = state.job_get(job_id)
+    if record is None:
+        raise PaperNestError(ErrorCode.JOB_NOT_FOUND, f"找不到任务：{job_id}", {"id": job_id})
+    kind = get_kind(record.kind)
+    if not kind.resumable:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, f"任务种类 {record.kind} 不支持续跑", {"id": job_id}
+        )
+    if record.status not in ("interrupted", "failed", "cancelled"):
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"只有中断、失败或已取消的任务可以续跑（当前：{record.status}）",
+            {"id": job_id, "status": record.status},
+        )
+    params = {k: v for k, v in record.params.items() if k != RESUMED_FROM}
+    params[RESUMED_FROM] = job_id
+    return record.kind, params
+
+
 def run_foreground(
     ctx: ServiceContext, kind: str, params: dict[str, Any], *, console: bool
 ) -> JobRecord:
@@ -505,3 +529,46 @@ def run_foreground(
     final = state.job_get(record.id)
     assert final is not None
     return final
+
+
+# ---- 任务查询与取消（入口层共用的薄服务） ----
+
+
+class CancelResult(BaseModel):
+    job: JobRecord
+    requested: bool  # 本次是否新写了取消请求；任务已结束时为 False
+    message: str
+
+
+def list_jobs(
+    ctx: ServiceContext, *, status: str | None = None, kind: str | None = None, limit: int = 50
+) -> list[JobRecord]:
+    ctx.state.mark_stale_jobs_interrupted()
+    return ctx.state.job_list(status=status, kind=kind, limit=limit)  # type: ignore[arg-type]
+
+
+def get_job(ctx: ServiceContext, job_id: str) -> JobRecord:
+    ctx.state.mark_stale_jobs_interrupted()
+    rec = ctx.state.job_get(job_id)
+    if rec is None:
+        raise PaperNestError(ErrorCode.JOB_NOT_FOUND, f"找不到任务：{job_id}", {"id": job_id})
+    return rec
+
+
+def job_logs(ctx: ServiceContext, job_id: str, after_seq: int = 0) -> list[JobLogLine]:
+    get_job(ctx, job_id)
+    return ctx.state.job_logs(job_id, after_seq)
+
+
+def cancel_job(ctx: ServiceContext, job_id: str) -> CancelResult:
+    """请求取消任务。任何进程里运行的任务都适用：请求写进 state，任务在下一个检查点退出。
+
+    已在终态的任务不报错，原样返回现状（requested=False）。
+    """
+    rec = get_job(ctx, job_id)
+    if rec.status not in ("queued", "running"):
+        return CancelResult(
+            job=rec, requested=False, message=f"任务已结束（{rec.status}），无需取消。"
+        )
+    ctx.state.job_request_cancel(job_id)
+    return CancelResult(job=rec, requested=True, message="已请求取消，任务将在下一个检查点停止。")

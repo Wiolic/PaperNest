@@ -36,6 +36,7 @@ from papernest.services.ingest_plan import (
     CANDIDATE_EXTS,
     DuplicateItem,
     ErrorItem,
+    InboxFile,
     IngestedItem,
     IngestParams,
     IngestPlan,
@@ -45,6 +46,7 @@ from papernest.services.ingest_plan import (
     PlanStatus,
     SiBoundItem,
     SkippedItem,
+    list_inbox,
     plan_ingest,
 )
 from papernest.services.ingest_resolve import resolve_metadata
@@ -58,6 +60,7 @@ __all__ = [
     "IngestParams",
     "IngestPlan",
     "IngestReport",
+    "InboxFile",
     "IngestedItem",
     "PlanFile",
     "PlanRole",
@@ -66,6 +69,7 @@ __all__ = [
     "SkippedItem",
     "add_to_inbox",
     "extract_with_cache",
+    "list_inbox",
     "plan_ingest",
     "prepare_main",
     "run_ingest",

@@ -726,6 +726,27 @@ class State:
                 (_now(), job_id),
             )
 
+    def job_request_cancel(self, job_id: str) -> None:
+        """记一次取消请求（跨进程）：写进 meta 表，运行任务的进程在 check_cancelled 时读到。
+
+        不动 jobs 表的结构与状态机；终态之后请求无意义，调用方先查状态。
+        """
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (f"cancel_requested:{job_id}", _now()),
+            )
+
+    def job_cancel_requested(self, job_id: str) -> bool:
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT 1 FROM meta WHERE key=?", (f"cancel_requested:{job_id}",))
+                .fetchone()
+            )
+        return row is not None
+
     def mark_stale_jobs_interrupted(self, stale_after: timedelta = STALE_AFTER) -> list[str]:
         """把心跳过期的 queued/running 任务标为 interrupted，返回它们的 id。"""
         cutoff = datetime.now() - stale_after

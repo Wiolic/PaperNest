@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -277,3 +278,31 @@ def plan_ingest(ctx: ServiceContext, params: IngestParams) -> IngestPlan:
     return IngestPlan(
         sources=[Path(s) for s in params.sources], files=files, llm_calls_estimate=estimate
     )
+
+
+# ---- inbox 列表（规格 06） ----
+
+
+class InboxFile(_Model):
+    path: str  # 相对 inbox/，正斜杠
+    size: int
+    modified: str  # 本地时间，ISO 格式，到秒
+
+
+def list_inbox(ctx: ServiceContext) -> list[InboxFile]:
+    """inbox/ 里 plan_ingest 会考虑的文件（沿用同一套扫描：扩展名、非空、忽略 .、~$ 开头）。"""
+    inbox = ctx.library.root / "inbox"
+    if not inbox.is_dir():
+        return []
+    out: list[InboxFile] = []
+    for files in _collect(ctx, IngestParams()).values():
+        for f in files:
+            st = f.stat()
+            out.append(
+                InboxFile(
+                    path=f.relative_to(inbox).as_posix(),
+                    size=st.st_size,
+                    modified=datetime.fromtimestamp(st.st_mtime).replace(microsecond=0).isoformat(),
+                )
+            )
+    return sorted(out, key=lambda x: (x.path.casefold(), x.path))
