@@ -1,0 +1,87 @@
+"""API 回归用例（规格 06 第 6 节）。"""
+
+from __future__ import annotations
+
+import re
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+# 规格 06 第 2 节的 REST 列 + health + openapi.json；路径参数名统一写成 {}。
+# 新增端点必须先改规格，再改这张表。
+ALLOWED: set[tuple[str, str]] = {
+    ("GET", "/api/v1/health"),
+    ("GET", "/api/v1/openapi.json"),
+    ("GET", "/api/v1/library"),
+    ("POST", "/api/v1/library/init"),
+    ("POST", "/api/v1/library/open"),
+    ("GET", "/api/v1/papers"),
+    ("GET", "/api/v1/papers/{}"),
+    ("GET", "/api/v1/papers/{}/files/{}"),
+    ("GET", "/api/v1/search"),
+    ("POST", "/api/v1/papers/enrich/plan"),
+    ("POST", "/api/v1/papers/enrich/apply"),
+    ("POST", "/api/v1/index/rebuild"),
+    ("GET", "/api/v1/doctor"),
+    ("POST", "/api/v1/ingest/plan"),
+    ("POST", "/api/v1/ingest"),
+    ("POST", "/api/v1/inbox"),
+    ("GET", "/api/v1/inbox"),
+    ("GET", "/api/v1/reviews"),
+    ("GET", "/api/v1/reviews/{}"),
+    ("POST", "/api/v1/reviews/{}/resolve"),
+    ("GET", "/api/v1/jobs"),
+    ("GET", "/api/v1/jobs/{}"),
+    ("POST", "/api/v1/jobs/{}/cancel"),
+    ("POST", "/api/v1/jobs/{}/resume"),
+    ("GET", "/api/v1/jobs/{}/logs"),
+    ("GET", "/api/v1/jobs/{}/events"),
+    ("GET", "/api/v1/config/key"),
+    ("PUT", "/api/v1/config/key"),
+    ("DELETE", "/api/v1/config/key"),
+    ("GET", "/api/v1/config/library"),
+    ("PATCH", "/api/v1/config/library"),
+    ("GET", "/api/v1/config/profile"),
+    ("PUT", "/api/v1/config/profile"),
+    ("GET", "/api/v1/vocab/{}"),
+    ("PUT", "/api/v1/vocab/{}"),
+    ("GET", "/api/v1/usage"),
+}
+FORBIDDEN_WORDS = ("exec", "shell", "command", "run")
+IGNORED_METHODS = {"HEAD", "OPTIONS"}
+
+
+def _norm(path: str) -> str:
+    return re.sub(r"\{[^}]*\}", "{}", path)
+
+
+def _app_routes(app: FastAPI) -> set[tuple[str, str]]:
+    found: set[tuple[str, str]] = set()
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        methods: set[str] = getattr(route, "methods", None) or set()
+        if not path.startswith("/api/v1"):
+            continue
+        for m in methods - IGNORED_METHODS:
+            found.add((m, _norm(path)))
+    return found
+
+
+def test_no_arbitrary_shell_execution_endpoint(app: FastAPI, client: TestClient) -> None:
+    actual = _app_routes(app)
+    assert actual, "没有收集到任何路由"
+    extra = actual - ALLOWED
+    assert not extra, f"白名单之外的路由：{sorted(extra)}"
+
+    spec = client.get("/api/v1/openapi.json").json()
+    from_openapi = {
+        (m.upper(), _norm(p))
+        for p, item in spec["paths"].items()
+        for m in item
+        if m.upper() not in IGNORED_METHODS
+    }
+    assert from_openapi <= ALLOWED, sorted(from_openapi - ALLOWED)
+
+    for _method, path in actual | from_openapi:
+        for word in FORBIDDEN_WORDS:
+            assert word not in path.lower(), f"{path} 含 {word}"
