@@ -19,7 +19,9 @@ def _root(
     ctx: typer.Context,
     library: Annotated[
         Path | None,
-        typer.Option("--library", help="文献库路径；缺省读环境变量 PAPERNEST_LIBRARY"),
+        typer.Option(
+            "--library", help="文献库路径；缺省读环境变量 PAPERNEST_LIBRARY 与用户配置的默认库"
+        ),
     ] = None,
 ) -> None:
     ctx.obj = {"library": library}
