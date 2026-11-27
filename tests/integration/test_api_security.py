@@ -92,7 +92,7 @@ def test_openapi_requires_token(anon: TestClient, client: TestClient) -> None:
     assert anon.get("/api/v1/openapi.json").status_code == 401
     resp = client.get("/api/v1/openapi.json")
     assert resp.status_code == 200
-    assert "/api/v1/library" in resp.json()["paths"]
+    assert "/api/v1/papers/{ck}" in resp.json()["paths"]
 
 
 def test_index_token_injected(anon: TestClient) -> None:

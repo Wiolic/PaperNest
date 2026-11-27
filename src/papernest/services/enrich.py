@@ -173,3 +173,32 @@ def apply_enrich(ctx: ServiceContext, plan: EnrichPlan) -> EnrichResult:
     if written:
         ctx.index.sync()
     return EnrichResult(written=written, failed=failed)
+
+
+class EnrichRequest(_Model):
+    """REST 的补齐请求：citekeys 与 all 二选一。"""
+
+    citekeys: list[str] | None = None
+    all: bool = False
+    find_doi: bool = False
+    overwrite: bool = False
+
+
+class EnrichOutcome(_Model):
+    plan: EnrichPlan
+    result: EnrichResult | None = None
+
+
+def plan_enrich_request(ctx: ServiceContext, req: EnrichRequest) -> EnrichPlan:
+    if bool(req.citekeys) == req.all:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "请给出 citekeys，或 all=true（二选一）")
+    return plan_enrich(
+        ctx, None if req.all else req.citekeys, find_doi=req.find_doi, overwrite=req.overwrite
+    )
+
+
+def apply_enrich_request(ctx: ServiceContext, req: EnrichRequest) -> EnrichOutcome:
+    """服务端重算计划再写入，不采信客户端给的计划内容。"""
+    plan = plan_enrich_request(ctx, req)
+    result = apply_enrich(ctx, plan) if plan.changes else None
+    return EnrichOutcome(plan=plan, result=result)
