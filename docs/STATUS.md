@@ -11,7 +11,8 @@
 - **阶段 5 第三段已完成**（`ingest`、`review`、CLI、全流程测试，见下方"阶段 5 第三段（执行档）"；待架构档决定第 75 条起）。
 - **阶段 5 第四段已完成**（见下方"阶段 5 第四段（执行档）"；待架构档决定第 83 条起）。
 - **阶段 5 ★ 关口通过**（2026-11-27，架构档）：13.1 内容质量通过，13.2 修补后 4 篇小样本重跑全部入库，见下方"阶段 5 ★ 关口复跑"。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
-- **阶段 6、7 规格已写好**：`docs/specs/06-interfaces.md`（REST/CLI/MCP）、`docs/specs/07-knowledge.md`（引文献、综述、重生成、性能、导出、维护；第 0 节为阶段 5 遗留两项）。下一步：阶段 6 第一段（执行档）。
+- **阶段 6、7 规格已写好**：`docs/specs/06-interfaces.md`（REST/CLI/MCP）、`docs/specs/07-knowledge.md`（引文献、综述、重生成、性能、导出、维护；第 0 节为阶段 5 遗留两项）。
+- **阶段 6 第一段已完成**（2026-11-27，架构档指挥 Sonnet 子代理）：CLI 拆包、用户级配置、CLI 补齐与 `services/papers.py`、`services/settings.py`，见下方"阶段 6 第一段"。下一步：阶段 6 第二段（REST）。
 
 ## 待用户决定
 
@@ -46,6 +47,27 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 6 第一段（架构档指挥执行子代理，2026-11-27）
+
+按规格 06 第 8 节第 1 段做，每件事一个提交，架构档逐个审 diff（全部 LF）、跑全量检查：
+
+- `76b0b6d` 第 0 节：`interfaces/cli/commands.py`、`online.py`、`ingest.py` 拆成 `interfaces/cli/commands/` 包（`_common`、`library`、`paper`、`index`、`doctor`、`migrate`、`config`、`debug`、`usage`、`ingest`），纯搬家。测试只改两处 monkeypatch 的模块路径（被 patch 的名字跟着搬了家，用再导出打不到真正的使用处）。
+- `e2e461a` 第 1 节：`UserConfig`（`core/models.py`）；`user_config_dir/load_user_config/save_user_config`（`core/library.py`）；`resolve_library_path`、`remember_library`（`services/context.py`）；`config set-library`、`config show`。`remember_library` 由入口调用（目前只有 CLI `_context`），不放进 `ServiceContext.open`。`tests/conftest.py` 有 autouse fixture 把 `PAPERNEST_CONFIG_DIR` 指到临时目录。
+- `2005714`、`bf84c04`、`27aad57` 第 4 节：`services/papers.py`（`list_papers`、`search_papers`、`show_paper -> PaperDetail`、`paper_file_path`、`paper_file_by_name`）；`services/settings.py`（库配置、profile、词表的 show/plan_set/apply_set，`usage_summary`）；`list_inbox`（`ingest_plan.py`）；`services/jobs.py` 的 `list_jobs`、`get_job`、`job_logs`、`cancel_job`、`resume_params`；`adapters/opener.py`（`paper open` 调系统程序）。新命令 `paper open/search`、`inbox list`、`job cancel`、`job show --log --after`、`config library-show/library-set/profile`、`vocab show/set`；job 命令移到 `commands/job.py`。
+- pytest 755 全过，ruff、format、pyright 无报错。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. **跨进程取消**：`cancel_job` 在 state 的 `meta` 表写 `cancel_requested:<job_id>`，`StateJob.check_cancelled` 每 0.5 秒读一次。**接受**（不改 schema，所以 DATA_MODEL 不动）。第 2 段顺手：任务到终态时删掉它的标记。REST 的取消一律走 `cancel_job`，不走 `JobRunner.cancel`。
+2. 取消已在终态的任务：不报错，返回现状（`requested=false`）。**接受**。
+3. `paper_file_by_name` 名字不符一律 `citekey_not_found`（404），不泄露文件是否在别处。**接受**。
+4. `config library-set` 写盘按 `render_config` 整份重生成 `papernest.toml`，手写注释不保留。**接受**（`Library.save_config` 本来如此）；非字符串字段值先按 JSON 解析。
+5. 词表只允许 `tags`、`journals`、`characterization`；`discovery.yaml` 暂不开放（阶段 7/8 用到时再加）。**接受**。
+6. 用户配置：路径按 `Path.resolve()` 原样存（Windows 反斜杠）、去重用 `normcase`；`recent_libraries` 手写超过 10 个判 `config_invalid` 不静默截断；`set-library` 两次写盘未合并。**接受**。
+7. `serve` 的端口缺省读用户配置留给第 2 段接线。
+
+### 阶段 5 ★ 关口复跑（架构档，2026-11-27）
 
 ### 阶段 5 ★ 关口复跑（架构档，2026-11-27）
 
