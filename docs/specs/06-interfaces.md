@@ -80,7 +80,7 @@ interfaces/api/
 ```
 
 - 前缀 `/api/v1`，每个 router 一个文件，函数体只做：取参数 → 调服务 → 返回 pydantic 模型。响应模型直接用服务层的 pydantic 模型，不在入口层另写一套。
-- 进程内只有一个 `ServiceContext`（`adapters="online"`）与一个 `JobRunner`，`create_app` 时建立，挂在 `app.state`；`POST /library/open` 关闭旧的（`JobRunner.shutdown(wait=False)`，运行中的任务标 `interrupted`）再开新的。有任务在跑时 `library/open` 返回 409 `locked`，除非 `force=true`。
+- 进程内只有一个 `ServiceContext`（`adapters="online"`）与一个 `JobRunner`，`create_app` 时建立，挂在 `app.state`；`POST /library/open` 关闭旧的（`JobRunner.shutdown(wait=False)`，运行中的任务标 `interrupted`）再开新的。有任务在跑时 `library/open` 返回 423 `locked`（与 ARCHITECTURE 第 7 节错误码表一致），除非 `force=true`。
 - `ServiceContext` 在多个请求线程间共用：State、Index 已带锁；写库操作本来就在库级写锁内。不新增锁。
 - OpenAPI：`GET /api/v1/openapi.json`。所有路由要有 `response_model`，前端（阶段 9）据此生成类型。
 

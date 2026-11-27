@@ -12,7 +12,8 @@
 - **阶段 5 第四段已完成**（见下方"阶段 5 第四段（执行档）"；待架构档决定第 83 条起）。
 - **阶段 5 ★ 关口通过**（2026-11-27，架构档）：13.1 内容质量通过，13.2 修补后 4 篇小样本重跑全部入库，见下方"阶段 5 ★ 关口复跑"。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 - **阶段 6、7 规格已写好**：`docs/specs/06-interfaces.md`（REST/CLI/MCP）、`docs/specs/07-knowledge.md`（引文献、综述、重生成、性能、导出、维护；第 0 节为阶段 5 遗留两项）。
-- **阶段 6 第一段已完成**（2026-11-27，架构档指挥 Sonnet 子代理）：CLI 拆包、用户级配置、CLI 补齐与 `services/papers.py`、`services/settings.py`，见下方"阶段 6 第一段"。下一步：阶段 6 第二段（REST）。
+- **阶段 6 第一段已完成**（2026-11-27，架构档指挥 Sonnet 子代理）：CLI 拆包、用户级配置、CLI 补齐与 `services/papers.py`、`services/settings.py`，见下方"阶段 6 第一段"。
+- **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。下一步：阶段 6 第三段（MCP + 对照测试 + 全流程测试）。
 
 ## 待用户决定
 
@@ -47,6 +48,34 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 6 第二段（架构档指挥执行子代理，2026-11-27）
+
+按规格 06 第 3 节做，两个子代理先后接力，架构档审 diff（全部 LF）、跑全量检查：
+
+- `b2bee3d` 骨架：`create_app(library_path, *, token, port=None, adapters="online")`，`app.state` 挂 `token/port/adapters/library_path/ctx/runner`；`deps.py`（`CtxDep`、`RunnerDep`、`build_runtime`、`swap_library`）；`security.py` + 纯 ASGI 中间件：所有路径（含静态前端与 health）校验 Host（带端口），`/api/v1/*` 除 health 外校验令牌（`compare_digest`；`?token=` 只给 `/jobs/{id}/events`）。新错误码 `unauthorized`、`bad_host`、`internal`（未捕获异常→500，不带细节）。请求校验错误不回显 input（防密钥泄露）。`index.html` 注入令牌 meta（Vite 构建会去掉占位注释，所以走 `</head>` 前插入的后备路径）。`serve` 移到 `commands/serve.py`：host 白名单、端口缺省读用户配置、启动前试绑定判占用。`python-multipart` 显式进依赖。
+- `78fd06d` library、papers、doctor、usage、config、vocab 路由。新服务：`settings.library_info/init_library/key_status/set_llm_key/delete_llm_key`、`ServiceContext.reload_llm()`、`enrich.plan_enrich_request/apply_enrich_request`（apply 在服务端重算计划，不信客户端传来的计划）。
+- `1e6d088` ingest、inbox、reviews 路由。上传用 `python_multipart.MultipartParser` 流式解析，扩展名在读内容前检查，超 `[ingest] max_upload_mb`（`IngestCfg` 新字段，默认 200）在越界的块上中止；一批里任一文件不合格整批不写。`review.AnyDecision` 判别联合（OpenAPI 为 `oneOf` + discriminator）。
+- `07d2933` jobs 路由与 SSE（`sse.job_events` 轮询 state，`POLL_INTERVAL=0.5`、`PING_INTERVAL=15`；`Last-Event-ID` 与 `?after=` 续传）；任务到终态或被标 interrupted 时删 `cancel_requested:<id>` 标记。
+- `3766811` 回归用例 `test_no_arbitrary_shell_execution_endpoint`（路由白名单）。
+- `bdbbf5b`（架构档补）：漏了的 `POST /index/rebuild`；`papers.rebuild_index`，CLI `index rebuild` 改调它。
+- 规格 06 第 3.1 节文字 `library/open` 锁定由 409 改为 423 `locked`（与 ARCHITECTURE 错误码表一致，代码本来就是 423）。
+- pytest 891 全过（约 2 分 10 秒），ruff、format、pyright 无报错。验收清单第 3 条冒烟：`serve --library <fixtures 副本> --no-browser` 后 curl 不带令牌 401、错 Host 421、带令牌 `/api/v1/library` 返回库信息、首页含令牌 meta。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. `PATCH /config/library` 一次一个键：`{"key", "value", "apply": false}`。**接受**。
+2. `POST /reviews/{id}/resolve` body 即决定体，立即执行（同 CLI），`decided_by="user:web"`。**接受**；MCP 的 `review_resolve(apply=false)` 预览在第三段做。
+3. 上传错误（超限、扩展名、空文件、非 multipart、缺 `files`）一律 422 `invalid_argument`，成功 201。一批上传的内存占用是各文件之和，不设总量上限。**接受**（本机单用户）。
+4. `GET /papers/{ck}/files/{name}` 是唯一没有 `response_model` 的路由（`FileResponse`）；畸形 citekey 422、合法但不存在 404。**接受**。
+5. `/api/v1/openapi.json` 要令牌，`/docs`、`/redoc` 关闭。**接受**（阶段 9 前端生成类型时带令牌取）。
+6. `library/init` 不切换当前库、不推 recent；`library/open` 推。**接受**。
+7. SSE 的增量、ping、断开测试直接驱动生成器（TestClient 要读完整响应才返回），HTTP 层只测能自己跑完的任务。**接受**。
+
+留给后续的：
+
+- `sanitize_filename(".pdf")` 得 `pdf`（无扩展名）。边缘情况，规格 05 第 9.4 节没定义，未改。
+- 全流程 API 测试（上传 3 个样例 → ingest → SSE → reviews → resolve → papers）未写：现有 app 夹具是 offline、没接替身 LLM。并入第三段（规格第 6 节全流程第 1 条）。
 
 ### 阶段 6 第一段（架构档指挥执行子代理，2026-11-27）
 
