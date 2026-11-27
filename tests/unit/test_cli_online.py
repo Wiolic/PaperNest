@@ -27,7 +27,7 @@ def run(*args: str, input: str | None = None) -> tuple[int, str]:
 def _patch_http(monkeypatch: pytest.MonkeyPatch, transport: httpx.BaseTransport) -> None:
     factory = partial(HttpClient, transport=transport, sleep=lambda s: None)
     monkeypatch.setattr("papernest.services.context.HttpClient", factory)
-    monkeypatch.setattr("papernest.interfaces.cli.online.HttpClient", factory)
+    monkeypatch.setattr("papernest.interfaces.cli.commands.debug.HttpClient", factory)
 
 
 @pytest.fixture(autouse=True)

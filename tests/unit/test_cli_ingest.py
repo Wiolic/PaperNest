@@ -140,7 +140,7 @@ def test_ingest_without_key_fails_with_code(env: Env, monkeypatch: pytest.Monkey
 
 def test_cancelled_job_exits_130(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     install_fakes(monkeypatch, env)
-    import papernest.interfaces.cli.ingest as cli_ingest
+    import papernest.interfaces.cli.commands.ingest as cli_ingest
 
     def fake_fg(ctx: Any, kind: str, params: dict[str, Any], *, console: bool) -> JobRecord:
         rec = ctx.state.job_create(kind, params)

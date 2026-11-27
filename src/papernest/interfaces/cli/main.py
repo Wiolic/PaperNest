@@ -9,8 +9,7 @@ from typing import Annotated
 import typer
 
 from papernest import __version__
-from papernest.interfaces.cli import commands, online
-from papernest.interfaces.cli import ingest as ingest_cli
+from papernest.interfaces.cli import commands
 
 app = typer.Typer(help="PaperNest：文献精读笔记库", no_args_is_help=True, add_completion=False)
 
@@ -27,8 +26,6 @@ def _root(
 
 
 commands.register(app)
-online.register(app)
-ingest_cli.register(app)
 
 
 @app.command()
