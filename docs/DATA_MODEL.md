@@ -52,6 +52,7 @@ model_summarize = "deepseek-v4-pro"      # 总结档
 max_concurrency = 4
 timeout_seconds = 120
 max_fulltext_chars = 200000
+max_si_chars = 60000          # 阶段 7：入库/重生成时附带的 SI 文字上限（计入 max_fulltext_chars）
 
 [ingest]
 skip_non_journal = true
@@ -62,6 +63,7 @@ si_orphan_auto_threshold = 0.85
 si_orphan_report_threshold = 0.55
 crossref_title_threshold = 0.90
 exclude_folder_names = []     # 扫描来源时整体跳过的文件夹名（精确匹配，不区分大小写）
+max_upload_mb = 200           # 阶段 6：API 上传单文件上限
 
 [note]
 language = "zh"
@@ -294,6 +296,9 @@ wanted(id TEXT PRIMARY KEY, doi, title, journal, year, category, source_field,
        status,                                          -- wanted|downloaded|ingested|failed|dismissed
        detail, created_at, updated_at)                  -- 查新产出的"待下载"清单
 llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
+task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performance / regenerate 的续跑标记
+           outcome TEXT, detail TEXT, at TEXT,          -- outcome: done|empty|error
+           PRIMARY KEY (task, citekey))
 ```
 
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
@@ -311,4 +316,5 @@ llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
 - 任何改变本文件第 1–6、8 节的改动都要：递增 `format_version`、在 `core/library.py` 的迁移表里登记一个 `migrate_vN_to_vN+1(library)` 函数、补一个从旧版样例库升级的测试。
 - 新增可选的 frontmatter 字段也算格式改动（因为禁止未知键）。
 - 例外：`state.db` 的**纯增量**改动（新表、给已有表加可空列、给枚举型文本列新增取值）不递增 `format_version`，只递增 state 自己的 `schema_version`，由 `State` 打开时自动补建（`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`）。删列、改列含义、删除枚举取值仍按上一条处理。
+- 例外：`papernest.toml` 新增**带默认值**的配置键（如 `max_si_chars`、`max_upload_mb`）不递增 `format_version`：缺这个键的旧文件按默认值读。删除键或改键含义仍按第一条处理。
 - `index.db` 的任何改动只递增其 `schema_version`（不符即重建），不算格式改动。
