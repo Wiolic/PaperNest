@@ -44,6 +44,17 @@ def test_crossref_title_html_tags_stripped_on_ingest() -> None:
     assert strip_html("a < b and c > d") == "a < b and c > d"
 
 
+def test_strip_html_subsup_whitespace_collapsed() -> None:
+    co = "Co\n   <sub>3</sub>\n   O\n   <sub>4</sub>\n   for the acidic"
+    assert strip_html(f"Probing {co}") == "Probing Co3O4 for the acidic"
+    assert strip_html("WS<sub>2</sub>\n   and WSe\n  <sub>2</sub>\n  x") == "WS2 and WSe2 x"
+    assert strip_html("H\n<sub>x</sub>\nIrO\n<sub>y</sub>") == "HxIrOy"
+    assert strip_html("Co<sub>2+</sub>/Co<sub>3+</sub>") == "Co2+/Co3+"
+    assert strip_html("<i>in situ</i> Raman") == "in situ Raman"
+    assert strip_html("MoS<sub>2</sub>\n Nanosheets") == "MoS2 Nanosheets"
+    assert strip_html("the <sup>13</sup>C NMR") == "the 13C NMR"
+
+
 def test_missing_doi_placeholders_single_definition() -> None:
     for v in ["N/A", "n/a", "NA", "unknown", "None", "null", "", "  ", "Not Available", '"N/A"']:
         assert is_missing_doi(v), v

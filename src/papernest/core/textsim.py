@@ -25,6 +25,11 @@ SI_TOKEN_RE = re.compile(r"^(?:mmc\d+|moesm\d+)$")
 
 _CHUNK = 500
 _TAG_RE = re.compile(r"</?[A-Za-z][^<>]*>")
+# 开标签前只去含换行的空白（排版缩进）；普通空格保留，如 "the <sup>13</sup>C NMR"
+_SUBSUP_OPEN_RE = re.compile(r"(?:[ \t]*\n\s*)?(<su[bp]\b[^<>]*>)\s*", re.IGNORECASE)
+_SUBSUP_CLOSE_RE = re.compile(r"\s+(</su[bp]>)", re.IGNORECASE)
+# 闭标签后的空白，仅当紧跟"元素符号串 + 上下标"（如 </sub> O<sub>）时去掉
+_SUBSUP_GAP_RE = re.compile(r"(</su[bp]>)\s+(?=(?:[A-Z][a-z]?)+<su[bp]\b)")
 _NON_WORD_RE = re.compile(r"[\W_]+")
 
 
@@ -38,6 +43,10 @@ def is_missing_title(title: str | None) -> bool:
 
 def strip_html(s: str) -> str:
     """去掉 `<i>`、`<sub>` 一类标签与 HTML 实体，折叠空白（Crossref 标题常带）。"""
+    # 化学式的上下标两侧常带换行缩进，先收紧，否则折叠后得到 "Co 3 O 4"
+    s = _SUBSUP_OPEN_RE.sub(r"\1", s)
+    s = _SUBSUP_CLOSE_RE.sub(r"\1", s)
+    s = _SUBSUP_GAP_RE.sub(r"\1", s)
     return re.sub(r"\s+", " ", html.unescape(_TAG_RE.sub("", s))).strip()
 
 
