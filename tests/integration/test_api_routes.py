@@ -192,6 +192,15 @@ def test_enrich_without_crossref_501(client: TestClient) -> None:
 # ---- doctor / usage ----
 
 
+def test_index_rebuild(client: TestClient) -> None:
+    resp = client.post("/api/v1/index/rebuild")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["errors"] == []
+    assert len(body["added"]) > 0
+    assert client.get("/api/v1/papers").status_code == 200
+
+
 def test_doctor(client: TestClient) -> None:
     body = client.get("/api/v1/doctor").json()
     assert {"ok", "issues", "summary"} <= set(body)

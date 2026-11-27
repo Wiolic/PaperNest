@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.index import SearchQuery, SearchResult
+from papernest.core.index import SearchQuery, SearchResult, SyncReport
 from papernest.core.models import Note
 from papernest.core.note_io import read_note
 from papernest.services.context import ServiceContext
@@ -104,3 +104,8 @@ def paper_file_by_name(ctx: ServiceContext, citekey: str, name: str) -> Path:
             {"citekey": citekey, "name": name},
         )
     return hit
+
+
+def rebuild_index(ctx: ServiceContext) -> SyncReport:
+    """丢弃并重建索引（索引是可再生的派生数据，不动笔记与文件）。"""
+    return ctx.index.rebuild()

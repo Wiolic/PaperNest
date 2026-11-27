@@ -27,6 +27,7 @@ from papernest.interfaces.api.routers import (
     usage,
     vocab,
 )
+from papernest.interfaces.api.routers import index as index_router
 from papernest.services.context import AdapterMode
 
 WEB_DIST = Path(__file__).resolve().parents[2] / "web_dist"
@@ -177,7 +178,18 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    for module in (library, papers, ingest, reviews, jobs, doctor, usage, config, vocab):
+    for module in (
+        library,
+        papers,
+        index_router,
+        ingest,
+        reviews,
+        jobs,
+        doctor,
+        usage,
+        config,
+        vocab,
+    ):
         app.include_router(module.router, prefix=security.API_PREFIX)
 
     # 前端：最后挂载，避免盖住 /api
