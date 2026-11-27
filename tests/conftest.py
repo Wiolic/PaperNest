@@ -43,3 +43,11 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError(f"测试里不允许真实网络连接：{address}")
 
     monkeypatch.setattr(socket.socket, "connect", _guard)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """用户级配置指向临时目录，保证测试不写真实 %APPDATA%。"""
+    d = tmp_path / "_user_config"
+    monkeypatch.setenv("PAPERNEST_CONFIG_DIR", str(d))
+    return d

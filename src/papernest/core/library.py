@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
 import time
 import tomllib
@@ -20,7 +21,7 @@ from filelock import FileLock, Timeout
 from pydantic import ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.models import CITEKEY_RE, PERFORMANCE_COLUMNS, LibraryConfig
+from papernest.core.models import CITEKEY_RE, PERFORMANCE_COLUMNS, LibraryConfig, UserConfig
 
 FORMAT_VERSION = 1
 CONFIG_NAME = "papernest.toml"
@@ -133,6 +134,56 @@ def render_config(config: LibraryConfig) -> str:
         lines += [f"{k} = {_toml_value(v)}" for k, v in table.items()]
         parts.append("\n".join(lines))
     return "\n\n".join(parts) + "\n"
+
+
+USER_CONFIG_NAME = "config.toml"
+
+
+def user_config_dir() -> Path:
+    """用户级配置目录；PAPERNEST_CONFIG_DIR 优先（测试用）。"""
+    override = os.environ.get("PAPERNEST_CONFIG_DIR")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA")
+        root = Path(base) if base else Path.home() / "AppData" / "Roaming"
+        return root / "PaperNest"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    return (Path(xdg) if xdg else Path.home() / ".config") / "papernest"
+
+
+def user_config_path() -> Path:
+    return user_config_dir() / USER_CONFIG_NAME
+
+
+def load_user_config() -> UserConfig:
+    path = user_config_path()
+    if not path.is_file():
+        return UserConfig()
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+        return UserConfig.model_validate(raw)
+    except (tomllib.TOMLDecodeError, ValidationError, UnicodeDecodeError) as e:
+        raise PaperNestError(
+            ErrorCode.CONFIG_INVALID,
+            f"用户配置无法解析：{path}（{e}）",
+            {"path": str(path)},
+        ) from e
+
+
+def render_user_config(cfg: UserConfig) -> str:
+    data = cfg.model_dump()
+    lines: list[str] = []
+    if data["default_library"] is not None:
+        lines.append(f"default_library = {_toml_value(data['default_library'])}")
+    lines.append(f"recent_libraries = {_toml_value(data['recent_libraries'])}")
+    lines += ["", "[serve]"]
+    lines += [f"{k} = {_toml_value(v)}" for k, v in data["serve"].items()]
+    return "\n".join(lines) + "\n"
+
+
+def save_user_config(cfg: UserConfig) -> None:
+    atomic_write(user_config_path(), render_user_config(cfg))
 
 
 def _slug(s: str) -> str:

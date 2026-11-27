@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypeVar
@@ -17,12 +19,44 @@ from papernest.adapters.base import (
 from papernest.adapters.http import HttpClient
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import Index
-from papernest.core.library import Library
+from papernest.core.library import Library, load_user_config, save_user_config
 from papernest.core.state import State
 from papernest.core.vocab import Vocab
 
 AdapterMode = Literal["none", "offline", "online"]
 T = TypeVar("T")
+_log = logging.getLogger(__name__)
+MAX_RECENT = 10
+
+
+def resolve_library_path(explicit: Path | None) -> Path:
+    """显式参数 → PAPERNEST_LIBRARY → 用户配置 default_library → 报错。"""
+    if explicit:
+        return Path(explicit)
+    env = os.environ.get("PAPERNEST_LIBRARY")
+    if env:
+        return Path(env)
+    default = load_user_config().default_library
+    if default:
+        return Path(default)
+    raise PaperNestError(
+        ErrorCode.LIBRARY_NOT_FOUND,
+        "未指定文献库：请用 --library <路径>、设置环境变量 PAPERNEST_LIBRARY，"
+        "或运行 `papernest config set-library <路径>` 设置默认库。",
+    )
+
+
+def remember_library(root: Path) -> None:
+    """把库推到最近使用列表头部；失败只记 debug 日志。"""
+    try:
+        norm = str(Path(root).resolve())
+        key = os.path.normcase(norm)
+        cfg = load_user_config()
+        rest = [p for p in cfg.recent_libraries if os.path.normcase(p) != key]
+        cfg.recent_libraries = [norm, *rest][:MAX_RECENT]
+        save_user_config(cfg)
+    except Exception:
+        _log.debug("记录最近使用的库失败", exc_info=True)
 
 
 @dataclass

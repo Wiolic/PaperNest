@@ -348,3 +348,16 @@ class LibraryConfig(_Model):
     note: NoteCfg = Field(default_factory=NoteCfg)
     network: NetworkCfg = Field(default_factory=NetworkCfg)
     acquire: AcquireCfg = Field(default_factory=AcquireCfg)
+
+
+class ServeCfg(_Model):
+    port: int = Field(default=8765, ge=1, le=65535)
+    open_browser: bool = True
+
+
+class UserConfig(_Model):
+    """用户级配置（不属于任何一个库，不含密钥）。"""
+
+    default_library: str | None = None
+    recent_libraries: list[str] = Field(default_factory=list, max_length=10)
+    serve: ServeCfg = Field(default_factory=ServeCfg)

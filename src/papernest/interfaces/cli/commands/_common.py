@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,13 +11,20 @@ from typing import Annotated, Any
 import typer
 from pydantic import BaseModel
 
-from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.services.context import AdapterMode, ServiceContext
+from papernest.core.errors import PaperNestError
+from papernest.services.context import (
+    AdapterMode,
+    ServiceContext,
+    remember_library,
+    resolve_library_path,
+)
 
 JsonOpt = Annotated[bool, typer.Option("--json", help="以 JSON 输出（stdout 只有一个 JSON 文档）")]
 LibraryOpt = Annotated[
     Path | None,
-    typer.Option("--library", help="文献库路径；缺省读环境变量 PAPERNEST_LIBRARY"),
+    typer.Option(
+        "--library", help="文献库路径；缺省读环境变量 PAPERNEST_LIBRARY 与用户配置的默认库"
+    ),
 ]
 
 
@@ -49,20 +55,16 @@ def _guard(as_json: bool) -> Iterator[None]:
 
 def _library_root(ctx: typer.Context, local: Path | None) -> Path:
     obj: dict[str, Any] = ctx.obj or {}
-    root = local or obj.get("library") or os.environ.get("PAPERNEST_LIBRARY")
-    if not root:
-        raise PaperNestError(
-            ErrorCode.LIBRARY_NOT_FOUND,
-            "未指定文献库：请用 --library <路径> 或设置环境变量 PAPERNEST_LIBRARY。",
-        )
-    return Path(root)
+    return resolve_library_path(local or obj.get("library"))
 
 
 @contextmanager
 def _context(
     ctx: typer.Context, local: Path | None, adapters: AdapterMode = "none"
 ) -> Iterator[ServiceContext]:
-    sc = ServiceContext.open(_library_root(ctx, local), adapters=adapters)
+    root = _library_root(ctx, local)
+    sc = ServiceContext.open(root, adapters=adapters)
+    remember_library(root)
     try:
         yield sc
     finally:
