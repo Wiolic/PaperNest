@@ -1,4 +1,4 @@
-"""paper list / show / enrich。"""
+"""paper list / show / search / open / enrich。"""
 
 from __future__ import annotations
 
@@ -7,12 +7,13 @@ from typing import Annotated, Any
 
 import typer
 
+from papernest.adapters.opener import open_path
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.index import SearchQuery
+from papernest.core.index import SearchQuery, SearchResult
 from papernest.core.models import PaperType, Status
-from papernest.core.note_io import read_note
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
 from papernest.services import enrich as enrich_service
+from papernest.services import papers
 from papernest.services.jobs import ConsoleJob
 
 paper_app = typer.Typer(help="文献条目", no_args_is_help=True)
@@ -57,8 +58,8 @@ def paper_list(
 ) -> None:
     """按条件列出文献。"""
     with _guard(as_json), _context(ctx, library) as sc:
-        sc.index.sync()
-        result = sc.index.search(
+        result = papers.list_papers(
+            sc,
             SearchQuery(
                 text=text,
                 include_fulltext=fulltext,
@@ -74,16 +75,31 @@ def paper_list(
                 sort=sort.value,
                 offset=offset,
                 limit=limit,
-            )
+            ),
         )
+        _emit(result, as_json, lambda: _render_result(result))
 
-        def render() -> str:
-            lines = [f"共 {result.total} 篇（库内 {result.library_total} 篇）"]
-            for r in result.items:
-                lines.append(f"{r.citekey}  [{r.year or '----'}]  {r.title}")
-            return "\n".join(lines)
 
-        _emit(result, as_json, render)
+def _render_result(result: SearchResult) -> str:
+    lines = [f"共 {result.total} 篇（库内 {result.library_total} 篇）"]
+    for r in result.items:
+        lines.append(f"{r.citekey}  [{r.year or '----'}]  {r.title}")
+    return "\n".join(lines)
+
+
+@paper_app.command("search")
+def paper_search(
+    ctx: typer.Context,
+    query: Annotated[str, typer.Argument(help="检索词")],
+    fulltext: Annotated[bool, typer.Option("--fulltext", help="同时检索 text/ 全文缓存")] = False,
+    limit: Annotated[int, typer.Option("--limit", min=1)] = 20,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """按相关度检索文献。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        result = papers.search_papers(sc, query, include_fulltext=fulltext, limit=limit)
+        _emit(result, as_json, lambda: _render_result(result))
 
 
 @paper_app.command("show")
@@ -95,15 +111,10 @@ def paper_show(
 ) -> None:
     """显示一篇文献的元数据与笔记正文。"""
     with _guard(as_json), _context(ctx, library) as sc:
-        path = sc.library.note_path(citekey)
-        if not path.is_file():
-            raise PaperNestError(
-                ErrorCode.CITEKEY_NOT_FOUND, f"找不到文献：{citekey}", {"citekey": citekey}
-            )
-        note = read_note(path, sc.library.config.note.sections)
+        detail = papers.show_paper(sc, citekey)
 
         def render() -> str:
-            p = note.paper
+            p = detail.paper
             lines = [
                 f"# {p.title}",
                 f"citekey：{p.citekey}",
@@ -113,12 +124,29 @@ def paper_show(
                 f"标签：{', '.join(p.tags) or '（无）'}",
                 f"状态：{p.status}　评分：{p.rating or '（无）'}",
             ]
-            body = note.body_markdown()
-            if body:
-                lines += ["", body.rstrip()]
+            if detail.body:
+                lines += ["", detail.body.rstrip()]
             return "\n".join(lines)
 
-        _emit(note, as_json, render)
+        _emit(detail, as_json, render)
+
+
+@paper_app.command("open")
+def paper_open(
+    ctx: typer.Context,
+    citekey: Annotated[str, typer.Argument(help="文献的 citekey")],
+    si: Annotated[int | None, typer.Option("--si", min=1, help="打开第 N 个 SI（从 1 起）")] = None,
+    print_only: Annotated[bool, typer.Option("--print-only", help="只打印路径，不打开")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """用系统默认程序打开主文件或 SI。"""
+    with _guard(as_json):
+        with _context(ctx, library) as sc:
+            path = papers.paper_file_path(sc, citekey, si=si)
+        if not print_only:
+            open_path(path)
+        _emit({"path": str(path)}, as_json, lambda: str(path))
 
 
 @paper_app.command("enrich")
