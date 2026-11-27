@@ -52,7 +52,7 @@ def ctx_ids() -> dict[str, Any]:
 
 
 def test_prompt_versions_exist() -> None:
-    assert P.PROMPT_VERSION == "ingest_extract/2"
+    assert P.PROMPT_VERSION == "ingest_extract/3"
     assert S.PROMPT_VERSION == "si_identify/1"
 
 
@@ -165,6 +165,23 @@ def test_valid_extraction_passes_and_strips() -> None:
     assert ex.title == "A title"
     assert ex.authors == ["Ada Lovelace"]
     assert ex.tags == ["电池"]
+
+
+def test_methods_and_system_accept_string_lists() -> None:
+    d = good(methods=[" DFT ", "", "AIMD"], system=["IrO2", " (110) "])
+    ex = P.IngestExtraction.model_validate(d, context=ctx_ids())
+    assert ex.methods == "DFT; AIMD"
+    assert ex.system == "IrO2; (110)"
+    strict = P.schema_for(["summary", "relevance", "caveats"]).model_validate(
+        good(methods=["x", "y"])
+    )
+    assert strict.methods == "x; y"
+
+
+def test_methods_empty_list_same_as_empty_string() -> None:
+    # 空字符串本来就合法（默认值 ""），空列表与之一致
+    assert P.IngestExtraction.model_validate(good(methods=""), context=ctx_ids()).methods == ""
+    assert P.IngestExtraction.model_validate(good(methods=[]), context=ctx_ids()).methods == ""
 
 
 def test_extra_fields_forbidden() -> None:

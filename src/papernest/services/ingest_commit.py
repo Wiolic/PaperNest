@@ -31,6 +31,15 @@ from papernest.services.ingest_resolve import Resolved, clean_year
 from papernest.services.jobs import scrub_text
 from papernest.services.si_pairing import si_name
 
+
+def _strip_heading_echo(heading: str, content: str) -> str:
+    """模型有时在小节正文开头重复小节标题（"值得追的参考文献：1) ..."），去掉这一前缀。"""
+    m = re.match(rf"\s*{re.escape(heading)}\s*[：:]?\s*", content)
+    if m is None or m.end() >= len(content.rstrip()):
+        return content
+    return content[m.end() :]
+
+
 _STOP_WORDS = frozenset(
     {"a", "an", "the", "of", "in", "on", "for", "and", "or", "to", "by", "with"}
     | {"from", "at", "as", "via", "using", "toward", "towards", "is", "are"}
@@ -289,7 +298,11 @@ def build_note(
             ErrorCode.NOTE_INVALID, f"组装笔记失败：{e.errors(include_url=False)[0]['msg']}"
         ) from e
     sections = [
-        Section(id=s.id, heading=s.heading, content=ex.sections.get(s.id, ""))
+        Section(
+            id=s.id,
+            heading=s.heading,
+            content=_strip_heading_echo(s.heading, ex.sections.get(s.id, "")),
+        )
         for s in ctx.library.config.note.sections
     ]
     return Note(paper=paper, sections=sections)

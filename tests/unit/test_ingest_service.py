@@ -330,3 +330,14 @@ def test_llm_repair_and_retry_events_logged_and_counted(env: Env) -> None:
     texts = [line.text for line in env.ctx.state.job_logs(rec.id)]
     assert any("修正轮 1：JSON 解析失败" in t and t.startswith("[") for t in texts), texts
     assert any("重试 1：choices 为空" in t for t in texts)
+
+
+def test_strip_heading_echo_from_section_body() -> None:
+    from papernest.services.ingest_commit import _strip_heading_echo
+
+    h = "值得追的参考文献"
+    assert _strip_heading_echo(h, "值得追的参考文献：1) Smith 2020") == "1) Smith 2020"
+    assert _strip_heading_echo(h, f"{h}: 1) Smith 2020") == "1) Smith 2020"
+    assert _strip_heading_echo(h, f"{h}\n1) Smith 2020") == "1) Smith 2020"
+    assert _strip_heading_echo(h, "1) Smith 2020") == "1) Smith 2020"
+    assert _strip_heading_echo(h, h) == h

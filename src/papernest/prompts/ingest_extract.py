@@ -22,7 +22,7 @@ from papernest.core.models import SectionCfg, is_valid_doi, normalize_doi
 from papernest.core.textsim import is_missing_title
 
 # prompt 文字改动必须递增：它是抽取缓存键的一部分
-PROMPT_VERSION = "ingest_extract/2"
+PROMPT_VERSION = "ingest_extract/3"
 
 NO_PROFILE_NOTE = "未配置课题背景"
 
@@ -127,7 +127,8 @@ TEM、SEM、DFT、AIMD、XPS、EELS、STEM、MEA、CCM 等），其余单词首�
 （例如 DFT 与 first-principles 统一写 DFT；\
 Ir dissolution 与 iridium dissolution 统一写 Ir dissolution）。\
 不确定就少给，但不要少于 5 个。
-- "methods"：方法关键词。计算类写泛函、AIMD 等；实验类写主要表征与制备手段；只写文中能确定的。
+- "methods"：方法关键词，必须是一个字符串（不是列表），多项之间用 "; " 分隔。\
+计算类写泛函、AIMD 等；实验类写主要表征与制备手段；只写文中能确定的。
 - "characterization"（字符串列表）：只列文中明确点名的表征技术；全文没有点名就填 []，\
 纯计算论文填 []。\
 缩写技术写成大写（DEMS、XPS、TEM、STEM、XRD、NMR、SEM、AFM、EELS、ICP-OES、GC-MS）；\
@@ -136,7 +137,7 @@ Ir dissolution 与 iridium dissolution 统一写 Ir dissolution）。\
 例如 "in situ Raman"，不要写 "insitu-Raman"、"in-situ-Raman"；\
 in situ 与 operando 是不同的实验条件，不要合并。\
 同一种技术全篇用同一个写法，不要缩写与全称并存。
-- "system"：研究对象的简短描述。
+- "system"：研究对象的简短描述，必须是一个字符串（不是列表）。
 
 # 正文各节
 "sections" 是一个对象，键必须恰好是下面这些 id，一个不多、一个不少，每一节都不能是空白：
@@ -238,6 +239,9 @@ class IngestExtraction(BaseModel):
     @field_validator("methods", "system", mode="before")
     @classmethod
     def _strip_text(cls, v: Any) -> Any:
+        # 模型常把这两个字段写成字符串列表，直接合并省一轮修复
+        if isinstance(v, list) and all(isinstance(i, str) for i in v):
+            v = "; ".join(i.strip() for i in v if i.strip())
         return v.strip() if isinstance(v, str) else v
 
     @field_validator("sections", mode="before")
