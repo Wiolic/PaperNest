@@ -394,9 +394,10 @@ def test_all_routes_have_response_model(client: TestClient) -> None:
     spec = client.get("/api/v1/openapi.json").json()
     assert all(p.startswith("/api/v1/") for p in spec["paths"])
     for path, ops in spec["paths"].items():
-        if path == "/api/v1/health" or path.endswith("/files/{name}"):
-            continue  # health 无需模型；文件下载返回 FileResponse
+        if path == "/api/v1/health" or path.endswith("/files/{name}") or path.endswith("/events"):
+            continue  # health 无需模型；文件下载与事件流不是 JSON
         for method, op in ops.items():
-            content = op["responses"]["200"].get("content", {})
+            ok = next(code for code in op["responses"] if code.startswith("2"))
+            content = op["responses"][ok].get("content", {})
             assert content["application/json"]["schema"], (method, path)
     assert "/api/v1/papers/enrich/plan" in spec["paths"]

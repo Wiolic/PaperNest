@@ -310,3 +310,23 @@ def test_ledger_delete_removes_any_row_and_tolerates_missing(state: State) -> No
     state.ledger_delete("a" * 64)
     assert state.ledger_get("a" * 64) is None
     state.ledger_delete("a" * 64)  # 没有该行也不报错
+
+
+@pytest.mark.parametrize("final", ["succeeded", "failed", "cancelled"])
+def test_terminal_state_clears_cancel_marker(state: State, final: str) -> None:
+    job_id = _running_job(state)
+    other = _running_job(state)
+    state.job_request_cancel(job_id)
+    state.job_request_cancel(other)
+    assert state.job_cancel_requested(job_id)
+    state.job_update(job_id, status=final)
+    assert not state.job_cancel_requested(job_id)
+    assert state.job_cancel_requested(other)  # 别的任务的标记不受影响
+
+
+def test_stale_interrupt_clears_cancel_marker(state: State) -> None:
+    job_id = _running_job(state)
+    state.job_request_cancel(job_id)
+    _age(state, job_id, 120)
+    assert state.mark_stale_jobs_interrupted() == [job_id]
+    assert not state.job_cancel_requested(job_id)

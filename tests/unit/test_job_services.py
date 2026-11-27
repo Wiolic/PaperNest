@@ -104,7 +104,7 @@ def test_cross_process_cancel_stops_foreground_job(
         other.close()
         OTHER_PROCESS.clear()
     assert rec.status == "cancelled" and rec.progress_done == 2
-    assert ctx.state.job_cancel_requested(rec.id)
+    assert not ctx.state.job_cancel_requested(rec.id)  # 终态时标记已清掉
 
 
 def test_cancel_request_for_running_job_reports_requested(ctx: ServiceContext) -> None:

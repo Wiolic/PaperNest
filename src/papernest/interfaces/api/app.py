@@ -20,6 +20,7 @@ from papernest.interfaces.api.routers import (
     config,
     doctor,
     ingest,
+    jobs,
     library,
     papers,
     reviews,
@@ -176,7 +177,7 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    for module in (library, papers, ingest, reviews, doctor, usage, config, vocab):
+    for module in (library, papers, ingest, reviews, jobs, doctor, usage, config, vocab):
         app.include_router(module.router, prefix=security.API_PREFIX)
 
     # 前端：最后挂载，避免盖住 /api

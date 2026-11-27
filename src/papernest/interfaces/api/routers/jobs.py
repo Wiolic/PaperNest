@@ -1,0 +1,75 @@
+"""任务：列表、查看、取消、续跑、日志、事件流。"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Query, Response
+from fastapi.responses import StreamingResponse
+
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.state import JobLogLine, JobRecord, JobStatus
+from papernest.interfaces.api import sse
+from papernest.interfaces.api.deps import CtxDep, RunnerDep
+from papernest.interfaces.api.schemas import JobAccepted
+from papernest.services import jobs as jobs_service
+from papernest.services.jobs import CancelResult
+
+router = APIRouter(tags=["jobs"])
+
+
+@router.get("/jobs", response_model=list[JobRecord])
+def list_jobs(
+    ctx: CtxDep,
+    status: JobStatus | None = None,
+    kind: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> list[JobRecord]:
+    return jobs_service.list_jobs(ctx, status=status, kind=kind, limit=limit)
+
+
+@router.get("/jobs/{job_id}", response_model=JobRecord)
+def show_job(job_id: str, ctx: CtxDep) -> JobRecord:
+    return jobs_service.get_job(ctx, job_id)
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=CancelResult, status_code=202)
+def cancel_job(job_id: str, ctx: CtxDep) -> CancelResult:
+    # 走 state 里的取消请求，不用 JobRunner.cancel：对任何进程里的任务都有效
+    return jobs_service.cancel_job(ctx, job_id)
+
+
+@router.post("/jobs/{job_id}/resume", response_model=JobAccepted, status_code=202)
+def resume_job(job_id: str, ctx: CtxDep, runner: RunnerDep, response: Response) -> JobAccepted:
+    kind, params = jobs_service.resume_params(ctx.state, job_id)
+    new_id = runner.submit(kind, params)
+    response.headers["Location"] = f"/api/v1/jobs/{new_id}"
+    return JobAccepted(job_id=new_id)
+
+
+@router.get("/jobs/{job_id}/logs", response_model=list[JobLogLine])
+def job_logs(job_id: str, ctx: CtxDep, after: Annotated[int, Query(ge=0)] = 0) -> list[JobLogLine]:
+    return jobs_service.job_logs(ctx, job_id, after)
+
+
+@router.get("/jobs/{job_id}/events", response_class=StreamingResponse, response_model=None)
+def job_events(
+    job_id: str,
+    ctx: CtxDep,
+    after: Annotated[int | None, Query(ge=0, description="只推 seq 大于此值的日志")] = None,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+) -> StreamingResponse:
+    jobs_service.get_job(ctx, job_id)  # 开流之前判断：不存在就是普通 JSON 404
+    start = after
+    if start is None:
+        try:
+            start = max(int(last_event_id), 0) if last_event_id else 0
+        except ValueError:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "Last-Event-ID 须为整数（日志 seq）"
+            ) from None
+    return StreamingResponse(
+        sse.job_events(ctx, job_id, start),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

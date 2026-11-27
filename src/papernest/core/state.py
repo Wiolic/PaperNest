@@ -678,6 +678,8 @@ class State:
                     fields.setdefault("heartbeat_at", now)
                 if new_status in _JOB_TERMINAL:
                     fields.setdefault("finished_at", now)
+                    # 取消请求只对未结束的任务有意义，终态时清掉，免得 meta 表越积越多
+                    conn.execute("DELETE FROM meta WHERE key=?", (f"cancel_requested:{job_id}",))
             if not fields:
                 return
             cols: list[str] = []
@@ -762,6 +764,7 @@ class State:
                         "UPDATE jobs SET status='interrupted', finished_at=? WHERE id=?",
                         (_now(), r["id"]),
                     )
+                    conn.execute("DELETE FROM meta WHERE key=?", (f"cancel_requested:{r['id']}",))
                     marked.append(r["id"])
         return marked
 
