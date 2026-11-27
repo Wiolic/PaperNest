@@ -22,13 +22,18 @@ from papernest.core.models import SectionCfg, is_valid_doi, normalize_doi
 from papernest.core.textsim import is_missing_title
 
 # prompt 文字改动必须递增：它是抽取缓存键的一部分
-PROMPT_VERSION = "ingest_extract/1"
+PROMPT_VERSION = "ingest_extract/2"
 
 NO_PROFILE_NOTE = "未配置课题背景"
 
-# R22 的两句占位话与 R14 的缺数值说法
-_MISSING_CAVEATS = "原文摘录部分未见明确讨论局限性，建议精读全文/结论部分核实"
-_MISSING_REFS = "摘录部分未见明确引用线索，建议查全文参考文献列表"
+# 默认小节配置里需要单独提要求的小节 id；标题一律取传入配置的当前 heading
+RELEVANCE_ID = "relevance"
+CAVEATS_ID = "caveats"
+REFS_ID = "further_reading"
+
+# R22 占位话：措辞不能与是否截断矛盾（未截断时不说"摘录"）
+_MISSING_CAVEATS_TRUNCATED = "全文被截断，已提供的部分不足以判断局限性，建议精读全文后续部分核实"
+_MISSING_REFS = "已提供的文字中未见参考文献列表，建议查全文参考文献列表"
 _MISSING_VALUE = "原文未提供该数值，建议查全文/SI"
 
 
@@ -57,6 +62,37 @@ def render_system(
     background = profile.strip() if profile and profile.strip() else NO_PROFILE_NOTE
     section_lines = "\n".join(f'- "{s.id}"：{s.heading}' for s in sections)
     ids = "、".join(f'"{s.id}"' for s in sections)
+    by_id = {s.id: s.heading for s in sections}
+
+    def ref(sid: str) -> str:
+        return f'"{sid}"（{by_id[sid]}）'
+
+    section_rules: list[str] = []
+    if RELEVANCE_ID in by_id:
+        section_rules.append(
+            f"- {ref(RELEVANCE_ID)}一节必须基于下面给出的课题背景来写；"
+            "关联度低就如实写关联度低，不要牵强附会；"
+            f'如果课题背景是"{NO_PROFILE_NOTE}"，就如实写明未配置课题背景、无法判断关联。'
+        )
+    if CAVEATS_ID in by_id:
+        section_rules.append(
+            f"- {ref(CAVEATS_ID)}一节要以挑剔读者的视角做批判性评估：即使原文没有局限性段落，"
+            "也要根据全文指出可检验的薄弱处，例如对照实验缺失、样本量或测试时长不足、"
+            "测试条件与实际器件有差距、结论外推过度、数据前后不一致等；"
+            "每一条都要落在文中的具体内容上（哪个结果、哪个条件），不要写泛泛的套话，也不要编造。"
+            "只有当用户消息说明全文被截断、且已提供的部分确实不足以判断时，"
+            f'才原样写："{_MISSING_CAVEATS_TRUNCATED}"；全文未被截断时不要使用这句话。'
+        )
+    if REFS_ID in by_id:
+        section_rules.append(
+            f"- {ref(REFS_ID)}一节列出文中被反复依赖、或被用作对比基准的文献，"
+            "写出能从正文识别的信息（第一作者/年份/期刊或题目片段），不要只写编号；"
+            "不要编造正文里没有的文献信息。"
+            f'只有提供的文字里根本没有参考文献列表、也读不出任何线索时，才原样写："{_MISSING_REFS}"。'
+        )
+    rules_text = "\n".join(section_rules)
+    if rules_text:
+        rules_text += "\n"
     return f"""你是文献精读助手。用户会给你一篇学术论文的全文文字（可能是全文的前一部分），\
 请同时完成两件事：抽取元数据，并写出供研究者日后快速回顾的精读笔记正文。
 
@@ -69,7 +105,7 @@ def render_system(
 - "is_journal_article"（布尔）：研究论文与综述都算期刊论文，判 true。\
 下列情形判 false：教材或书籍章节、\
 仪器操作或培训手册、技术报告、学位论文、会议海报或幻灯片、产品说明书、专利文本；\
-摘录明显缺少期刊论文的特征（没有摘要段、没有期刊页眉、不像投稿格式）时也判 false。\
+所给文字明显缺少期刊论文的特征（没有摘要段、没有期刊页眉、不像投稿格式）时也判 false。\
 判 false 时，其余字段能填多少填多少，其余不必写满。
 - "title"：论文英文原题（原文是中文就写中文原题）。拿不到填 null。
 - "authors"：全部作者，原文顺序，每人写成"名 姓"（如 "Ada Lovelace"）。拿不到填 []。
@@ -113,11 +149,7 @@ in situ 与 operando 是不同的实验条件，不要合并。\
 - 具体数值（泛函、+U 值、k 点、过电位、电流密度、稳定性时长等）只写文中明确出现的，并带原文单位；\
 文中没有给出的数值，就写"{_MISSING_VALUE}"，绝不臆测。
 - 关键数值要把测试条件和数值写在同一句里，不要把不同条件下的结果混在一起。
-- "与我课题的关联"一节必须基于下面给出的课题背景来写；关联度低就如实写关联度低，不要牵强附会；\
-如果课题背景是"{NO_PROFILE_NOTE}"，就如实写明未配置课题背景、无法判断关联。
-- "质疑与局限"、"值得追的参考文献"两节如果在给定的文字里读不到相应内容，不要编造，分别原样写：\
-"{_MISSING_CAVEATS}"、"{_MISSING_REFS}"。
-- 其余各节同样只根据给定文字写，信息不足就明说。
+{rules_text}- 其余各节同样只根据给定文字写，信息不足就明说。
 
 # 标签词表（名称：说明）
 {_tag_lines(tags)}

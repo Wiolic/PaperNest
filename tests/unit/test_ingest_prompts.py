@@ -18,6 +18,7 @@ SECTIONS = [
     SectionCfg(id="relevance", heading="与我课题的关联"),
     SectionCfg(id="caveats", heading="质疑与局限"),
 ]
+FULL_SECTIONS = [*SECTIONS, SectionCfg(id="further_reading", heading="值得追的参考文献")]
 IDS = [s.id for s in SECTIONS]
 
 
@@ -51,7 +52,7 @@ def ctx_ids() -> dict[str, Any]:
 
 
 def test_prompt_versions_exist() -> None:
-    assert P.PROMPT_VERSION == "ingest_extract/1"
+    assert P.PROMPT_VERSION == "ingest_extract/2"
     assert S.PROMPT_VERSION == "si_identify/1"
 
 
@@ -75,7 +76,7 @@ def test_system_prompt_missing_profile_fixed_wording(profile: str | None) -> Non
 
 
 def test_system_prompt_covers_all_required_constraints() -> None:
-    text = P.render_system([("电池", "")], "课题", SECTIONS, "zh")
+    text = P.render_system([("电池", "")], "课题", FULL_SECTIONS, "zh")
     required = [
         "只输出一个 JSON 对象",  # 1
         "只根据给定的文字判断",  # 2
@@ -97,12 +98,43 @@ def test_system_prompt_covers_all_required_constraints() -> None:
         "泛函",  # 8（R34、R14、R22）
         "ENCUT",
         "原文未提供该数值，建议查全文/SI",
-        "原文摘录部分未见明确讨论局限性，建议精读全文/结论部分核实",
-        "摘录部分未见明确引用线索，建议查全文参考文献列表",
+        P._MISSING_CAVEATS_TRUNCATED,
+        P._MISSING_REFS,
+        "批判性评估",
         "恰好",  # 9
     ]
     for needle in required:
         assert needle in text, needle
+
+
+def test_system_prompt_uses_current_headings_not_hardcoded_titles() -> None:
+    secs = [
+        SectionCfg(id="summary", heading="Summary X"),
+        SectionCfg(id="relevance", heading="Fit-A"),
+        SectionCfg(id="caveats", heading="Critique-B"),
+        SectionCfg(id="further_reading", heading="Refs-C"),
+    ]
+    text = P.render_system([], "课题", secs, "zh")
+    for h in ("Fit-A", "Critique-B", "Refs-C"):
+        assert h in text
+    for old in ("与我课题的关联", "质疑与局限", "值得追的参考文献"):
+        assert old not in text
+
+
+def test_system_prompt_skips_rules_for_missing_ids() -> None:
+    text = P.render_system([], "课题", [SectionCfg(id="summary", heading="S")], "zh")
+    assert "批判性评估" not in text
+    assert "课题背景来写" not in text
+    assert P._MISSING_CAVEATS_TRUNCATED not in text
+    assert P._MISSING_REFS not in text
+
+
+def test_placeholders_do_not_say_excerpt_when_untruncated() -> None:
+    assert "摘录" not in P._MISSING_CAVEATS_TRUNCATED
+    assert "摘录" not in P._MISSING_REFS
+    text = P.render_system([], "课题", FULL_SECTIONS, "zh")
+    assert "摘录" not in text
+    assert "全文未被截断时不要使用这句话" in text
 
 
 def test_system_prompt_rejects_unsupported_language() -> None:
