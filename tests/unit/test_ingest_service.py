@@ -291,3 +291,21 @@ def test_upload_goes_through_atomic_write(env: Env, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(type(env.ctx.library), "atomic_write", spy)
     add_to_inbox(env.ctx, "x.pdf", b"data")
     assert [c.name for c in calls] == ["x.pdf"]
+
+
+def test_internal_error_traceback_goes_to_job_log(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from papernest.services import ingest as ingest_mod
+
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise TypeError("'NoneType' object is not subscriptable")
+
+    monkeypatch.setattr(ingest_mod, "extract_with_cache", boom)
+    rec = run_foreground(
+        env.ctx, "ingest", env.solo("c15a", name="tb").model_dump(mode="json"), console=False
+    )
+    report = IngestReport.model_validate(rec.result)
+    assert report.errors and report.errors[0].code == ErrorCode.INTERNAL.value
+    text = "\n".join(line.text for line in env.ctx.state.job_logs(rec.id))
+    assert "Traceback" in text and "TypeError" in text

@@ -214,3 +214,19 @@ def test_api_key_never_leaks(caplog: pytest.LogCaptureFixture) -> None:
             assert FAKE_KEY not in json.dumps(e.details, ensure_ascii=False)
             assert FAKE_KEY not in repr(e)
     assert FAKE_KEY not in caplog.text
+
+
+def test_null_choices_is_retried_not_typeerror() -> None:
+    # 某些兼容端点以 200 返回 choices=null；曾导致 'NoneType' object is not subscriptable
+    null_body = Reply(raw_json={"id": "x", "object": "chat.completion", "choices": None})
+    llm, tr = make([null_body, GOOD])
+    assert llm.complete_json("extract", "s", "u", Out).n == 1
+    assert len(tr.bodies) == 2
+
+
+def test_null_choices_exhausted_is_external_service() -> None:
+    null_body = Reply(raw_json={"id": "x", "object": "chat.completion", "choices": None})
+    llm, _ = make([null_body])
+    with pytest.raises(PaperNestError) as ei:
+        llm.complete_text("extract", "s", "u")
+    assert ei.value.code == ErrorCode.EXTERNAL_SERVICE

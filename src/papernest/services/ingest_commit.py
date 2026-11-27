@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import traceback
 from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -27,12 +28,21 @@ from papernest.prompts.ingest_extract import IngestExtraction
 from papernest.services import dedupe
 from papernest.services.context import ServiceContext
 from papernest.services.ingest_resolve import Resolved, clean_year
+from papernest.services.jobs import scrub_text
 from papernest.services.si_pairing import si_name
 
 _STOP_WORDS = frozenset(
     {"a", "an", "the", "of", "in", "on", "for", "and", "or", "to", "by", "with"}
     | {"from", "at", "as", "via", "using", "toward", "towards", "is", "are"}
 )
+
+
+def log_internal_error(ctx: ServiceContext, job_id: str | None, name: str) -> None:
+    """单篇 internal 错误的 traceback 写进任务日志（规格 03：不含密钥）；写日志失败不影响批次。"""
+    if not job_id:
+        return
+    with suppress(Exception):
+        ctx.state.job_log(job_id, scrub_text(f"[{name}] internal 错误\n{traceback.format_exc()}"))
 
 
 @dataclass(frozen=True)
@@ -547,6 +557,8 @@ def apply_prepared(
     except Exception as e:  # noqa: BLE001 - 一篇出错不中断批次
         if raise_errors:
             raise
+        if not isinstance(e, PaperNestError):
+            log_internal_error(ctx, job_id, item.name)
         code = e.code if isinstance(e, PaperNestError) else ErrorCode.INTERNAL.value
         message = e.message if isinstance(e, PaperNestError) else f"{type(e).__name__}: {e}"
         with suppress(Exception):

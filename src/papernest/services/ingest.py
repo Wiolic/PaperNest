@@ -29,6 +29,7 @@ from papernest.services.ingest_commit import (
     Prepared,
     SiRef,
     apply_prepared,
+    log_internal_error,
 )
 from papernest.services.ingest_plan import (
     CANDIDATE_EXTS,
@@ -246,6 +247,7 @@ def _work(
             return _Fatal(item, e)
         return Prepared(item=item, kind="error", error_code=e.code, error_message=e.message)
     except Exception as e:  # noqa: BLE001 - 一篇出错不中断批次
+        log_internal_error(ctx, job_id, item.name)
         return Prepared(
             item=item,
             kind="error",

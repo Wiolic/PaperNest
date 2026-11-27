@@ -145,9 +145,13 @@ class OpenAICompatLLM:
             except (openai.APIConnectionError, openai.APITimeoutError):
                 last_status = None
             else:
-                choice = resp.choices[0]
-                self._record(tier, model, resp.usage, job_id)
-                return choice.message.content or "", choice.finish_reason
+                # 部分兼容端点会以 200 返回 choices 为 null/空（内容过滤、上游报错）：按可重试处理
+                if not resp.choices:
+                    last_status = None
+                else:
+                    choice = resp.choices[0]
+                    self._record(tier, model, resp.usage, job_id)
+                    return choice.message.content or "", choice.finish_reason
             if attempt == self._max_retries:
                 break
             base = _BACKOFF[min(attempt, len(_BACKOFF) - 1)]
