@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +49,7 @@ from papernest.services.ingest_plan import (
 )
 from papernest.services.ingest_resolve import resolve_metadata
 from papernest.services.ingest_si import CREDENTIAL_CODES, handle_leftover_si
-from papernest.services.jobs import JobHandle, JobKind, register
+from papernest.services.jobs import JobHandle, JobKind, register, scrub_text
 
 __all__ = [
     "CANDIDATE_EXTS",
@@ -80,19 +81,40 @@ _LOCAL_DOI_TITLE_RATIO = 90
 
 
 class _CountingLLM:
-    """数实际发出的 LLM 调用（缓存命中不算）。"""
+    """数实际发出的 LLM 请求（缓存命中不算）。
+
+    每次 complete_json/complete_text 至少一次请求；适配器每报一次"重试"或"修正轮"
+    事件，说明又多发了一次请求，同样计入。
+    """
 
     def __init__(self, inner: Any) -> None:
         self._inner = inner
         self.calls = 0
+        self.repair_rounds = 0
         self._lock = threading.Lock()
 
     def complete_json(
-        self, tier: Tier, system: str, user: str, schema: type[M], *, job_id: str | None = None
+        self,
+        tier: Tier,
+        system: str,
+        user: str,
+        schema: type[M],
+        *,
+        job_id: str | None = None,
+        on_event: Callable[[str], None] | None = None,
     ) -> M:
         with self._lock:
             self.calls += 1
-        return self._inner.complete_json(tier, system, user, schema, job_id=job_id)
+
+        def hook(text: str) -> None:
+            with self._lock:
+                self.calls += 1
+                if text.startswith("修正轮"):
+                    self.repair_rounds += 1
+            if on_event is not None:
+                on_event(text)
+
+        return self._inner.complete_json(tier, system, user, schema, job_id=job_id, on_event=hook)
 
     def complete_text(
         self, tier: Tier, system: str, user: str, *, job_id: str | None = None
@@ -130,6 +152,7 @@ def extract_with_cache(
     system: str,
     section_ids: list[str],
     job_id: str | None,
+    name: str | None = None,
 ) -> ingest_extract.IngestExtraction:
     cfg = ctx.library.config
     model = cfg.llm.model_summarize
@@ -141,12 +164,19 @@ def extract_with_cache(
         except ValueError:
             pass  # 缓存格式过期，重新抽取
     excerpt = text[: cfg.llm.max_fulltext_chars]
+
+    def on_event(msg: str) -> None:
+        if job_id:
+            prefix = f"[{name}] " if name else ""
+            ctx.state.job_log(job_id, scrub_text(f"{prefix}LLM {msg}"))
+
     result = ctx.require_llm().complete_json(
         "summarize",
         system,
         ingest_extract.render_user(excerpt, len(text)),
         schema,
         job_id=job_id,
+        on_event=on_event,
     )
     ctx.state.extract_cache_put(
         sha, ingest_extract.PROMPT_VERSION, model, result.model_dump(mode="json")
@@ -179,7 +209,7 @@ def prepare_main(
             return Prepared(item=item, kind="duplicate_local", match=match)
     model = cfg.llm.model_summarize
     ref = {"sha256": item.sha256, "prompt_version": ingest_extract.PROMPT_VERSION, "model": model}
-    ex = extract_with_cache(ctx, item.sha256, text, system, section_ids, job_id)
+    ex = extract_with_cache(ctx, item.sha256, text, system, section_ids, job_id, name=item.name)
     if not ex.is_journal_article and skip_non_journal:
         return Prepared(item=item, kind="non_journal", text=text, extraction=ex, extract_ref=ref)
     resolved = resolve_metadata(ctx, ex, Path(item.name).stem)
@@ -391,6 +421,7 @@ def run_ingest(ctx: ServiceContext, params: IngestParams, job: JobHandle) -> Ing
         claims.release_all()
         ctx.llm = real_llm
     builder.report.llm_calls = counting.calls
+    builder.report.llm_repair_rounds = counting.repair_rounds
     return builder.report
 
 

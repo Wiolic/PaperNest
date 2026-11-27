@@ -41,6 +41,13 @@ def _strip_fence(s: str) -> str:
     return m.group(1).strip() if m else s
 
 
+def _emit(on_event: Callable[[str], None], text: str) -> None:
+    try:
+        on_event(text)
+    except Exception:  # 回调出错不影响主流程
+        log.warning("LLM 事件回调失败", exc_info=False)
+
+
 def _retry_after(headers: Any) -> float:
     try:
         return max(0.0, float(headers.get("retry-after", "")))
@@ -114,6 +121,7 @@ class OpenAICompatLLM:
         *,
         json_mode: bool,
         job_id: str | None,
+        on_event: Callable[[str], None] | None = None,
     ) -> tuple[str, str | None]:
         openai = self._openai
         model = self._model(tier)
@@ -123,6 +131,7 @@ class OpenAICompatLLM:
         last_status: int | None = None
         for attempt in range(self._max_retries + 1):
             wait = 0.0
+            reason = ""
             try:
                 with self._sem:
                     resp = self._client.chat.completions.create(**kwargs)
@@ -142,18 +151,23 @@ class OpenAICompatLLM:
                         {"status": status},
                     ) from None
                 wait = _retry_after(e.response.headers)
+                reason = f"HTTP {status}"
             except (openai.APIConnectionError, openai.APITimeoutError):
                 last_status = None
+                reason = "连接失败或超时"
             else:
                 # 部分兼容端点会以 200 返回 choices 为 null/空（内容过滤、上游报错）：按可重试处理
                 if not resp.choices:
                     last_status = None
+                    reason = "choices 为空"
                 else:
                     choice = resp.choices[0]
                     self._record(tier, model, resp.usage, job_id)
                     return choice.message.content or "", choice.finish_reason
             if attempt == self._max_retries:
                 break
+            if on_event is not None:
+                _emit(on_event, f"重试 {attempt + 1}：{reason}")
             base = _BACKOFF[min(attempt, len(_BACKOFF) - 1)]
             self._sleep(min(_MAX_WAIT, max(base, wait)))
         raise PaperNestError(
@@ -172,6 +186,7 @@ class OpenAICompatLLM:
         schema: type[M],
         *,
         job_id: str | None = None,
+        on_event: Callable[[str], None] | None = None,
     ) -> M:
         messages = [
             {"role": "system", "content": system},
@@ -180,7 +195,9 @@ class OpenAICompatLLM:
         errors: list[str] = []
         raw = ""
         for round_no in range(2):
-            raw, finish = self._chat(tier, messages, json_mode=True, job_id=job_id)
+            raw, finish = self._chat(
+                tier, messages, json_mode=True, job_id=job_id, on_event=on_event
+            )
             problem: str | None = None
             if finish == "length":
                 problem = "输出被截断（超过长度上限）"
@@ -193,6 +210,8 @@ class OpenAICompatLLM:
                     problem = f"字段校验失败：{e}"
             errors.append(problem)
             if round_no == 0:
+                if on_event is not None:
+                    _emit(on_event, f"修正轮 1：{problem[:300]}")
                 messages = [
                     *messages,
                     {"role": "assistant", "content": raw},

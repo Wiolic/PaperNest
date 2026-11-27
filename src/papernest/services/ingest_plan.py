@@ -102,7 +102,8 @@ class IngestReport(_Model):
     review: list[str] = Field(default_factory=list)  # 新建的审核条目 id
     skipped: list[SkippedItem] = Field(default_factory=list)
     errors: list[ErrorItem] = Field(default_factory=list)
-    llm_calls: int = 0
+    llm_calls: int = 0  # 实际请求数，含重试与修正轮
+    llm_repair_rounds: int = 0
 
 
 # ---- 扫描（3.2） ----

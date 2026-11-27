@@ -309,3 +309,24 @@ def test_internal_error_traceback_goes_to_job_log(
     assert report.errors and report.errors[0].code == ErrorCode.INTERNAL.value
     text = "\n".join(line.text for line in env.ctx.state.job_logs(rec.id))
     assert "Traceback" in text and "TypeError" in text
+
+
+def test_llm_repair_and_retry_events_logged_and_counted(env: Env) -> None:
+    from tests.helpers.ingest_fixture import FixtureLLM
+
+    class Noisy(FixtureLLM):
+        def complete_json(self, *a: Any, **k: Any) -> Any:
+            on_event = k.get("on_event")
+            if on_event is not None:
+                on_event("重试 1：choices 为空")
+                on_event("修正轮 1：JSON 解析失败：Expecting value")
+            return super().complete_json(*a, **k)
+
+    env.ctx.llm = Noisy()
+    rec = run_foreground(env.ctx, "ingest", env.solo("c02").model_dump(mode="json"), console=False)
+    assert rec.status == "succeeded", rec.error
+    report = IngestReport.model_validate(rec.result)
+    assert report.llm_calls == 3 and report.llm_repair_rounds == 1
+    texts = [line.text for line in env.ctx.state.job_logs(rec.id)]
+    assert any("修正轮 1：JSON 解析失败" in t and t.startswith("[") for t in texts), texts
+    assert any("重试 1：choices 为空" in t for t in texts)

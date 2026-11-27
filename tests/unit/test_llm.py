@@ -230,3 +230,22 @@ def test_null_choices_exhausted_is_external_service() -> None:
     with pytest.raises(PaperNestError) as ei:
         llm.complete_text("extract", "s", "u")
     assert ei.value.code == ErrorCode.EXTERNAL_SERVICE
+
+
+def test_events_report_repair_and_retry_reasons() -> None:
+    events: list[str] = []
+    null_body = Reply(raw_json={"id": "x", "object": "chat.completion", "choices": None})
+    llm, tr = make([Reply(status=429), null_body, "not json", GOOD])
+    assert llm.complete_json("extract", "s", "u", Out, on_event=events.append).n == 1
+    assert events[0] == "重试 1：HTTP 429"
+    assert events[1] == "重试 2：choices 为空"
+    assert events[2].startswith("修正轮 1：JSON 解析失败")
+    assert len(tr.bodies) == 4
+
+
+def test_event_callback_failure_is_ignored() -> None:
+    def boom(_: str) -> None:
+        raise RuntimeError("x")
+
+    llm, _ = make([Reply(status=429), GOOD])
+    assert llm.complete_json("extract", "s", "u", Out, on_event=boom).n == 1

@@ -95,7 +95,14 @@ class ScriptedLLM:
         self.calls: list[tuple[str, Tier, str, str]] = []
 
     def complete_json(
-        self, tier: Tier, system: str, user: str, schema: type[M], *, job_id: str | None = None
+        self,
+        tier: Tier,
+        system: str,
+        user: str,
+        schema: type[M],
+        *,
+        job_id: str | None = None,
+        on_event: Callable[[str], None] | None = None,
     ) -> M:
         self.calls.append(("json", tier, system, user))
         item = self._json.pop(0)

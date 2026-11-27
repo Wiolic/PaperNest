@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -148,7 +149,14 @@ class FixtureLLM:
             return sum(1 for fid, _ in self.calls if file_id is None or fid == file_id)
 
     def complete_json(
-        self, tier: Tier, system: str, user: str, schema: type[M], *, job_id: str | None = None
+        self,
+        tier: Tier,
+        system: str,
+        user: str,
+        schema: type[M],
+        *,
+        job_id: str | None = None,
+        on_event: Callable[[str], None] | None = None,
     ) -> M:
         m = MARKER_RE.search(user)
         assert m is not None, "FixtureLLM：消息里没有样例标记 [fx:<id>]"

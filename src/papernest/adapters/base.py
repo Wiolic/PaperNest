@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar
@@ -36,6 +36,7 @@ class LLMClient(Protocol):
         schema: type[M],
         *,
         job_id: str | None = None,
+        on_event: Callable[[str], None] | None = None,
     ) -> M: ...
 
     def complete_text(
