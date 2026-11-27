@@ -31,6 +31,9 @@ _SUBSUP_CLOSE_RE = re.compile(r"\s+(</su[bp]>)", re.IGNORECASE)
 # 闭标签后的空白，仅当紧跟"元素符号串 + 上下标"（如 </sub> O<sub>）时去掉
 _SUBSUP_GAP_RE = re.compile(r"(</su[bp]>)\s+(?=(?:[A-Z][a-z]?)+<su[bp]\b)")
 _NON_WORD_RE = re.compile(r"[\W_]+")
+# 闭标签后的空白，当下一个非空白字符是紧贴性标点时去掉（例如 Co<sup>2+</sup> 换行 /Co 得到 Co2+/Co）
+# 连字符类只在后面紧贴字符时才算紧贴（"TiO<sub>2</sub> – a review" 的破折号是分隔，保留空格）
+_SUBSUP_PUNCT_RE = re.compile(r"(</su[bp]>)\s+(?=[/)\]},.;:]|[+\-–−·]\S)", re.IGNORECASE)
 
 
 def is_missing_doi(doi: str | None) -> bool:
@@ -47,6 +50,7 @@ def strip_html(s: str) -> str:
     s = _SUBSUP_OPEN_RE.sub(r"\1", s)
     s = _SUBSUP_CLOSE_RE.sub(r"\1", s)
     s = _SUBSUP_GAP_RE.sub(r"\1", s)
+    s = _SUBSUP_PUNCT_RE.sub(r"\1", s)
     return re.sub(r"\s+", " ", html.unescape(_TAG_RE.sub("", s))).strip()
 
 

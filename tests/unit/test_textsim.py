@@ -55,6 +55,23 @@ def test_strip_html_subsup_whitespace_collapsed() -> None:
     assert strip_html("the <sup>13</sup>C NMR") == "the 13C NMR"
 
 
+def test_strip_html_no_space_before_attaching_punct() -> None:
+    raw = (
+        "Probing the active sites of Co\n                    <sub>3</sub>\n"
+        "                    O\n                    <sub>4</sub>\n"
+        "                    for the acidic oxygen evolution reaction by modulating the Co\n"
+        "                    <sup>2+</sup>\n                    /Co\n"
+        "                    <sup>3+</sup>\n                    ratio"
+    )
+    assert strip_html(raw) == (
+        "Probing the active sites of Co3O4 for the acidic oxygen evolution reaction "
+        "by modulating the Co2+/Co3+ ratio"
+    )
+    assert strip_html("WS<sub>2</sub> and x") == "WS2 and x"
+    assert strip_html("Co<sup>2+</sup>\n ratio") == "Co2+ ratio"
+    assert strip_html("(Co<sub>3</sub> ) x") == "(Co3) x"
+
+
 def test_missing_doi_placeholders_single_definition() -> None:
     for v in ["N/A", "n/a", "NA", "unknown", "None", "null", "", "  ", "Not Available", '"N/A"']:
         assert is_missing_doi(v), v
@@ -140,3 +157,7 @@ def test_find_similar_titles_ten_thousand_is_fast() -> None:
     assert elapsed < 10, f"{elapsed:.1f}s"
     pairs = {(a, b) for a, b, _ in out}
     assert ("k5", "dupA") in pairs and ("k77", "dupB") in pairs
+
+
+def test_strip_html_keeps_space_before_separator_dash() -> None:
+    assert strip_html("TiO<sub>2</sub>\n   – a review") == "TiO2 – a review"
