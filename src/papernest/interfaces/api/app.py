@@ -16,7 +16,16 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from papernest import __version__
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.api import deps, security
-from papernest.interfaces.api.routers import config, doctor, library, papers, usage, vocab
+from papernest.interfaces.api.routers import (
+    config,
+    doctor,
+    ingest,
+    library,
+    papers,
+    reviews,
+    usage,
+    vocab,
+)
 from papernest.services.context import AdapterMode
 
 WEB_DIST = Path(__file__).resolve().parents[2] / "web_dist"
@@ -167,7 +176,7 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    for module in (library, papers, doctor, usage, config, vocab):
+    for module in (library, papers, ingest, reviews, doctor, usage, config, vocab):
         app.include_router(module.router, prefix=security.API_PREFIX)
 
     # 前端：最后挂载，避免盖住 /api

@@ -55,6 +55,7 @@ from papernest.services.jobs import JobHandle, JobKind, register, scrub_text
 
 __all__ = [
     "CANDIDATE_EXTS",
+    "UPLOAD_EXTS",
     "DuplicateItem",
     "ErrorItem",
     "IngestParams",
@@ -68,8 +69,10 @@ __all__ = [
     "SiBoundItem",
     "SkippedItem",
     "add_to_inbox",
+    "check_upload_name",
     "extract_with_cache",
     "list_inbox",
+    "max_upload_bytes",
     "plan_ingest",
     "prepare_main",
     "run_ingest",
@@ -459,6 +462,24 @@ def sanitize_filename(filename: str, data: bytes) -> str:
     if not stem or stem.upper() in _RESERVED_NAMES or last in ("", ".", ".."):
         stem = f"upload-{hashlib.sha256(data).hexdigest()[:8]}"
     return f"{stem}.{ext}" if ext else stem
+
+
+UPLOAD_EXTS = (".pdf", ".docx", ".doc")
+
+
+def check_upload_name(filename: str) -> None:
+    """上传只收文献文件；按扩展名（不区分大小写）判断，不合格报 invalid_argument。"""
+    last = re.split(r"[\/]", filename)[-1]
+    if not last.lower().endswith(UPLOAD_EXTS):
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"只接受 {' '.join(UPLOAD_EXTS)} 文件：{last or '(空文件名)'}",
+            {"filename": last, "allowed": list(UPLOAD_EXTS)},
+        )
+
+
+def max_upload_bytes(ctx: ServiceContext) -> int:
+    return ctx.library.config.ingest.max_upload_mb * 1024 * 1024
 
 
 def add_to_inbox(ctx: ServiceContext, filename: str, data: bytes) -> Path:

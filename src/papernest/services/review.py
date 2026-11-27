@@ -109,6 +109,14 @@ ACTIONS = {
 }
 
 
+# 对外（REST）用的全部裁决体：IngestNew 是 IngestMeta 的子集（所有字段可选），故不单列。
+# 具体某个条目允许哪些 action 仍由 resolve() 按 kind 校验。
+AnyDecision = Annotated[
+    Skip | Exclude | Keep | IngestMeta | UseDoi | NoDoi | Bind | IngestAsPaper | Retry,
+    Field(discriminator="action"),
+]
+
+
 class ResolveResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

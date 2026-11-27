@@ -312,6 +312,7 @@ class IngestCfg(_Model):
     si_orphan_report_threshold: float = 0.55
     crossref_title_threshold: float = 0.90
     exclude_folder_names: list[str] = Field(default_factory=list)
+    max_upload_mb: int = Field(default=200, ge=1)  # API 上传单文件上限
 
 
 def _default_sections() -> list[SectionCfg]:

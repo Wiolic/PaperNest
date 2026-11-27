@@ -1,0 +1,181 @@
+"""入库预览与执行、inbox 列表与上传。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel
+from python_multipart.multipart import MultipartParser, parse_options_header
+from starlette.concurrency import run_in_threadpool
+
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.interfaces.api.deps import CtxDep, RunnerDep
+from papernest.interfaces.api.schemas import JobAccepted
+from papernest.services import ingest as ingest_service
+from papernest.services.context import ServiceContext
+from papernest.services.ingest import IngestParams, IngestPlan
+from papernest.services.ingest_plan import InboxFile
+
+router = APIRouter(tags=["ingest"])
+
+_MULTIPART_OPENAPI: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["files"],
+                    "properties": {
+                        "files": {
+                            "type": "array",
+                            "items": {"type": "string", "format": "binary"},
+                        }
+                    },
+                }
+            }
+        },
+    }
+}
+
+
+class UploadedFile(BaseModel):
+    name: str  # 客户端给的文件名（只取最后一段）
+    path: str  # 落在 inbox 里的相对路径，正斜杠
+    size: int
+
+
+class UploadResult(BaseModel):
+    files: list[UploadedFile]
+
+
+@router.post("/ingest/plan", response_model=IngestPlan)
+def plan(body: IngestParams, ctx: CtxDep) -> IngestPlan:
+    return ingest_service.plan_ingest(ctx, body)
+
+
+@router.post("/ingest", response_model=JobAccepted, status_code=202)
+def start_ingest(body: IngestParams, runner: RunnerDep, response: Response) -> JobAccepted:
+    job_id = runner.submit("ingest", body.model_dump(mode="json"))
+    response.headers["Location"] = f"/api/v1/jobs/{job_id}"
+    return JobAccepted(job_id=job_id)
+
+
+@router.get("/inbox", response_model=list[InboxFile])
+def list_inbox(ctx: CtxDep) -> list[InboxFile]:
+    return ingest_service.list_inbox(ctx)
+
+
+def _too_big(limit: int, filename: str) -> PaperNestError:
+    return PaperNestError(
+        ErrorCode.INVALID_ARGUMENT,
+        f"文件超过上传上限 {limit // (1024 * 1024)} MB：{filename}",
+        {"max_upload_mb": limit // (1024 * 1024), "filename": filename},
+    )
+
+
+def _bad(message: str) -> PaperNestError:
+    return PaperNestError(ErrorCode.INVALID_ARGUMENT, message)
+
+
+async def _read_files(request: Request, limit: int) -> list[tuple[str, bytes]]:
+    """流式解析 multipart：扩展名在读到文件内容之前就检查，超限在越界的那个数据块上立即中止。
+
+    不用 Starlette 的 request.form()：它会先把整个上传落到临时文件再交给处理函数，
+    没法在超限时提前停下。这里内存里最多同时有一个未完成的文件（<= limit）。
+    """
+    ctype = request.headers.get("content-type", "")
+    mime, params = parse_options_header(ctype.encode("latin-1", "replace"))
+    boundary = params.get(b"boundary")
+    if mime != b"multipart/form-data" or not boundary:
+        raise _bad("请求须为 multipart/form-data，文件放在字段 files 里")
+
+    done: list[tuple[str, bytes]] = []
+    headers: dict[bytes, bytes] = {}
+    cur_field = bytearray()
+    cur_value = bytearray()
+    buf: bytearray | None = None  # 当前文件的内容；None 表示当前部分不是 files 文件
+    name = ""
+
+    def on_header_field(data: bytes, start: int, end: int) -> None:
+        cur_field.extend(data[start:end])
+
+    def on_header_value(data: bytes, start: int, end: int) -> None:
+        cur_value.extend(data[start:end])
+
+    def on_header_end() -> None:
+        headers[bytes(cur_field).lower()] = bytes(cur_value)
+        cur_field.clear()
+        cur_value.clear()
+
+    def on_headers_finished() -> None:
+        nonlocal buf, name
+        buf = None
+        disp = headers.get(b"content-disposition", b"")
+        headers.clear()
+        _, dparams = parse_options_header(disp)
+        filename = dparams.get(b"filename")
+        if filename is None or dparams.get(b"name") != b"files":
+            return  # 其他字段忽略
+        name = filename.decode("utf-8", "replace")
+        ingest_service.check_upload_name(name)
+        buf = bytearray()
+
+    def on_part_data(data: bytes, start: int, end: int) -> None:
+        if buf is None:
+            return
+        if len(buf) + (end - start) > limit:
+            raise _too_big(limit, name)
+        buf.extend(data[start:end])
+
+    def on_part_end() -> None:
+        nonlocal buf
+        if buf is None:
+            return
+        if not buf:
+            raise _bad(f"文件是空的：{name}")
+        done.append((name, bytes(buf)))
+        buf = None
+
+    parser = MultipartParser(
+        boundary,
+        {
+            "on_header_field": on_header_field,
+            "on_header_value": on_header_value,
+            "on_header_end": on_header_end,
+            "on_headers_finished": on_headers_finished,
+            "on_part_data": on_part_data,
+            "on_part_end": on_part_end,
+        },
+    )
+    async for chunk in request.stream():
+        parser.write(chunk)
+    parser.finalize()
+    return done
+
+
+def _store(ctx: ServiceContext, files: list[tuple[str, bytes]]) -> UploadResult:
+    inbox = ctx.library.root / "inbox"
+    out: list[UploadedFile] = []
+    for filename, data in files:
+        target = ingest_service.add_to_inbox(ctx, filename, data)
+        shown = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        out.append(
+            UploadedFile(name=shown, path=target.relative_to(inbox).as_posix(), size=len(data))
+        )
+    return UploadResult(files=out)
+
+
+@router.post(
+    "/inbox",
+    response_model=UploadResult,
+    status_code=201,
+    openapi_extra=_MULTIPART_OPENAPI,
+)
+async def upload(request: Request, ctx: CtxDep) -> UploadResult:
+    files = await _read_files(request, ingest_service.max_upload_bytes(ctx))
+    if not files:
+        raise _bad("没有收到文件：请把文件放在 multipart 字段 files 里")
+    # 全部读完且都合格才写盘：一次请求要么全进 inbox，要么都不进
+    return await run_in_threadpool(_store, ctx, files)
