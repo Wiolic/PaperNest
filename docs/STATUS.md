@@ -10,7 +10,7 @@
 - **阶段 5 第二段已完成**（`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手与 20 种情形，见下方"阶段 5 第二段（执行档）"；待架构档决定第 67–74 条）。
 - **阶段 5 第三段已完成**（`ingest`、`review`、CLI、全流程测试，见下方"阶段 5 第三段（执行档）"；待架构档决定第 75 条起）。
 - **阶段 5 第四段已完成**（见下方"阶段 5 第四段（执行档）"；待架构档决定第 83 条起）。
-- **阶段 5 执行完毕，待架构档验收**（13.1 真实对比待用户同意后由 Haiku 会话执行）。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 5 13.1 已由架构档验收**（2026-11-27）：内容质量通过；13.2 四项修补已提交；★ 关口待重跑 4 篇小样本（约 4–8 次总结档调用，需用户同意）后正式通过。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 
 ## 待用户决定
 
@@ -19,6 +19,7 @@
 - 新库 67 个 `unreviewed` 标签待确认（多数只出现 1 次，如 `体育经济学`、`白血病`，可考虑并入或删除）；3 组期刊缩写冲突（JMS/JMembrSci、JPCL/JPhysChemLett、JES/JElectrochemSoc）已按多数取用，citekey 未改。
 - `performance.csv` 有 16 行指向 4 个不存在的 citekey（旧数据里 citekey 写短了，如 `2023-Science-La-Mn-Co-Spinel-OER` 实际是 `…-OER-PEMWE`），原样保留，待用户或后续工具改。
 - 本地仓库文件夹仍叫 `D:\Dev\papertrail`，是否改成 `D:\Dev\papernest`（需在会话外改，改后 `.venv` 要重建）。
+- 新库两篇的 PDF 错配（13.1 发现）：`2025-JACS-Single-Atom-Mn-RuO2-…` 挂的 PDF 实为 EDL 那篇（jacs.4c14511），真正的 Mn-RuO2 PDF 不在库里；`2025-JACS-Electric-Double-Layer-Surface-Oxophilicity-Hydrogen-Kinetics` 挂的 PDF 实为 Ni 等人的酸性水氧化综述。需用户找回正确 PDF 后手工换。
 - 旧 DeepSeek key 需要轮换（明文存在旧库的 `scripts/.local_config.json` 与 `.claude/settings.local.json`）。
 
 ## 待架构档决定
@@ -44,6 +45,45 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 5 13.1 验收（架构档，2026-11-27）
+
+做法：Opus 指挥 Sonnet 子代理（两路各 9 篇对照 PDF 原文核查笔记，一路定位 TypeError），自己核对报告与 state.db。逐篇核查记录在仓库外（会话 scratchpad 的 `quality_A.md`、`quality_B.md`）。
+
+**结论：内容质量通过；★ 关口待第 13.2 节修补完成并重跑 PhysRevB 一篇后正式通过。**
+
+- **元数据**：DOI 18/18。期刊语义上 18/18，两例不一致是基准库存的缩写（`J. Mater. Chem. A`、`ACS Energy Lett.`），评估库存的全名才合规，属对比脚本判据问题。年份 17/18，唯一不一致是 Angew 那篇：PDF 是 Accepted Article，印 2024（在线年），评估库取 Crossref 卷期年 2025。两边口径不同，已在 DATA_MODEL 定为卷期年。unknown- 那篇年份缺失，进了审核，没有编造，判为正确。
+- **无编造**：18 篇的 DOI 都与 PDF 上印的一致。抽查的数值逐项都能在原文找到（共一百余项）。另有 2 处轻微措辞错：Co3O4 那篇把 280/420 写成"约一半"；岩盐氧化物那篇 Tafel 斜率的比较方向写反了。还有 1 处没找到原文出处（SnS2 那篇的"280 nm SiO2"），可能是 PDF 抽取漏了。
+- **七节**：18 篇都齐全。主要弱点是"质疑与局限"：7 篇用了 R22 的占位话，但这些全文都没截断（最长 6 万字，上限 20 万），是 prompt 允许偷懒。另有 2 篇"值得追的参考文献"节只写了编号。已由 `ingest_extract/2` 修订。
+- **计算类方法要点**：合格。Bader、MoS2 热导、Entropy（AIMD）三篇的要素齐全。HxIrOy、Oxophilicity、Megalibrary 三篇主文里没有计算参数，笔记如实写了"建议查 SI"。HxIrOy 的 SI 里其实写明了 VASP/PAW/PBE/500 eV，说明 SI 只挂上、没参与抽取，记入后续阶段。
+- **关联节**：18 篇都基于 profile，按锚点词和三档分级论证，没有硬凑。整体比基准库更具体。
+- **SI 配对**：3 个 SI 全对。两个挂在主文下，`si_of` 正确；unknown- 那篇的 SI 随审核载荷保留。
+- **查重**：没有误判重复，也没有被跳过的文件。
+- **TypeError**：失败的这篇没有抽取缓存，`llm_usage` 也没有对应记录，说明失败在 LLM 响应上。推断为兼容端点以 HTTP 200 返回了 `choices: null`，`adapters/llm.py` 的 `resp.choices[0]` 因此出错；这一点没有真实复现。已修为可重试，重试耗尽后报 `external_service`；internal 错误的 traceback 写进 `job_logs`（提交 `d7445d0`）。需要重跑这一篇确认。
+- **新发现**：`llm_usage` 记了 36 次总结档调用，但 20 篇只有 19 条缓存，`job_logs` 是空的，多出的调用原因查不到。规格 13.2 第 4 项要求把修正轮与重试写进日志。
+- **Crossref 标题**：`Co 3 O 4`、`WS 2` 这类多出的空格来自 Crossref 原始标题里 `<sub>` 两侧的换行缩进，见规格 13.2 第 3 项。
+- **基准库数据错配（旧数据，不是本流程的问题）**：基准库 `2025-JACS-Single-Atom-Mn-RuO2-…` 的 papers 文件实际是 EDL 那篇（DOI `10.1021/jacs.4c14511`）。基准库 `2025-JACS-Electric-Double-Layer-Surface-Oxophilicity-Hydrogen-Kinetics` 的 papers 文件实际是 Ni 等人的一篇综述。评估流程按内容识别正确。已记入"待用户决定"。
+
+**13.2 四项修补已做完**（同日，Sonnet 子代理执行，架构档审读后提交）：`d7445d0`（choices 为空可重试 + internal traceback 进 job_logs）、`546579e`（`ingest_extract/2`）、`162d574`（strip_html 上下标空白；架构档补了"开标签前普通空格保留"，如 `the <sup>13</sup>C`）、`700e9b5`（LLM 重试/修正轮写 job_log，`llm_calls` 计实际请求数，新增 `llm_repair_rounds`）。pytest 706 全过，ruff、format、pyright 无报错。
+
+**剩下的 ★ 关口步骤（需用户同意额度、密钥在 keyring）**：建一个新的临时评估库（`%TEMP%\papernest-eval2\`，复制 vocab 与 profile），只放 4 个文件：PhysRevB 那篇，再加 3 篇在 v1 里用了占位局限节的（Bader、Co3O4、Cryo-EM SEI），然后 `ingest --apply`，预计 4–8 次总结档调用。要看：PhysRevB 成功入库，或者报出明确的 `external_service`；新的局限节是实质性批判、每条落在原文上、没有编造；`job_logs` 里的修正轮记录能解释上次多出的那 16 次调用；标题里不再有 `Co 3 O 4`。都通过后，在本节记"★ 关口通过"，再开写阶段 6、7 的规格。
+
+小坑：子代理用 Python 改文件时会把 LF 写成 CRLF，提交前要看 `git diff` 有没有整文件改动。
+
+### 阶段 5 13.1 真实对比（Haiku 会话，2026-11-27，已由架构档验收，见上）
+
+- 选样：随机种子 20261127，从新库 papers 按规格 13.1 第 1 步选 20 篇：计算类 5、实验类 15、带 SI 3、`unknown-` 开头 1。SI 与主文献同放一个文件夹（`%TEMP%\papernest-eval\src\`，共 23 个文件）。
+- 评估库 `%TEMP%\papernest-eval\lib` 已建，`vocab/` 与 `profile.md` 已从新库复制；`ingest` 预览通过，预计 LLM 调用 20 次。
+- 用户配好密钥后（来源 keyring）`ingest --apply` 跑完：状态 `succeeded`，LLM 调用 20 次，入库 18 篇，审核 1 条（`metadata_missing`，reason `year`，即 unknown- 那篇，SI 已挂在审核载荷里），错误 1 条（见下）。18 + 1 + 1 = 20 篇主文献，无一丢失。
+- **错误 1 条（疑似代码缺陷）**：`2019-PhysRevB-Phonon-Thermal-Conductivity-Electron-Phonon-Coupling.pdf` 报 `internal`，消息 `TypeError: 'NoneType' object is not subscriptable`。任务日志里只有这一行消息，没有 traceback，未定位。需复现。
+- **对比报告**：`compare_ingest.py`（无 `--map`，按 DOI 再按标题相似度 ≥ 0.85 配对）输出到仓库外的 `%TEMP%\claude\…\scratchpad\compare_report.md`。配对 18 对（均由 DOI 对上）。汇总：doi 18/18，year 17/18，journal 16/18，title 14/18，三项同时一致 15/18，citekey 相同 2/18。
+- 不一致项的解读（未逐条核实原文）：
+  - year：`2025-AngewChemIntEd-AEMWE-10A-cm2-800h` 基准 2024、评估 2025，需对原文确认。
+  - journal：两例是缩写与全称（`J. Mater. Chem. A` 与 `Journal of Materials Chemistry A`，`ACS Energy Lett.` 与 `ACS Energy Letters`），说明 `normalize_journal_name` 没覆盖这些写法，属判据问题。
+  - title：多为上下标格式差异（`WS2` 与 `WS 2`、`Co3O4` 与 `Co 3 O 4`）和 PDF 抽取的怪字符（`Proton�\Conducting`），不是事实错误。
+  - citekey：16/18 不同，属 LLM 生成 citekey 的命名差异，不算元数据错误。
+- 规格 13.1 第 4 步要求 DOI、年份、期刊 ≥ 19/20 一致：本次 DOI 18/18（按 18 对算），年份 17/18、期刊 16/18，若期刊按缩写规范化后一致，期刊可到 18/18，年份仍需核对。
+- **待 Opus 验收**：上面的 TypeError、year 不一致的原文核对、期刊规范化、以及 13.1 第 4 步的其余检查（编造 DOI 与数值、七节完整性、"与我课题的关联"基于 profile、SI 配对、误判重复）。评估库与报告都在仓库外。
 
 ### 阶段 5 第四段复核（架构档，2026-11-27）
 
