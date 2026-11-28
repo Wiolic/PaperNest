@@ -13,7 +13,8 @@
 - **阶段 5 ★ 关口通过**（2026-11-27，架构档）：13.1 内容质量通过，13.2 修补后 4 篇小样本重跑全部入库，见下方"阶段 5 ★ 关口复跑"。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
 - **阶段 6、7 规格已写好**：`docs/specs/06-interfaces.md`（REST/CLI/MCP）、`docs/specs/07-knowledge.md`（引文献、综述、重生成、性能、导出、维护；第 0 节为阶段 5 遗留两项）。
 - **阶段 6 第一段已完成**（2026-11-27，架构档指挥 Sonnet 子代理）：CLI 拆包、用户级配置、CLI 补齐与 `services/papers.py`、`services/settings.py`，见下方"阶段 6 第一段"。
-- **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。下一步：阶段 6 第三段（MCP + 对照测试 + 全流程测试）。
+- **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。
+- **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。阶段 6 只差手工验收（规格 06 第 7 节，需用户在场、真 LLM）。
 
 ## 待用户决定
 
@@ -48,6 +49,40 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 6 第三段（架构档指挥执行子代理，2026-11-28）
+
+按规格 06 第 8 节第 3 段做，三个 Sonnet 子代理（后两个并行，文件不重叠），架构档审 diff、跑全量检查：
+
+- `ba1fcc4` MCP：`interfaces/mcp/`（`server.py` 含 `TOOL_NAMES` 白名单、`build_server(ctx, runner)`、`serve_stdio`；`tools_read/write/jobs.py`；`results.py`），CLI `papernest mcp [--library]`。23 个工具即第 2 节 MCP 列，另做了 5.2 节两个资源。新服务：`services/inbox.add_local_files`、`services/review_preview.preview_resolve`、`settings.plan_init_library`、`papers.read_note_text`、`review.parse_decision`（公开原 `_parse`）。架构档改了预览里 skip/exclude 的说明（源文件只有在 `inbox/` 内才进回收区）。
+- `e4915d6` 对照测试 `test_interface_parity.py`：31 行表 + 反向断言（MCP 工具全集、`/api/v1` 路由全集必须等于表的并集，额外项只有 `GET /health`）。没有发现缺口。
+- `adb8d6b` 全流程：API（上传 c01/c14/c12 → ingest → SSE 终态 → `metadata_missing`、`needs_ocr` 各一条 → resolve → 篇数 +2）、MCP（同一条路，含 `apply=false` 不改库）、CLI（前台 ingest 中途 Ctrl+C → 退出码 130、`cancelled`、恰好入库 1 篇；`job cancel` 对运行中与排队任务生效）。这一条补上了第二段留下的 API 全流程。
+- pytest 962 全过（约 3 分 30 秒），services 覆盖率 96.6%；ruff、format、pyright 无报错。
+
+踩的坑：
+
+- 已安装的是 **mcp 2.3.0**：`FastMCP` 改名为 `mcp.server.mcpserver.MCPServer`，1.x 写法跑不起来。工具里抛异常会被 SDK 抹成通用文字，所以每个工具自己返回 `CallToolResult`（成功给 `structured_content`，出错 `is_error=True` + `{"error": {...}}`）；`PaperNestServer.call_tool` 把 SDK 自己的参数校验错误也转成 `invalid_argument`，不回显值。
+- 全流程子代理写出的 4 个文件全是 CRLF，架构档转成 LF 后才提交。另一个子代理完成后反复交回同一份报告，被架构档停掉。
+- typer 自带 click 类，`isinstance(cmd, click.Group)` 判不出命令组，对照测试改用 `getattr(cmd, "commands")`。
+- `test_mcp_stdio.py` 起真实子进程，单条约 13 秒，是全量测试变慢的主要原因。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. 带 `apply` 的工具返回 `{"applied": false, "preview": …}` / `{"applied": true, "result": …}`；`ingest(apply=true)` 返回 `{"applied": true, "job_id", "status": "queued"}`。**接受**。
+2. 顶层列表包成 `{"items": [...]}`（`structured_content` 必须是对象）。**接受**。
+3. 工具入参是平铺的函数参数，由 SDK 生成 schema，字段与服务层参数模型一一对应；`review_resolve.decision` 是 dict，校验在服务层。**接受**（规格说"优先复用"，不是必须）。
+4. `job_wait` 的 `timeout_seconds` 钳到 [0, 300]，不报错。**接受**。
+5. `job_show` 只有传 `log_after` 才带日志；`job_cancel(apply=false)` 返回 `can_cancel` 与任务记录；`index_rebuild(apply=false)` 返回说明与篇数。**接受**。
+6. `paper_list`/`paper_search` 会让索引 `sync`（只写 `.papernest` 派生数据），"不改库"的断言不含 `.papernest`。**接受**。
+7. 离线上下文下 `paper_enrich` 连预览都报 `not_supported`（预览要查 Crossref）。**接受**。
+8. `inbox_add` 没有 `apply`（只新增文件，不在规格破坏性清单里），扩展名、大小检查同 REST，一批有一个不合格整批不写。**接受**。
+9. API 全流程测试在 `create_app` 之后替换 `app.state.ctx/runner` 注入替身，不改 src。**接受**。
+10. 秒完成的任务 SSE 只收到整段重放，全流程只断言 `progress` 与终态 `status`；增量推送仍由 `test_api_sse.py` 覆盖。**接受**。
+
+留给后续的：
+
+- 手工验收（规格 06 第 7 节）：需用户在场、真 LLM，约 2–3 次总结档调用。
+- `test_mcp_server.py` 从 `tests.unit.test_enrich` 导入 `FakeCrossref`，以后可挪进 `tests/helpers/`。
 
 ### 阶段 6 第二段（架构档指挥执行子代理，2026-11-27）
 
