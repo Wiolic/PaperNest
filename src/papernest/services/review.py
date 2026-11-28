@@ -167,6 +167,11 @@ def _parse(item: ReviewItem, decision: dict[str, Any]) -> _Dec:
         ) from e
 
 
+def parse_decision(item: ReviewItem, decision: dict[str, Any]) -> BaseModel:
+    """按条目类型校验决定体（预览与执行共用）；不合法报 invalid_argument。"""
+    return _parse(item, decision)
+
+
 def _source(item: ReviewItem) -> tuple[Path, str, str]:
     s = item.payload["source"]
     return Path(s["path"]), s["sha256"], s["original_name"]

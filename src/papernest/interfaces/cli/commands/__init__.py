@@ -12,6 +12,7 @@ from papernest.interfaces.cli.commands import (
     ingest,
     job,
     library,
+    mcp,
     migrate,
     paper,
     serve,
@@ -34,5 +35,6 @@ def register(app: typer.Typer) -> None:
         job,
         vocab,
         serve,
+        mcp,
     ):
         module.register(app)

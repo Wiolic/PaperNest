@@ -1,0 +1,148 @@
+"""会改库的工具。带 `apply` 的一律缺省 false：只返回预览或"将要执行的动作"，不改任何东西。
+
+这里不用 `from __future__ import annotations`：SDK 靠函数签名生成参数 schema。
+"""
+
+from pathlib import Path
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+from mcp_types import CallToolResult, ToolAnnotations
+
+from papernest.interfaces.mcp.results import run
+from papernest.services import enrich as enrich_service
+from papernest.services import inbox as inbox_service
+from papernest.services import papers as papers_service
+from papernest.services import review as review_service
+from papernest.services import review_preview, settings
+from papernest.services.context import ServiceContext
+from papernest.services.enrich import EnrichRequest
+from papernest.services.ingest_plan import IngestParams, plan_ingest
+from papernest.services.jobs import JobRunner
+
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
+ADDITIVE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+ONLINE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
+
+
+def _preview(value: Any) -> dict[str, Any]:
+    return {"applied": False, "preview": value}
+
+
+def _done(value: Any) -> dict[str, Any]:
+    return {"applied": True, "result": value}
+
+
+def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
+    @server.tool(annotations=ADDITIVE)
+    def library_init(path: str, name: str = "我的文献库", apply: bool = False) -> CallToolResult:
+        """在 path 新建一个空文献库（不会切换当前库）。
+
+        apply 缺省 false：只预览将创建的内容；apply=true 才真正建库。
+        目标位置已有库时报 library_exists。
+        """
+
+        def body() -> dict[str, Any]:
+            if not apply:
+                return _preview(settings.plan_init_library(Path(path), name))
+            return _done(settings.init_library(Path(path), name))
+
+        return run(body)
+
+    @server.tool(annotations=ONLINE)
+    def paper_enrich(
+        citekeys: list[str] | None = None,
+        all: bool = False,
+        find_doi: bool = False,
+        overwrite: bool = False,
+        apply: bool = False,
+    ) -> CallToolResult:
+        """补齐文献的卷期页等元数据（查 Crossref）。citekeys 与 all 二选一。
+
+        apply 缺省 false：只返回将要做的修改；apply=true 才写笔记。find_doi=true 时
+        也为缺 DOI 的文献按题名查 DOI；overwrite=true 允许覆盖已有字段。
+        """
+
+        def body() -> dict[str, Any]:
+            req = EnrichRequest(citekeys=citekeys, all=all, find_doi=find_doi, overwrite=overwrite)
+            if not apply:
+                return _preview(enrich_service.plan_enrich_request(ctx, req))
+            return _done(enrich_service.apply_enrich_request(ctx, req))
+
+        return run(body)
+
+    @server.tool(annotations=WRITE)
+    def index_rebuild(apply: bool = False) -> CallToolResult:
+        """丢弃并重建检索索引（索引可再生，不动笔记与文件）。
+
+        apply 缺省 false：只说明将要做什么；apply=true 才重建。
+        """
+
+        def body() -> dict[str, Any]:
+            if not apply:
+                return _preview(
+                    {
+                        "action": "丢弃并重建索引",
+                        "papers": len(ctx.library.list_citekeys()),
+                        "note": "只重建 .papernest 下的派生数据，笔记与 PDF 不动。",
+                    }
+                )
+            return _done(papers_service.rebuild_index(ctx))
+
+        return run(body)
+
+    @server.tool(annotations=ONLINE)
+    def ingest(
+        sources: list[str] | None = None,
+        recursive: bool = True,
+        limit: int | None = None,
+        skip_non_journal: bool | None = None,
+        apply: bool = False,
+    ) -> CallToolResult:
+        """把来源文件夹或文件里的 PDF 入库；sources 缺省为库的 inbox/。
+
+        apply 缺省 false：只返回入库预览（哪些文件会处理、预计 LLM 调用次数），不调 LLM。
+        apply=true 提交后台任务并立即返回 {job_id, status: "queued"}；之后用 job_wait 等待
+        结果，用 review_list 查看需要裁决的条目。limit 为本次最多处理的主文献篇数。
+        """
+
+        def body() -> dict[str, Any]:
+            params = IngestParams(
+                sources=[Path(s) for s in sources or []],
+                recursive=recursive,
+                limit=limit,
+                skip_non_journal=skip_non_journal,
+            )
+            if not apply:
+                return _preview(plan_ingest(ctx, params))
+            job_id = runner.submit("ingest", params.model_dump(mode="json"))
+            return {"applied": True, "job_id": job_id, "status": "queued"}
+
+        return run(body)
+
+    @server.tool(annotations=ADDITIVE)
+    def inbox_add(paths: list[str]) -> CallToolResult:
+        """把本机文件（.pdf .docx .doc）复制进库的 inbox/。会改库（只新增文件）。
+
+        文件名会被净化，相同内容不重复写；只要有一个文件不合格就整批不写。
+        """
+        return run(lambda: inbox_service.add_local_files(ctx, [Path(p) for p in paths]))
+
+    @server.tool(annotations=ONLINE)
+    def review_resolve(
+        item_id: str, decision: dict[str, Any], apply: bool = False
+    ) -> CallToolResult:
+        """裁决一个审核条目。decision 是带 action 的对象，可选 action 见 review_show 的 actions。
+
+        各 action 的参数：use_doi 需要 doi；bind 需要 citekey；ingest 可带 year、journal、
+        journal_abbr、condensed_title；skip、exclude、keep、no_doi、ingest_as_paper、retry 无参数。
+        apply 缺省 false：只校验决定体并说明会发生什么，不改任何东西；apply=true 才执行，
+        会导致入库的裁决当场完成。
+        """
+
+        def body() -> dict[str, Any]:
+            if not apply:
+                return _preview(review_preview.preview_resolve(ctx, item_id, decision))
+            return _done(review_service.resolve(ctx, item_id, decision, "agent:mcp"))
+
+        return run(body)

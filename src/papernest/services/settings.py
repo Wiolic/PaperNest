@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from papernest.adapters import secrets
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.library import Library, render_config
+from papernest.core.library import CONFIG_NAME, Library, render_config
 from papernest.core.models import LibraryConfig
 from papernest.core.state import UsageSummaryRow
 from papernest.core.vocab import Vocab
@@ -94,6 +94,40 @@ def init_library(path: Path, name: str) -> LibraryInfo:
         return library_info(ctx)
     finally:
         ctx.close()
+
+
+class InitPlan(BaseModel):
+    """`init_library` 将要做的事（只描述，不写盘）。"""
+
+    path: str
+    name: str
+    will_create: list[str]
+
+
+def plan_init_library(path: Path, name: str) -> InitPlan:
+    """预览建库：目标位置已有库时与真正建库一样报 library_exists。"""
+    target = Path(path)
+    if (target / CONFIG_NAME).exists():
+        raise PaperNestError(
+            ErrorCode.LIBRARY_EXISTS, f"该位置已有文献库：{target}", {"root": str(target)}
+        )
+    return InitPlan(
+        path=str(target.resolve()),
+        name=name,
+        will_create=[
+            CONFIG_NAME,
+            "profile.md",
+            "notes/",
+            "papers/",
+            "text/",
+            "topics/",
+            "data/",
+            "vocab/",
+            "inbox/",
+            "exports/",
+            ".papernest/",
+        ],
+    )
 
 
 # ---- LLM 密钥（值只进 keyring，永不回显） ----

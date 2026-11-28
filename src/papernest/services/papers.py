@@ -61,6 +61,12 @@ def show_paper(ctx: ServiceContext, citekey: str) -> PaperDetail:
     )
 
 
+def read_note_text(ctx: ServiceContext, citekey: str) -> str:
+    """笔记 Markdown 原文（含 front matter）。"""
+    path = _require_note(ctx, citekey)
+    return path.read_bytes().decode("utf-8-sig")
+
+
 def paper_file_path(ctx: ServiceContext, citekey: str, *, si: int | None = None) -> Path:
     """主文件（si 为 None）或第 si 个 SI 文件（从 1 起）的路径；不存在报 source_missing。"""
     _require_note(ctx, citekey)
