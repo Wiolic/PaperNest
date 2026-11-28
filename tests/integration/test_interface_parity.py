@@ -1,0 +1,178 @@
+"""三入口对照：规格 06 第 2 节表格里的每个服务，CLI、REST、MCP 都要有入口。
+
+阶段 7 新增服务时，往 PARITY 里加一行；反向断言会在忘了补表时失败。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+import typer.main
+from mcp.client import Client
+
+from papernest.interfaces.api.app import create_app
+from papernest.interfaces.cli.main import app as cli_app
+from papernest.interfaces.mcp.server import build_server
+from papernest.services.context import ServiceContext
+from papernest.services.jobs import JobRunner
+
+Route = tuple[str, str]
+
+# 每行：(服务, CLI 命令路径 | None, REST 路由列表, MCP 工具名列表)
+# 阶段 7 的服务出来后在此追加行；路径参数名按 OpenAPI 实际写法。
+PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
+    ("library.info", ("library", "info"), [("GET", "/api/v1/library")], ["library_info"]),
+    ("Library.create", ("library", "init"), [("POST", "/api/v1/library/init")], ["library_init"]),
+    ("library.open", None, [("POST", "/api/v1/library/open")], []),
+    ("paper.list", ("paper", "list"), [("GET", "/api/v1/papers")], ["paper_list"]),
+    ("paper.show", ("paper", "show"), [("GET", "/api/v1/papers/{ck}")], ["paper_show"]),
+    ("paper.file", ("paper", "open"), [("GET", "/api/v1/papers/{ck}/files/{name}")], []),
+    ("paper.search", ("paper", "search"), [("GET", "/api/v1/search")], ["paper_search"]),
+    (
+        "enrich",
+        ("paper", "enrich"),
+        [("POST", "/api/v1/papers/enrich/plan"), ("POST", "/api/v1/papers/enrich/apply")],
+        ["paper_enrich"],
+    ),
+    ("index.rebuild", ("index", "rebuild"), [("POST", "/api/v1/index/rebuild")], ["index_rebuild"]),
+    ("doctor.check", ("doctor",), [("GET", "/api/v1/doctor")], ["doctor"]),
+    (
+        "ingest",
+        ("ingest",),
+        [("POST", "/api/v1/ingest/plan"), ("POST", "/api/v1/ingest")],
+        ["ingest"],
+    ),
+    ("inbox.add", ("inbox", "add"), [("POST", "/api/v1/inbox")], ["inbox_add"]),
+    ("inbox.list", ("inbox", "list"), [("GET", "/api/v1/inbox")], ["inbox_list"]),
+    (
+        "review.read",
+        ("review", "list"),
+        [("GET", "/api/v1/reviews"), ("GET", "/api/v1/reviews/{item_id}")],
+        ["review_list", "review_show"],
+    ),
+    ("review.show", ("review", "show"), [], []),
+    (
+        "review.resolve",
+        ("review", "resolve"),
+        [("POST", "/api/v1/reviews/{item_id}/resolve")],
+        ["review_resolve"],
+    ),
+    ("job.list", ("job", "list"), [("GET", "/api/v1/jobs")], ["job_list"]),
+    ("job.show", ("job", "show"), [("GET", "/api/v1/jobs/{job_id}")], ["job_show"]),
+    ("job.cancel", ("job", "cancel"), [("POST", "/api/v1/jobs/{job_id}/cancel")], ["job_cancel"]),
+    ("job.resume", ("job", "resume"), [("POST", "/api/v1/jobs/{job_id}/resume")], ["job_resume"]),
+    ("job.logs", ("job", "show"), [("GET", "/api/v1/jobs/{job_id}/logs")], []),  # MCP 走 job_show
+    ("job.events", None, [("GET", "/api/v1/jobs/{job_id}/events")], ["job_wait"]),  # CLI 是前台进度
+    (
+        "key",
+        ("config", "key-status"),
+        [
+            ("GET", "/api/v1/config/key"),
+            ("PUT", "/api/v1/config/key"),
+            ("DELETE", "/api/v1/config/key"),
+        ],
+        [],
+    ),
+    ("key.set", ("config", "set-key"), [], []),
+    ("key.delete", ("config", "delete-key"), [], []),
+    (
+        "config.library",
+        ("config", "library-show"),
+        [("GET", "/api/v1/config/library"), ("PATCH", "/api/v1/config/library")],
+        ["config_library_show"],
+    ),
+    ("config.library.set", ("config", "library-set"), [], []),
+    (
+        "profile",
+        ("config", "profile"),
+        [("GET", "/api/v1/config/profile"), ("PUT", "/api/v1/config/profile")],
+        ["profile_show"],
+    ),
+    (
+        "vocab.show",
+        ("vocab", "show"),
+        [("GET", "/api/v1/vocab/{name}"), ("PUT", "/api/v1/vocab/{name}")],
+        ["vocab_show"],
+    ),
+    ("vocab.set", ("vocab", "set"), [], []),
+    ("usage", ("usage",), [("GET", "/api/v1/usage")], ["usage"]),
+]
+
+# 不在表里、但合法存在的 REST 路由。
+EXTRA_ROUTES: set[Route] = {
+    # 免令牌的存活探针，不是业务服务
+    ("GET", "/api/v1/health"),
+}
+# 说明：/api/v1/openapi.json 由 FastAPI 自带、不进 openapi 的 paths，故无需列入。
+
+HTTP_METHODS = {"GET", "PUT", "POST", "DELETE", "PATCH"}
+
+
+def _cli_commands() -> set[tuple[str, ...]]:
+    """遍历 click 命令树，返回所有叶子命令的路径。"""
+    out: set[tuple[str, ...]] = set()
+
+    def walk(cmd: Any, prefix: tuple[str, ...]) -> None:
+        # 不用 isinstance：新版 typer 可能自带 click，类型不一致
+        subs = getattr(cmd, "commands", None)
+        if subs is not None:
+            for name, sub in subs.items():
+                walk(sub, (*prefix, name))
+        else:
+            out.add(prefix)
+
+    walk(typer.main.get_command(cli_app), ())
+    return out
+
+
+@pytest.fixture
+def openapi_routes(small_lib_path: Path) -> set[Route]:
+    app = create_app(small_lib_path, token="t", port=8765, adapters="none")
+    paths = app.openapi()["paths"]
+    return {(m.upper(), p) for p, ops in paths.items() for m in ops if m.upper() in HTTP_METHODS}
+
+
+@pytest.fixture
+def mcp_tools(small_lib_path: Path) -> set[str]:
+    ctx = ServiceContext.open(small_lib_path, adapters="offline")
+    runner = JobRunner(lambda: ServiceContext.open(small_lib_path, adapters="offline"))
+    server = build_server(ctx, runner)
+
+    async def names() -> set[str]:
+        async with Client(server) as client:
+            return {t.name for t in (await client.list_tools()).tools}
+
+    try:
+        return asyncio.run(names())
+    finally:
+        runner.shutdown(wait=False)
+        ctx.close()
+
+
+@pytest.mark.parametrize("row", PARITY, ids=[r[0] for r in PARITY])
+def test_row_present_in_all_entrances(
+    row: tuple[str, tuple[str, ...] | None, list[Route], list[str]],
+    openapi_routes: set[Route],
+    mcp_tools: set[str],
+) -> None:
+    _, cli, rest, mcp = row
+    if cli is not None:
+        assert cli in _cli_commands(), f"CLI 缺命令 {cli}"
+    for route in rest:
+        assert route in openapi_routes, f"REST 缺路由 {route}"
+    for tool in mcp:
+        assert tool in mcp_tools, f"MCP 缺工具 {tool}"
+
+
+def test_mcp_tools_equal_table(mcp_tools: set[str]) -> None:
+    table = {t for _, _, _, tools in PARITY for t in tools}
+    assert mcp_tools == table
+
+
+def test_rest_routes_equal_table_plus_extras(openapi_routes: set[Route]) -> None:
+    table = {r for _, _, routes, _ in PARITY for r in routes}
+    assert not table & EXTRA_ROUTES, "EXTRA_ROUTES 不应与表重复"
+    assert openapi_routes == table | EXTRA_ROUTES
