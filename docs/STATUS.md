@@ -14,7 +14,8 @@
 - **阶段 6、7 规格已写好**：`docs/specs/06-interfaces.md`（REST/CLI/MCP）、`docs/specs/07-knowledge.md`（引文献、综述、重生成、性能、导出、维护；第 0 节为阶段 5 遗留两项）。
 - **阶段 6 第一段已完成**（2026-11-27，架构档指挥 Sonnet 子代理）：CLI 拆包、用户级配置、CLI 补齐与 `services/papers.py`、`services/settings.py`，见下方"阶段 6 第一段"。
 - **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。
-- **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。阶段 6 只差手工验收（规格 06 第 7 节，需用户在场、真 LLM）。
+- **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。
+- **阶段 6 已验收通过**（2026-12-03，架构档，用户在场）：CLI 与 MCP 两条路径各自走完"放 PDF → 入库 → 审核 → 看笔记"，见下方"阶段 6 验收"。下一步是阶段 7（`docs/specs/07-knowledge.md`）。
 
 ## 待用户决定
 
@@ -49,6 +50,24 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 6 验收（架构档，用户在场，2026-12-03）
+
+按规格 06 第 7 节手工验收。临时库 `D:\Dev\papernest-accept6`（`library init` 新建，复制主库的 `vocab/` 与 `profile.md`）；用户要求省额度，经 `config library-set llm.model_summarize deepseek-v4-flash --apply` 把总结档也改成 flash。测试 PDF 取自主库 `papers/`（只复制，主库未改）。
+
+- **CLI 路径**：`inbox add` 2 篇（2008-JES 中子成像、2013-JPhysChemC FeHCF）→ `ingest` 预览（2 篇、预计 2 次调用）→ `ingest --apply`：入库 2、重复 0、待审核 0、出错 0，约 52 秒 → `review list` 为空（因此未跑 `review resolve`）→ `paper show`：七节齐全，作者、DOI、标签、"与我课题的关联"按 profile 判为外圈。`inbox` 清空。
+- **MCP 路径**：桌面版没有 `claude` 命令行，`claude mcp add` 用不了，改为在仓库根临时写 `.mcp.json`（只登记 papernest，指向临时库，已加入 `.git/info/exclude`，验收后删除）。用户在新开的 Code 会话里让 agent 只用 papernest 工具入库 `2013-Membranes-Nafion-Nanoscale-Morphology-TEM.pdf`：任务 `succeeded 1/1`，citekey `2013-Membranes-Nafion-Electron-Beam-Damage`，笔记七节齐全，无审核项。
+- 架构档用 CLI 只读命令复核：3 篇、2 个任务均 succeeded、`usage` 为 summarize/flash 3 次（输入 42.5k、输出 21.3k token）、doctor 0 错误。
+- 两条路径都没开前端，也没手改库文件。pytest 962 全过，ruff、format、pyright 无报错。
+- **结论：阶段 6 验收通过。**
+
+未覆盖与发现：
+
+- 两条路径都没出现审核项，`review resolve` 只由自动化全流程测试覆盖（规格写的是"若有"，不影响通过）。
+- 第 7 节的 `serve` + curl 手工检查没做（本会话起后台服务被权限拦下）；令牌 401 与带令牌取 `/library` 已由 API 测试覆盖。
+- doctor 报 1 条 warning `characterization_unmapped`：中子成像在 characterization 词表里没有对应项。这是词表缺项，不是缺陷，留给用户在主库词表里补。
+- 在 Git Bash 里，`claude mcp add` 命令要用正斜杠路径，粘贴时还可能带进 `^[[200~` 控制字符；桌面版用户可以直接用项目 `.mcp.json`。以后写用户文档时要注明这两点。
+- MCP 服务器启动日志写到 stderr，Windows 控制台下显示为 GBK 乱码，只影响日志显示，不影响协议。
 
 ### 阶段 6 第三段（架构档指挥执行子代理，2026-11-28）
 
