@@ -7,40 +7,13 @@ from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 
 from papernest.core.models import Status
+from papernest.interfaces.mcp._common import build_selection
 from papernest.interfaces.mcp.results import run
 from papernest.services import export_ops
 from papernest.services.context import ServiceContext
 from papernest.services.export_ops import DestPolicy, ExportKind, ExportRequest
-from papernest.services.papers import PaperSelection
 
 EXPORT = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
-
-
-def build_selection(
-    citekeys: list[str] | None,
-    tags: list[str] | None,
-    journals: list[str] | None,
-    top_journals: bool,
-    title_regex: str | None,
-    keyword_regex: str | None,
-    year_from: int | None,
-    year_to: int | None,
-    status: list[Status] | None,
-) -> PaperSelection:
-    """只给一端年份时另一端取开放值；其余校验交给 select_papers。"""
-    years: tuple[int, int] | None = None
-    if year_from is not None or year_to is not None:
-        years = (0 if year_from is None else year_from, 9999 if year_to is None else year_to)
-    return PaperSelection(
-        citekeys=citekeys or [],
-        tags=tags or [],
-        journals=journals or [],
-        top_journals=top_journals,
-        title_regex=title_regex,
-        keyword_regex=keyword_regex,
-        years=years,
-        status=status or [],
-    )
 
 
 def register(server: MCPServer, ctx: ServiceContext) -> None:

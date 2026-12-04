@@ -9,6 +9,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 
+from papernest.interfaces.mcp._common import done, preview
 from papernest.interfaces.mcp.results import run
 from papernest.services import enrich as enrich_service
 from papernest.services import inbox as inbox_service
@@ -25,14 +26,6 @@ ADDITIVE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_wo
 ONLINE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 
 
-def _preview(value: Any) -> dict[str, Any]:
-    return {"applied": False, "preview": value}
-
-
-def _done(value: Any) -> dict[str, Any]:
-    return {"applied": True, "result": value}
-
-
 def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
     @server.tool(annotations=ADDITIVE)
     def library_init(path: str, name: str = "我的文献库", apply: bool = False) -> CallToolResult:
@@ -44,8 +37,8 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
 
         def body() -> dict[str, Any]:
             if not apply:
-                return _preview(settings.plan_init_library(Path(path), name))
-            return _done(settings.init_library(Path(path), name))
+                return preview(settings.plan_init_library(Path(path), name))
+            return done(settings.init_library(Path(path), name))
 
         return run(body)
 
@@ -66,8 +59,8 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
         def body() -> dict[str, Any]:
             req = EnrichRequest(citekeys=citekeys, all=all, find_doi=find_doi, overwrite=overwrite)
             if not apply:
-                return _preview(enrich_service.plan_enrich_request(ctx, req))
-            return _done(enrich_service.apply_enrich_request(ctx, req))
+                return preview(enrich_service.plan_enrich_request(ctx, req))
+            return done(enrich_service.apply_enrich_request(ctx, req))
 
         return run(body)
 
@@ -80,14 +73,14 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
 
         def body() -> dict[str, Any]:
             if not apply:
-                return _preview(
+                return preview(
                     {
                         "action": "丢弃并重建索引",
                         "papers": len(ctx.library.list_citekeys()),
                         "note": "只重建 .papernest 下的派生数据，笔记与 PDF 不动。",
                     }
                 )
-            return _done(papers_service.rebuild_index(ctx))
+            return done(papers_service.rebuild_index(ctx))
 
         return run(body)
 
@@ -114,7 +107,7 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
                 skip_non_journal=skip_non_journal,
             )
             if not apply:
-                return _preview(plan_ingest(ctx, params))
+                return preview(plan_ingest(ctx, params))
             job_id = runner.submit("ingest", params.model_dump(mode="json"))
             return {"applied": True, "job_id": job_id, "status": "queued"}
 
@@ -142,7 +135,7 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
 
         def body() -> dict[str, Any]:
             if not apply:
-                return _preview(review_preview.preview_resolve(ctx, item_id, decision))
-            return _done(review_service.resolve(ctx, item_id, decision, "agent:mcp"))
+                return preview(review_preview.preview_resolve(ctx, item_id, decision))
+            return done(review_service.resolve(ctx, item_id, decision, "agent:mcp"))
 
         return run(body)

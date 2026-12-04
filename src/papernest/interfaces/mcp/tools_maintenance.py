@@ -11,6 +11,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 
+from papernest.interfaces.mcp._common import done, preview
 from papernest.interfaces.mcp.results import run
 from papernest.services import maintenance as mt
 from papernest.services import maintenance_ops as ops
@@ -18,14 +19,6 @@ from papernest.services.context import ServiceContext
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
-
-
-def _preview(value: Any) -> dict[str, Any]:
-    return {"applied": False, "preview": value}
-
-
-def _done(value: Any) -> dict[str, Any]:
-    return {"applied": True, "result": value}
 
 
 def register(server: MCPServer, ctx: ServiceContext) -> None:
@@ -43,8 +36,8 @@ def register(server: MCPServer, ctx: ServiceContext) -> None:
         def body() -> dict[str, Any]:
             req = ops.DeleteRequest(citekeys=citekeys, confirm=confirm)
             if not apply:
-                return _preview(ops.plan_delete_request(ctx, req))
-            return _done(ops.apply_delete_request(ctx, req))
+                return preview(ops.plan_delete_request(ctx, req))
+            return done(ops.apply_delete_request(ctx, req))
 
         return run(body)
 
@@ -59,8 +52,8 @@ def register(server: MCPServer, ctx: ServiceContext) -> None:
         def body() -> dict[str, Any]:
             req = ops.RenameRequest(old=old, new=new)
             if not apply:
-                return _preview(ops.plan_rename_request(ctx, req))
-            return _done(ops.apply_rename_request(ctx, req))
+                return preview(ops.plan_rename_request(ctx, req))
+            return done(ops.apply_rename_request(ctx, req))
 
         return run(body)
 
@@ -76,8 +69,8 @@ def register(server: MCPServer, ctx: ServiceContext) -> None:
         def body() -> dict[str, Any]:
             req = ops.MergeRequest(winner=winner, loser=loser)
             if not apply:
-                return _preview(ops.plan_merge_request(ctx, req))
-            return _done(ops.apply_merge_request(ctx, req))
+                return preview(ops.plan_merge_request(ctx, req))
+            return done(ops.apply_merge_request(ctx, req))
 
         return run(body)
 
