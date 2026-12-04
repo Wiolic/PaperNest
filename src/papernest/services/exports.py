@@ -1,0 +1,414 @@
+"""导出物生成（规格 07 第 6 节，无 LLM）。
+
+除"导出文件夹"外一律只写 `exports/`，可覆盖同名导出物，不改真源。
+导出文件夹要写库外目录：仍然走 `Library.atomic_write`（它不限定库内路径），
+先读入字节再写出，保证目标文件不会出现半截内容；只复制，从不移动源文件。
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import re
+import unicodedata
+from datetime import date
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.index import PaperRow
+from papernest.core.note_io import dump_note, read_note
+from papernest.services.context import ServiceContext
+from papernest.services.papers import PaperSelection, select_papers
+
+_log = logging.getLogger(__name__)
+
+_NAME_RE = re.compile(r"^[\w][\w\-. ]{0,79}$")
+_TOKEN_RE = re.compile(r"https?://\S+|[A-Za-z0-9][A-Za-z0-9\-_.+/]*|.", re.DOTALL)
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_XLSX_MAX_WIDTH = 60
+
+
+def exports_dir(ctx: ServiceContext) -> Path:
+    return ctx.library.root / "exports"
+
+
+def _out_path(ctx: ServiceContext, name: str | None, default: str, suffix: str) -> Path:
+    stem = default if name is None else name
+    if not _NAME_RE.fullmatch(stem) or stem.endswith(".") or ".." in stem:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"导出名不合法：{stem!r}（不能含路径分隔符）",
+            {"name": name},
+        )
+    return exports_dir(ctx) / f"{stem}{suffix}"
+
+
+def _rows_or_fail(ctx: ServiceContext, sel: PaperSelection) -> list[PaperRow]:
+    rows = select_papers(ctx, sel)
+    if sel.citekeys:
+        found = {r.citekey for r in rows}
+        for ck in sel.citekeys:
+            if ck not in found:
+                _log.warning("导出跳过：找不到或不符合其他条件的文献 %s", ck)
+    if not rows:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "没有符合条件的文献可导出")
+    return rows
+
+
+# ---- BibTeX ----
+
+_BIB_ESCAPES = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+
+
+def bib_escape(s: str) -> str:
+    return "".join(_BIB_ESCAPES.get(c, c) for c in s)
+
+
+def _bib_type(entry_type: str) -> str:
+    # EntryType 里没有会议论文，所以不会产出 @inproceedings
+    if entry_type in ("article", "review"):
+        return "article"
+    if entry_type == "book":
+        return "book"
+    return "misc"
+
+
+def _bib_author(name: str) -> str:
+    esc = bib_escape(name.strip())
+    # 含 and 的单个名字（机构名等）整体加花括号，避免被拆成两位作者
+    return "{" + esc + "}" if re.search(r"\band\b", esc) else esc
+
+
+def render_bib_entry(r: PaperRow) -> str:
+    kind = _bib_type(r.entry_type)
+    fields: list[tuple[str, str]] = [("title", "{" + bib_escape(r.title) + "}")]
+    if r.authors:
+        fields.append(("author", " and ".join(_bib_author(a) for a in r.authors if a.strip())))
+    if r.journal:
+        fields.append(("journal" if kind == "article" else "howpublished", bib_escape(r.journal)))
+    if r.year is not None:
+        fields.append(("year", str(r.year)))
+    if r.volume:
+        fields.append(("volume", bib_escape(r.volume)))
+    if r.issue:
+        fields.append(("number", bib_escape(r.issue)))
+    if r.pages:
+        fields.append(("pages", bib_escape(r.pages)))
+    if r.doi:
+        fields.append(("doi", bib_escape(r.doi)))
+    body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
+    return f"@{kind}{{{r.citekey},\n{body}\n}}\n"
+
+
+def export_bib(ctx: ServiceContext, sel: PaperSelection, name: str | None = None) -> Path:
+    """标题写成 `{{...}}` 以保大小写；作者来自 Paper.authors（"名 姓"全名）。"""
+    rows = _rows_or_fail(ctx, sel)
+    path = _out_path(ctx, name, "library", ".bib")
+    ctx.library.atomic_write(path, "\n".join(render_bib_entry(r) for r in rows))
+    return path
+
+
+# ---- RIS ----
+
+
+def _ris_type(entry_type: str) -> str:
+    return {"book": "BOOK", "thesis": "THES", "preprint": "UNPB", "other": "GEN"}.get(
+        entry_type, "JOUR"
+    )
+
+
+def render_ris_entry(r: PaperRow) -> str:
+    lines = [f"TY  - {_ris_type(r.entry_type)}"]
+    # 没有结构化姓名：整串原样输出，不按"最后一个词是姓"去猜
+    lines += [f"AU  - {a.strip()}" for a in r.authors if a.strip()]
+    lines.append(f"TI  - {r.title}")
+    if r.journal:
+        lines.append(f"JO  - {r.journal}")
+    if r.year is not None:
+        lines.append(f"PY  - {r.year}")
+    if r.doi:
+        lines.append(f"DO  - {r.doi}")
+        lines.append(f"UR  - https://doi.org/{r.doi}")
+    lines.append(f"N1  - citekey: {r.citekey}")
+    lines.append("ER  - ")
+    return "\n".join(lines) + "\n"
+
+
+def export_ris(ctx: ServiceContext, sel: PaperSelection, name: str | None = None) -> Path:
+    rows = _rows_or_fail(ctx, sel)
+    path = _out_path(ctx, name, "library", ".ris")
+    ctx.library.atomic_write(path, "\n".join(render_ris_entry(r) for r in rows))
+    return path
+
+
+# ---- 导出文件夹 ----
+
+
+class FolderItem(BaseModel):
+    citekey: str
+    kind: str  # "main" | "readable"
+    source: Path | None = None  # readable 由笔记即时生成，无源文件
+    target: Path
+
+
+class ExportFolderPlan(BaseModel):
+    dest: Path
+    items: list[FolderItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+def _check_dest(ctx: ServiceContext, dest: Path) -> Path:
+    root = ctx.library.root.resolve()
+    d = Path(dest).resolve()
+    if d.is_file():
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, f"目标不是文件夹：{dest}", {"dest": str(dest)}
+        )
+    inside = d == root or root in d.parents
+    if inside:
+        ex = exports_dir(ctx).resolve()
+        if not (d == ex or ex in d.parents):
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT,
+                "目标文件夹必须在库外，或位于库的 exports/ 之下",
+                {"dest": str(dest)},
+            )
+    return d
+
+
+def plan_export_folder(ctx: ServiceContext, sel: PaperSelection, dest: Path) -> ExportFolderPlan:
+    """把选中文献的主文件与可读笔记复制到 dest（只预览，不写）。"""
+    if sel.is_empty():
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, "导出文件夹必须给出至少一个筛选条件（防止误导出全库）"
+        )
+    d = _check_dest(ctx, dest)
+    plan = ExportFolderPlan(dest=d)
+    for r in select_papers(ctx, sel):
+        main = ctx.library.main_file(r.citekey)
+        if main is None:
+            plan.warnings.append(f"{r.citekey}：缺少主文件，已跳过")
+        else:
+            plan.items.append(
+                FolderItem(citekey=r.citekey, kind="main", source=main, target=d / main.name)
+            )
+        if ctx.library.note_path(r.citekey).is_file():
+            plan.items.append(
+                FolderItem(citekey=r.citekey, kind="readable", target=d / f"{r.citekey}.md")
+            )
+        else:
+            plan.warnings.append(f"{r.citekey}：缺少笔记，已跳过可读笔记")
+    return plan
+
+
+def apply_export_folder(ctx: ServiceContext, plan: ExportFolderPlan) -> list[Path]:
+    written: list[Path] = []
+    for it in plan.items:
+        if it.kind == "main":
+            if it.source is None or not it.source.is_file():
+                plan.warnings.append(f"{it.citekey}：主文件已不存在，已跳过")
+                continue
+            ctx.library.atomic_write(it.target, it.source.read_bytes())
+        else:
+            ctx.library.atomic_write(it.target, _readable_text(ctx, it.citekey))
+        written.append(it.target)
+    return written
+
+
+# ---- 可读笔记 ----
+
+
+def wrap_line(line: str, width: int) -> list[str]:
+    """按字符数折行；英文/数字 token 不拆，超宽 token 独占一行，续行去行首空格。"""
+    if len(line) <= width:
+        return [line]
+    out: list[str] = []
+    cur = ""
+    for tok in _TOKEN_RE.findall(line):
+        if cur and len(cur) + len(tok) > width:
+            out.append(cur.rstrip())
+            cur = ""
+            if tok.isspace():
+                continue
+        if not cur and out and tok.isspace():
+            continue
+        cur += tok
+    if cur.strip():
+        out.append(cur.rstrip())
+    return out or [line]
+
+
+def make_readable(text: str, width: int) -> str:
+    """frontmatter（按结构化解析的边界，首个单独成行的 `---` 为止）、标题、空行与代码围栏不折。"""
+    lines = text.split("\n")
+    end = 0
+    if lines and lines[0].rstrip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].rstrip() == "---":
+                end = i + 1
+                break
+    out = lines[:end]
+    fence: str | None = None
+    for line in lines[end:]:
+        m = _FENCE_RE.match(line)
+        if fence is None and m:
+            fence = m.group(1)[0]
+            out.append(line)
+        elif fence is not None:
+            if m and m.group(1)[0] == fence:
+                fence = None
+            out.append(line)
+        elif not line.strip() or line.startswith("#"):
+            out.append(line)
+        else:
+            out.extend(wrap_line(line, width))
+    return "\n".join(out)
+
+
+def _readable_text(ctx: ServiceContext, citekey: str) -> str:
+    note = read_note(ctx.library.note_path(citekey), ctx.library.config.note.sections)
+    return make_readable(dump_note(note), ctx.library.config.note.readable_wrap)
+
+
+def export_readable(ctx: ServiceContext, sel: PaperSelection) -> list[Path]:
+    out: list[Path] = []
+    for r in select_papers(ctx, sel):
+        path = exports_dir(ctx) / "readable" / f"{r.citekey}.md"
+        ctx.library.atomic_write(path, _readable_text(ctx, r.citekey))
+        out.append(path)
+    return out
+
+
+# ---- INDEX 与 KEYWORDS ----
+
+
+def _cell(s: str) -> str:
+    return " ".join(s.replace("|", r"\|").split())
+
+
+def _si_mark(ctx: ServiceContext, citekey: str) -> str:
+    marks: set[str] = set()
+    for p in ctx.library.si_files(citekey):
+        ext = p.suffix.lower()
+        if ext == ".pdf":
+            marks.add("PDF")
+        elif ext in (".doc", ".docx"):
+            marks.add("Word")
+    return "+".join(sorted(marks))
+
+
+def export_index(ctx: ServiceContext) -> Path:
+    rows = select_papers(ctx, PaperSelection())
+    lines = [
+        "# 文献索引",
+        "",
+        f"共 {len(rows)} 篇",
+        "",
+        "| citekey | 年份 | 标题 | 标签 | 状态 | SI |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        year = "" if r.year is None else str(r.year)
+        tags = ", ".join(r.tags)
+        lines.append(
+            f"| {_cell(r.citekey)} | {year} | {_cell(r.title)} | {_cell(tags)} | "
+            f"{r.status} | {_si_mark(ctx, r.citekey)} |"
+        )
+    path = exports_dir(ctx) / "INDEX.md"
+    ctx.library.atomic_write(path, "\n".join(lines) + "\n")
+    return path
+
+
+def _count_terms(rows: list[PaperRow], pick: str) -> list[tuple[str, list[str]]]:
+    by_term: dict[str, set[str]] = {}
+    for r in rows:
+        for t in getattr(r, pick):
+            by_term.setdefault(t, set()).add(r.citekey)
+    # 次数降序，同次数按字典序；citekey 列表也排序，输出稳定
+    return sorted(((t, sorted(c)) for t, c in by_term.items()), key=lambda x: (-len(x[1]), x[0]))
+
+
+def export_keywords(ctx: ServiceContext) -> Path:
+    rows = select_papers(ctx, PaperSelection())
+    sections = [
+        ("受控标签", _count_terms(rows, "tags")),
+        ("自由关键词", _count_terms(rows, "keywords")),
+        ("表征方法", _count_terms(rows, "characterization")),
+    ]
+    head = "；".join(f"{title} {len(items)} 个" for title, items in sections)
+    lines = ["# 关键词索引", "", f"更新日期：{date.today().isoformat()}　{head}", ""]
+    for title, items in sections:
+        lines += [f"## {title}", ""]
+        if not items:
+            lines.append("（暂无）")
+        for term, cks in items:
+            lines.append(f"- **{term}** ({len(cks)}) — {', '.join(cks)}")
+        lines.append("")
+    path = exports_dir(ctx) / "KEYWORDS.md"
+    ctx.library.atomic_write(path, "\n".join(lines))
+    return path
+
+
+# ---- xlsx ----
+
+_XLSX_HEADERS = [
+    "citekey", "标题", "作者", "期刊", "年份", "DOI", "类型", "体系",
+    "tags", "keywords", "status", "rating",
+]  # fmt: skip
+
+
+def _display_width(s: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+
+def export_xlsx(ctx: ServiceContext, sel: PaperSelection, name: str | None = None) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.utils import get_column_letter
+
+    rows = _rows_or_fail(ctx, sel)
+    path = _out_path(ctx, name, "library", ".xlsx")
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "文献"
+    table: list[list[str | int]] = [list(_XLSX_HEADERS)]
+    for r in rows:
+        table.append(
+            [
+                r.citekey,
+                r.title,
+                "; ".join(r.authors),
+                r.journal or "",
+                r.year if r.year is not None else "",
+                r.doi or "",
+                r.type or "",
+                r.system,
+                "; ".join(r.tags),
+                "; ".join(r.keywords),
+                r.status,
+                r.rating if r.rating is not None else "",
+            ]
+        )
+    for row in table:
+        ws.append(row)
+    ws.freeze_panes = "A2"
+    for i in range(len(_XLSX_HEADERS)):
+        width = max(_display_width(str(row[i])) for row in table) + 2
+        ws.column_dimensions[get_column_letter(i + 1)].width = min(width, _XLSX_MAX_WIDTH)
+    buf = io.BytesIO()
+    wb.save(buf)
+    ctx.library.atomic_write(path, buf.getvalue())
+    return path
