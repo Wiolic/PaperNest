@@ -1,6 +1,6 @@
 line-length = 100
 target-version = "py311"
-extend-exclude = ["web"]
+extend-exclude = ["web", "docs"]  # docs 里的代码块是规格示意，不按代码格式化
 
 [lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
