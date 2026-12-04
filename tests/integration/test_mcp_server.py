@@ -23,6 +23,8 @@ SPEC_TOOLS = {
     "doctor", "ingest", "inbox_add", "inbox_list", "review_list",
     "review_show", "review_resolve", "job_list", "job_show", "job_cancel", "job_resume", "job_wait",
     "config_library_show", "profile_show", "vocab_show", "usage",
+    "cite", "topic_digest", "topic_draft", "topic_list", "topic_show", "topic_check", "topic_save",
+    "topic_docx", "paper_regenerate", "perf_extract", "perf_query",
 }  # fmt: skip
 
 

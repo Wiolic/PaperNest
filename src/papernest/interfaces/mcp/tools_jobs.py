@@ -15,7 +15,10 @@ from papernest.core.state import JobStatus
 from papernest.interfaces.mcp.results import run
 from papernest.services import jobs as jobs_service
 from papernest.services.context import ServiceContext
+from papernest.services.job_kinds import ensure_registered
 from papernest.services.jobs import JobRunner
+
+ensure_registered()  # job_resume 按种类名查注册表：所有任务种类的服务模块都得已被 import
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 MAX_WAIT_SECONDS = 300.0

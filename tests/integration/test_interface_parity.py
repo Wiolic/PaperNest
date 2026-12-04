@@ -166,6 +166,32 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         ],
         [],
     ),
+    ("cite", ("cite",), [("POST", "/api/v1/cite")], ["cite"]),
+    ("topic.digest", ("topic", "digest"), [("POST", "/api/v1/topics/digest")], ["topic_digest"]),
+    (
+        "topic.draft",
+        ("topic", "draft"),
+        [("POST", "/api/v1/topics/{name}/draft")],
+        ["topic_draft"],
+    ),
+    ("topic.list", ("topic", "list"), [("GET", "/api/v1/topics")], ["topic_list"]),
+    ("topic.show", ("topic", "show"), [("GET", "/api/v1/topics/{name}")], ["topic_show"]),
+    ("topic.check", ("topic", "check"), [("POST", "/api/v1/topics/check")], ["topic_check"]),
+    ("topic.save", ("topic", "save"), [("PUT", "/api/v1/topics/{name}")], ["topic_save"]),
+    ("topic.docx", ("topic", "docx"), [("POST", "/api/v1/topics/{name}/docx")], ["topic_docx"]),
+    (
+        "regenerate",
+        ("paper", "regenerate"),
+        [("POST", "/api/v1/regenerate/plan"), ("POST", "/api/v1/regenerate")],
+        ["paper_regenerate"],
+    ),
+    (
+        "performance.extract",
+        ("perf", "extract"),
+        [("POST", "/api/v1/performance/plan"), ("POST", "/api/v1/performance")],
+        ["perf_extract"],
+    ),
+    ("performance.query", ("perf", "query"), [("GET", "/api/v1/performance")], ["perf_query"]),
 ]
 
 # 不在表里、但合法存在的 REST 路由。

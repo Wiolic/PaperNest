@@ -8,12 +8,31 @@ import typer
 
 from papernest.core.state import JobRecord
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.interfaces.cli.commands._knowledge import perf_result_lines, regen_result_lines
 from papernest.interfaces.cli.commands.ingest import _finish, _render_report
 from papernest.services import jobs
 from papernest.services.ingest import IngestReport
+from papernest.services.job_kinds import ensure_registered
 from papernest.services.jobs import run_foreground
+from papernest.services.performance import PerfResult
+from papernest.services.regenerate import RegenResult
 
 job_app = typer.Typer(help="后台任务", no_args_is_help=True)
+
+ensure_registered()  # 续跑按种类名查注册表：所有任务种类的服务模块都得已被 import
+
+
+def _render_resumed(kind: str, result: dict[str, object] | None) -> str:
+    """续跑后的人类可读输出；没有专门渲染的种类（cite、topic_draft）只提示用 --json 看结果。"""
+    if not result:
+        return ""
+    if kind == "ingest":
+        return _render_report(IngestReport.model_validate(result))
+    if kind == "regenerate":
+        return "\n".join(regen_result_lines(RegenResult.model_validate(result)))
+    if kind == "performance":
+        return "\n".join(perf_result_lines(PerfResult.model_validate(result)))
+    return "任务已完成；加 --json 查看结果。"
 
 
 def _job_line(r: JobRecord) -> str:
@@ -90,8 +109,7 @@ def job_resume(
     with _guard(as_json), _context(ctx, library, "online") as sc:
         kind, params = jobs.resume_params(sc.state, job_id)
         rec = run_foreground(sc, kind, params, console=not as_json)
-        text = _render_report(IngestReport.model_validate(rec.result)) if rec.result else ""
-        _finish(rec, as_json, text)
+        _finish(rec, as_json, _render_resumed(kind, rec.result))
 
 
 def register(app: typer.Typer) -> None:

@@ -64,6 +64,20 @@ ALLOWED: set[tuple[str, str]] = {
     ("POST", "/api/v1/maintenance/clear-inbox/apply"),
     ("POST", "/api/v1/maintenance/restore/plan"),
     ("POST", "/api/v1/maintenance/restore/apply"),
+    # 阶段 7：引文献、主题综述、重生成、性能数据
+    ("POST", "/api/v1/cite"),
+    ("POST", "/api/v1/topics/digest"),
+    ("POST", "/api/v1/topics/check"),
+    ("GET", "/api/v1/topics"),
+    ("GET", "/api/v1/topics/{}"),
+    ("PUT", "/api/v1/topics/{}"),
+    ("POST", "/api/v1/topics/{}/draft"),
+    ("POST", "/api/v1/topics/{}/docx"),
+    ("POST", "/api/v1/regenerate/plan"),
+    ("POST", "/api/v1/regenerate"),
+    ("POST", "/api/v1/performance/plan"),
+    ("POST", "/api/v1/performance"),
+    ("GET", "/api/v1/performance"),
 }
 FORBIDDEN_WORDS = ("exec", "shell", "command", "run")
 IGNORED_METHODS = {"HEAD", "OPTIONS"}

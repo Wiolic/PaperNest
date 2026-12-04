@@ -13,10 +13,30 @@ from papernest.core.index import SearchQuery, SearchResult
 from papernest.core.models import PaperType, Status
 from papernest.interfaces.cli.commands import _maintenance as mrender
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.interfaces.cli.commands._knowledge import (
+    PREVIEW_HINT,
+    regen_preview_lines,
+    regen_result_lines,
+)
+from papernest.interfaces.cli.commands._selection import (
+    CitekeyOpt,
+    JournalOpt,
+    KeywordRegexOpt,
+    StatusOpt,
+    TagOpt,
+    TitleRegexOpt,
+    TopJournalsOpt,
+    YearFromOpt,
+    YearToOpt,
+    build_selection,
+)
+from papernest.interfaces.cli.commands.ingest import _finish
 from papernest.services import enrich as enrich_service
 from papernest.services import maintenance_ops as ops
 from papernest.services import papers
-from papernest.services.jobs import ConsoleJob
+from papernest.services.jobs import ConsoleJob, run_foreground
+from papernest.services.knowledge_ops import preview_regenerate
+from papernest.services.regenerate import RegenParams, RegenResult
 
 paper_app = typer.Typer(help="文献条目", no_args_is_help=True)
 
@@ -271,6 +291,57 @@ def paper_merge(
             mrender.merge_lines(plan),
             mrender.merge_result_lines(result) if result else [],
         )
+
+
+@paper_app.command("regenerate")
+def paper_regenerate(
+    ctx: typer.Context,
+    include_read: Annotated[
+        bool, typer.Option("--include-read", help="status 为 read 的也重写（缺省跳过）")
+    ] = False,
+    limit: Annotated[int, typer.Option("--limit", min=1, help="最多处理多少篇")] = 20,
+    force: Annotated[bool, typer.Option("--force", help='忽略"已是最新"的标记，强制重写')] = False,
+    no_si: Annotated[bool, typer.Option("--no-si", help="不把 SI 文字附进输入")] = False,
+    apply: ApplyOpt = False,
+    citekey: CitekeyOpt = None,
+    tag: TagOpt = None,
+    journal: JournalOpt = None,
+    top_journals: TopJournalsOpt = False,
+    title_regex: TitleRegexOpt = None,
+    keyword_regex: KeywordRegexOpt = None,
+    year_from: YearFromOpt = None,
+    year_to: YearToOpt = None,
+    status: StatusOpt = None,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """用 LLM 重写选中笔记的正文与抽取字段（保护字段不动；缺省只预览，--apply 才执行）。"""
+    with _guard(as_json), _context(ctx, library, "online" if apply else "offline") as sc:
+        sel = build_selection(
+            citekey,
+            tag,
+            journal,
+            top_journals,
+            title_regex,
+            keyword_regex,
+            year_from,
+            year_to,
+            status,
+        )
+        params = RegenParams(
+            selection=sel, include_read=include_read, limit=limit, force=force, with_si=not no_si
+        )
+        if not apply:
+            pv = preview_regenerate(sc, params)
+            _emit(pv, as_json, lambda: "\n".join([*regen_preview_lines(pv), PREVIEW_HINT]))
+            return
+        rec = run_foreground(sc, "regenerate", params.model_dump(mode="json"), console=not as_json)
+        out = (
+            "\n".join(regen_result_lines(RegenResult.model_validate(rec.result)))
+            if rec.result
+            else ""
+        )
+        _finish(rec, as_json, out)
 
 
 def register(app: typer.Typer) -> None:

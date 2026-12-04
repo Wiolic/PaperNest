@@ -13,7 +13,10 @@ from papernest.interfaces.api import sse
 from papernest.interfaces.api.deps import CtxDep, RunnerDep
 from papernest.interfaces.api.schemas import JobAccepted
 from papernest.services import jobs as jobs_service
+from papernest.services.job_kinds import ensure_registered
 from papernest.services.jobs import CancelResult
+
+ensure_registered()  # 续跑与提交按种类名查注册表：所有任务种类的服务模块都得已被 import
 
 router = APIRouter(tags=["jobs"])
 

@@ -24,6 +24,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.mcp import (
     tools_export,
     tools_jobs,
+    tools_knowledge,
     tools_maintenance,
     tools_read,
     tools_write,
@@ -47,6 +48,17 @@ TOOL_NAMES = (
     "paper_rename",
     "paper_merge",
     "trash_list",
+    "cite",
+    "topic_digest",
+    "topic_draft",
+    "topic_list",
+    "topic_show",
+    "topic_check",
+    "topic_save",
+    "topic_docx",
+    "paper_regenerate",
+    "perf_extract",
+    "perf_query",
     "index_rebuild",
     "doctor",
     "ingest",
@@ -69,7 +81,10 @@ TOOL_NAMES = (
 INSTRUCTIONS = (
     "PaperNest 文献精读笔记库。典型流程：inbox_add 放入 PDF → ingest（先 apply=false 预览，"
     "再 apply=true 提交后台任务）→ job_wait 等待 → review_list / review_resolve 处理待审核条目"
-    " → paper_show 查看笔记。带 apply 的工具缺省只预览，不改库。"
+    " → paper_show 查看笔记。写论文时：cite 为一句话或一段文字找可引用的文献，"
+    "topic_digest / topic_draft / topic_save 整理主题综述，perf_query 查性能数据。"
+    "带 apply 的工具缺省只预览，不改库；会调用 LLM 的任务（cite、topic_draft、paper_regenerate、"
+    "perf_extract）提交后台任务，用 job_wait 取结果，预览里写明预计调用次数。"
 )
 
 _log = logging.getLogger(__name__)
@@ -111,6 +126,7 @@ def build_server(ctx: ServiceContext, runner: JobRunner) -> MCPServer:
     tools_write.register(server, ctx, runner)
     tools_export.register(server, ctx)
     tools_maintenance.register(server, ctx)
+    tools_knowledge.register(server, ctx, runner)
     tools_jobs.register(server, ctx, runner)
     _register_resources(server, ctx)
     return server
