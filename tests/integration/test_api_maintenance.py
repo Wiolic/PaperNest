@@ -29,8 +29,8 @@ def test_delete_over_five_requires_confirm(client: TestClient, small_lib_path: P
     assert client.post(f"{M}/delete/plan", json={"citekeys": cks}).json()["needs_confirmation"]
     before = library_digest(small_lib_path)
     res = client.post(f"{M}/delete/apply", json={"citekeys": cks})
-    assert res.status_code == 422
-    assert res.json()["error"]["code"] == "invalid_argument"
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "confirmation_required"
     assert library_digest(small_lib_path) == before
     res = client.post(f"{M}/delete/apply", json={"citekeys": cks, "confirm": True})
     assert res.status_code == 200, res.text
@@ -100,7 +100,7 @@ def test_clear_inbox_plan_apply_and_confirm(client: TestClient, small_lib_path: 
     assert plan.status_code == 200 and plan.json()["needs_confirmation"] is True
     assert library_digest(small_lib_path) == before
     res = client.post(f"{M}/clear-inbox/apply", json={})
-    assert res.status_code == 422 and res.json()["error"]["code"] == "invalid_argument"
+    assert res.status_code == 409 and res.json()["error"]["code"] == "confirmation_required"
     assert library_digest(small_lib_path) == before
     res = client.post(f"{M}/clear-inbox/apply", json={"confirm": True})
     assert res.status_code == 200 and len(res.json()["moved"]) == 6

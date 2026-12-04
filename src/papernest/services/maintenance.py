@@ -61,7 +61,7 @@ def need_confirmation(count: int) -> bool:
 def require_confirm(plan_needs: bool, confirm: bool, what: str) -> None:
     if plan_needs and not confirm:
         raise PaperNestError(
-            ErrorCode.INVALID_ARGUMENT,
+            ErrorCode.CONFIRMATION_REQUIRED,
             f"{what}超过 {CONFIRM_THRESHOLD} 项，需要明确确认（confirm=true / --yes）。",
             {"threshold": CONFIRM_THRESHOLD},
         )

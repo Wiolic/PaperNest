@@ -145,7 +145,7 @@ def test_delete_requires_confirmation_above_five(ctx: ServiceContext) -> None:
     before = _tree_hash(lib.root)
     with pytest.raises(PaperNestError) as ei:
         mt.apply_delete(ctx, six)
-    assert ei.value.code == ErrorCode.INVALID_ARGUMENT
+    assert ei.value.code == ErrorCode.CONFIRMATION_REQUIRED
     assert _tree_hash(lib.root) == before
     res = mt.apply_delete(ctx, six, confirm=True)
     assert len(res.deleted) == 6
@@ -267,7 +267,7 @@ def test_inbox_clear_goes_to_trash_with_confirmation(ctx: ServiceContext) -> Non
     before = _tree_hash(lib.root)
     with pytest.raises(PaperNestError) as ei:
         mt.apply_clear_inbox(ctx, big)
-    assert ei.value.code == ErrorCode.INVALID_ARGUMENT
+    assert ei.value.code == ErrorCode.CONFIRMATION_REQUIRED
     assert _tree_hash(lib.root) == before
     mt.apply_clear_inbox(ctx, big, confirm=True)
     assert list((lib.root / "inbox").iterdir()) == []

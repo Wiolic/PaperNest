@@ -43,7 +43,7 @@ def test_delete_over_threshold_needs_confirm(ctx: ServiceContext) -> None:
     before = library_digest(root)
     with pytest.raises(PaperNestError) as e:
         ops.apply_delete_request(ctx, ops.DeleteRequest(citekeys=cks))
-    assert e.value.code == ErrorCode.INVALID_ARGUMENT
+    assert e.value.code == ErrorCode.CONFIRMATION_REQUIRED
     assert library_digest(root) == before
     res = ops.apply_delete_request(ctx, ops.DeleteRequest(citekeys=cks, confirm=True))
     assert sorted(res.deleted) == sorted(cks)
@@ -122,7 +122,7 @@ def test_clear_inbox_plan_then_apply_with_confirm(ctx: ServiceContext) -> None:
     assert library_digest(root) == before
     with pytest.raises(PaperNestError) as e:
         ops.apply_clear_inbox_request(ctx, ops.ClearInboxRequest())
-    assert e.value.code == ErrorCode.INVALID_ARGUMENT
+    assert e.value.code == ErrorCode.CONFIRMATION_REQUIRED
     assert library_digest(root) == before
     res = ops.apply_clear_inbox_request(ctx, ops.ClearInboxRequest(confirm=True))
     assert res.trash_id and len(res.moved) == 6

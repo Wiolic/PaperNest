@@ -61,7 +61,7 @@ def test_delete_six_json_error(small_lib_path: Path) -> None:
     cks = note_citekeys(small_lib_path)[:6]
     r = _run(small_lib_path, "paper", "delete", *cks, "--apply", "--json")
     assert r.exit_code == 1
-    assert json.loads(r.output)["error"]["code"] == "invalid_argument"
+    assert json.loads(r.output)["error"]["code"] == "confirmation_required"
 
 
 def test_delete_unknown_citekey(small_lib_path: Path) -> None:

@@ -44,7 +44,7 @@ def emit_op(
 
 def need_yes_error(what: str) -> PaperNestError:
     return PaperNestError(
-        ErrorCode.INVALID_ARGUMENT,
+        ErrorCode.CONFIRMATION_REQUIRED,
         f"{what}超过 {CONFIRM_THRESHOLD} 项，需加 --yes 确认",
         {"threshold": CONFIRM_THRESHOLD},
     )
