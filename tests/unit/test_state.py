@@ -8,7 +8,7 @@ import pytest
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
-from papernest.core.state import SCHEMA_VERSION, State
+from papernest.core.state import SCHEMA_VERSION, State, task_input_hash
 
 
 @pytest.fixture
@@ -195,3 +195,60 @@ def test_usage_add_and_summary(state: State) -> None:
     recent = state.usage_summary(since=datetime(2026, 1, 1))
     assert [(r.tier, r.model) for r in recent] == [("extract", "m1")]
     assert state.usage_summary(since=datetime(2030, 1, 1)) == []
+
+
+def test_upgrade_from_v2_creates_task_marks(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    s = State(lib)
+    s.schema_version()
+    s.close()
+    with sqlite3.connect(s.db_path) as c:
+        c.execute("DROP TABLE task_marks")
+        c.execute("UPDATE meta SET value='2' WHERE key='schema_version'")
+    s2 = State(lib)
+    try:
+        assert s2.schema_version() == SCHEMA_VERSION
+        s2.task_mark_put("performance", "ck", "h", "done")
+        assert s2.task_mark_get("performance", "ck") is not None
+    finally:
+        s2.close()
+
+
+def test_task_input_hash_depends_on_all_parts() -> None:
+    base = task_input_hash("text", "p/1", "m")
+    assert base == task_input_hash("text", "p/1", "m")
+    assert (
+        len(
+            {
+                base,
+                task_input_hash("text2", "p/1", "m"),
+                task_input_hash("text", "p/2", "m"),
+                task_input_hash("text", "p/1", "m2"),
+                task_input_hash("textp/1", "", "m"),
+            }
+        )
+        == 5
+    )
+
+
+def test_task_mark_skip_logic_and_force(state: State) -> None:
+    h = task_input_hash("x", "p/1", "m")
+    assert not state.task_mark_should_skip("regenerate", "ck", h)
+    state.task_mark_put("regenerate", "ck", h, "done")
+    assert state.task_mark_should_skip("regenerate", "ck", h)
+    assert not state.task_mark_should_skip("regenerate", "ck", h, force=True)
+    assert not state.task_mark_should_skip("regenerate", "ck", "other")
+    assert not state.task_mark_should_skip("performance", "ck", h)  # 任务名是键的一部分
+    state.task_mark_put("regenerate", "ck", h, "empty")
+    assert state.task_mark_should_skip("regenerate", "ck", h)
+    state.task_mark_put("regenerate", "ck", h, "error", "超时")
+    assert not state.task_mark_should_skip("regenerate", "ck", h)
+    mark = state.task_mark_get("regenerate", "ck")
+    assert mark is not None and mark.detail == "超时"
+
+
+def test_task_mark_validates_names(state: State) -> None:
+    with pytest.raises(PaperNestError):
+        state.task_mark_put("bogus", "ck", "h", "done")
+    with pytest.raises(PaperNestError):
+        state.task_mark_put("performance", "ck", "h", "weird")

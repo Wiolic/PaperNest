@@ -7,6 +7,7 @@ SQLite 事务保证每次写入"要么旧版要么新版"（LEGACY：test_state_
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import sqlite3
 import threading
@@ -21,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -48,6 +49,9 @@ CREATE TABLE IF NOT EXISTS wanted(
 CREATE TABLE IF NOT EXISTS llm_usage(
     at TEXT, job_id TEXT, tier TEXT, model TEXT,
     prompt_tokens INTEGER, completion_tokens INTEGER);
+CREATE TABLE IF NOT EXISTS task_marks(
+    task TEXT, citekey TEXT, input_hash TEXT, outcome TEXT, detail TEXT, at TEXT,
+    PRIMARY KEY (task, citekey));
 """
 
 LedgerOutcome = Literal[
@@ -67,6 +71,8 @@ ReviewKind = Literal[
     "non_journal",
     "needs_ocr",
 ]
+TaskName = Literal["performance", "regenerate"]
+TaskOutcome = Literal["done", "empty", "error"]
 ReviewStatus = Literal["open", "resolved", "dismissed"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled", "interrupted"]
 
@@ -95,6 +101,17 @@ _JOB_FIELDS = frozenset(
 
 _LEDGER_OUTCOMES = frozenset(get_args(LedgerOutcome))
 _REVIEW_KINDS = frozenset(get_args(ReviewKind))
+_TASK_NAMES = frozenset(get_args(TaskName))
+_TASK_OUTCOMES = frozenset(get_args(TaskOutcome))
+
+
+def task_input_hash(text: str, prompt_version: str, model: str) -> str:
+    """续跑标记的输入哈希：喂给 LLM 的文字 + PROMPT_VERSION + 模型名。"""
+    h = hashlib.sha256()
+    for part in (text, prompt_version, model):
+        h.update(part.encode("utf-8"))
+        h.update(b"\x00")  # 分隔符，避免拼接歧义
+    return h.hexdigest()
 
 
 class _Model(BaseModel):
@@ -156,6 +173,15 @@ class ReviewItem(_Model):
     decided_by: str | None = None
     created_at: str
     decided_at: str | None = None
+
+
+class TaskMark(_Model):
+    task: str
+    citekey: str
+    input_hash: str
+    outcome: str
+    detail: str | None
+    at: str
 
 
 def _now() -> str:
@@ -568,6 +594,56 @@ class State:
                     _now(),
                 ),
             )
+
+    # ---- task_marks ----
+
+    @staticmethod
+    def _check_task(task: str) -> None:
+        if task not in _TASK_NAMES:
+            raise _bad(f"未知的任务名：{task!r}", task=task)
+
+    def task_mark_get(self, task: str, citekey: str) -> TaskMark | None:
+        self._check_task(task)
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT * FROM task_marks WHERE task=? AND citekey=?", (task, citekey))
+                .fetchone()
+            )
+        return TaskMark(**dict(row)) if row is not None else None
+
+    def task_mark_put(
+        self,
+        task: str,
+        citekey: str,
+        input_hash: str,
+        outcome: str,
+        detail: str | None = None,
+    ) -> TaskMark:
+        self._check_task(task)
+        if outcome not in _TASK_OUTCOMES:
+            raise _bad(f"未知的任务结果：{outcome!r}", outcome=outcome)
+        at = _now()
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO task_marks(task, citekey, input_hash, outcome, detail, at)"
+                " VALUES(?,?,?,?,?,?)",
+                (task, citekey, input_hash, outcome, detail, at),
+            )
+        return TaskMark(
+            task=task, citekey=citekey, input_hash=input_hash, outcome=outcome, detail=detail, at=at
+        )
+
+    def task_mark_should_skip(
+        self, task: str, citekey: str, input_hash: str, force: bool = False
+    ) -> bool:
+        """续跑时是否跳过：上次 done/empty 且输入哈希未变；force 时从不跳过。"""
+        if force:
+            return False
+        mark = self.task_mark_get(task, citekey)
+        return (
+            mark is not None and mark.outcome in ("done", "empty") and mark.input_hash == input_hash
+        )
 
     # ---- jobs ----
 

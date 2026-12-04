@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.index import SearchQuery, SearchResult, SyncReport
-from papernest.core.models import Note
+from papernest.core.index import PaperRow, SearchQuery, SearchResult, SyncReport
+from papernest.core.models import Note, Status
 from papernest.core.note_io import read_note
 from papernest.services.context import ServiceContext
 
@@ -115,3 +116,92 @@ def paper_file_by_name(ctx: ServiceContext, citekey: str, name: str) -> Path:
 def rebuild_index(ctx: ServiceContext) -> SyncReport:
     """丢弃并重建索引（索引是可再生的派生数据，不动笔记与文件）。"""
     return ctx.index.rebuild()
+
+
+MAX_REGEX_LEN = 300
+
+
+class PaperSelection(BaseModel):
+    """多个服务共用的文献选择条件（规格 07 第 1.1 节）；各条件取交集。"""
+
+    citekeys: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)  # 任一命中，大小写不敏感
+    journals: list[str] = Field(default_factory=list)  # 经词表归一后比对
+    top_journals: bool = False  # 与 journals 互斥
+    title_regex: str | None = None
+    keyword_regex: str | None = None  # 匹配 title + system + keywords 拼接
+    years: tuple[int, int] | None = None
+    status: list[Status] = Field(default_factory=list)
+
+    def is_empty(self) -> bool:
+        """没有任何条件（空字符串的正则视为未给）。"""
+        return not (
+            self.citekeys
+            or self.tags
+            or self.journals
+            or self.top_journals
+            or self.title_regex
+            or self.keyword_regex
+            or self.years
+            or self.status
+        )
+
+
+def _compile_user_regex(name: str, pattern: str | None) -> re.Pattern[str] | None:
+    if not pattern:
+        return None
+    if len(pattern) > MAX_REGEX_LEN:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"{name} 过长（上限 {MAX_REGEX_LEN} 字符）",
+            {"field": name, "length": len(pattern)},
+        )
+    try:
+        return re.compile(pattern, re.IGNORECASE)
+    except re.error as e:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"{name} 不是合法的正则表达式：{e}",
+            {"field": name},
+        ) from e
+
+
+def select_papers(ctx: ServiceContext, sel: PaperSelection) -> list[PaperRow]:
+    """按选择器挑文献，按 (year, citekey) 排序；正则只匹配索引里的标题、体系、关键词。"""
+    if sel.top_journals and sel.journals:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            "top_journals 与 journals 不能同时给出",
+            {"journals": sel.journals},
+        )
+    title_re = _compile_user_regex("title_regex", sel.title_regex)
+    kw_re = _compile_user_regex("keyword_regex", sel.keyword_regex)
+    if sel.years is not None and sel.years[0] > sel.years[1]:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, "years 的起始年不能大于结束年", {"years": list(sel.years)}
+        )
+    ctx.index.sync()
+    query = SearchQuery(
+        journals=sel.journals,
+        top_journals_only=sel.top_journals,
+        year_from=sel.years[0] if sel.years else None,
+        year_to=sel.years[1] if sel.years else None,
+        status=sel.status,
+        limit=10_000_000,
+    )
+    rows = ctx.index.search(query).items
+    wanted_ck = set(sel.citekeys)
+    wanted_tags = {t.casefold() for t in sel.tags}
+    out: list[PaperRow] = []
+    for r in rows:
+        if wanted_ck and r.citekey not in wanted_ck:
+            continue
+        if wanted_tags and not wanted_tags & {t.casefold() for t in r.tags}:
+            continue
+        if title_re and not title_re.search(r.title):
+            continue
+        if kw_re and not kw_re.search(" ".join([r.title, r.system, *r.keywords])):
+            continue
+        out.append(r)
+    out.sort(key=lambda r: (r.year if r.year is not None else 0, r.citekey))
+    return out
