@@ -347,11 +347,11 @@ def test_llm_repair_and_retry_events_logged_and_counted(env: Env) -> None:
 
 
 def test_strip_heading_echo_from_section_body() -> None:
-    from papernest.services.ingest_commit import _strip_heading_echo
+    from papernest.services.ingest_commit import strip_heading_echo
 
     h = "值得追的参考文献"
-    assert _strip_heading_echo(h, "值得追的参考文献：1) Smith 2020") == "1) Smith 2020"
-    assert _strip_heading_echo(h, f"{h}: 1) Smith 2020") == "1) Smith 2020"
-    assert _strip_heading_echo(h, f"{h}\n1) Smith 2020") == "1) Smith 2020"
-    assert _strip_heading_echo(h, "1) Smith 2020") == "1) Smith 2020"
-    assert _strip_heading_echo(h, h) == h
+    assert strip_heading_echo(h, "值得追的参考文献：1) Smith 2020") == "1) Smith 2020"
+    assert strip_heading_echo(h, f"{h}: 1) Smith 2020") == "1) Smith 2020"
+    assert strip_heading_echo(h, f"{h}\n1) Smith 2020") == "1) Smith 2020"
+    assert strip_heading_echo(h, "1) Smith 2020") == "1) Smith 2020"
+    assert strip_heading_echo(h, h) == h

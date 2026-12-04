@@ -89,7 +89,7 @@ _LOCAL_DOI_TITLE_RATIO = 90
 # ---- 并行段 ----
 
 
-class _CountingLLM:
+class CountingLLM:
     """数实际发出的 LLM 请求（缓存命中不算）。
 
     每次 complete_json/complete_text 至少一次请求；适配器每报一次"重试"或"修正轮"
@@ -429,7 +429,7 @@ def run_ingest(ctx: ServiceContext, params: IngestParams, job: JobHandle) -> Ing
     )
     system = build_system_prompt(ctx)  # 语言不支持等问题也在占用之前暴露
     job_id = job.job_id or "foreground"
-    counting = _CountingLLM(real_llm)
+    counting = CountingLLM(real_llm)
     ctx.llm = counting
     claims = _Claims(ctx, job_id)
     builder = _ReportBuilder()

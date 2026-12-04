@@ -24,11 +24,11 @@ from papernest.core.vocab import Vocab
 from papernest.prompts import ingest_extract
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import (
-    _CountingLLM,
+    CountingLLM,
     build_extraction_user,
     build_system_prompt,
 )
-from papernest.services.ingest_commit import SiRef, _strip_heading_echo
+from papernest.services.ingest_commit import SiRef, strip_heading_echo
 from papernest.services.ingest_si import CREDENTIAL_CODES
 from papernest.services.jobs import JobHandle, JobKind, register, scrub_text
 from papernest.services.maintenance import run_txn, vocab_memory_hook
@@ -222,7 +222,7 @@ def merge_note(
         Section(
             id=c.id,
             heading=c.heading,
-            content=_strip_heading_echo(c.heading, ex.sections[c.id]),
+            content=strip_heading_echo(c.heading, ex.sections[c.id]),
         )
         for c in ctx.library.config.note.sections
     ]
@@ -346,7 +346,7 @@ def run_regenerate(ctx: ServiceContext, params: RegenParams, job: JobHandle) -> 
     schema = ingest_extract.schema_for([s.id for s in ctx.library.config.note.sections])
     plan = plan_regenerate(ctx, params)
     result = RegenResult(skipped=list(plan.skipped), not_considered=plan.not_considered)
-    counting = _CountingLLM(real_llm)
+    counting = CountingLLM(real_llm)
     ctx.llm = counting
     total = len(plan.targets)
     job.progress(0, total, "")

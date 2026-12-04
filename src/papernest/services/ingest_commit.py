@@ -32,7 +32,7 @@ from papernest.services.jobs import scrub_text
 from papernest.services.si_pairing import si_name
 
 
-def _strip_heading_echo(heading: str, content: str) -> str:
+def strip_heading_echo(heading: str, content: str) -> str:
     """模型有时在小节正文开头重复小节标题（"值得追的参考文献：1) ..."），去掉这一前缀。"""
     m = re.match(rf"\s*{re.escape(heading)}\s*[：:]?\s*", content)
     if m is None or m.end() >= len(content.rstrip()):
@@ -297,7 +297,7 @@ def build_note(
         Section(
             id=s.id,
             heading=s.heading,
-            content=_strip_heading_echo(s.heading, ex.sections.get(s.id, "")),
+            content=strip_heading_echo(s.heading, ex.sections.get(s.id, "")),
         )
         for s in ctx.library.config.note.sections
     ]
