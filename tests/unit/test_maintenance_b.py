@@ -17,6 +17,7 @@ from papernest.services import doctor
 from papernest.services import maintenance as mt
 from papernest.services.context import ServiceContext
 from papernest.services.papers import PaperSelection
+from papernest.services.performance import read_perf_table
 
 from .test_maintenance import (
     OTHER,
@@ -87,7 +88,7 @@ def test_rename_updates_every_location(ctx: ServiceContext) -> None:
     row = ctx.state.ledger_get("a" * 64)
     assert row is not None and row.citekey == NEW and row.outcome == "ingested"
     # 性能行
-    _, rows = mt.read_performance(lib)
+    _, rows = read_perf_table(lib)
     assert sorted(r["row_id"] for r in rows) == sorted(
         [f"{NEW}#1", f"{NEW}#2", f"{X2}#1", f"{SI_CK}#1"]
     )
@@ -232,7 +233,7 @@ def test_merge_duplicate_si_references_not_dangling(ctx: ServiceContext) -> None
     # 台账与性能行改指 winner（row_id 接在 winner 已有行之后）
     row = ctx.state.ledger_get("c" * 64)
     assert row is not None and row.citekey == X
-    _, rows = mt.read_performance(lib)
+    _, rows = read_perf_table(lib)
     assert f"{X}#3" in {r["row_id"] for r in rows}
     assert not [r for r in rows if r["citekey"] == SI_CK]
 

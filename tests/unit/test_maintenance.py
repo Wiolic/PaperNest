@@ -13,9 +13,11 @@ from pathlib import Path
 import pytest
 
 from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.models import PERFORMANCE_COLUMNS
 from papernest.core.note_io import read_note
 from papernest.services import maintenance as mt
 from papernest.services.context import ServiceContext
+from papernest.services.performance import parse_perf_csv, read_perf_table, render_perf_csv
 
 X = "2022-Nature-Hybrid-Membrane-Design"  # 与 X-2 互为前缀
 X2 = "2022-Nature-Hybrid-Membrane-Design-2"
@@ -38,13 +40,13 @@ def _seed(ctx: ServiceContext) -> None:
         note = read_note(lib.note_path(ck), lib.config.note.sections)
         lib.atomic_write(lib.note_path(ck), mt.note_bytes_with(note, related=related))
     lib.atomic_write(lib.text_path(X), "全文缓存 X")
-    fields = list(mt.PERFORMANCE_COLUMNS)
+    fields = list(PERFORMANCE_COLUMNS)
 
     def row(ck: str, n: int) -> dict[str, str]:
         return {**{f: "" for f in fields}, "citekey": ck, "row_id": f"{ck}#{n}", "test_type": "MEA"}
 
     rows = [row(X, 1), row(X, 2), row(X2, 1), row(SI_CK, 1)]
-    lib.atomic_write(lib.root / "data" / "performance.csv", mt.render_csv(fields, rows))
+    lib.atomic_write(lib.root / "data" / "performance.csv", render_perf_csv(fields, rows))
     ctx.state.ledger_put("a" * 64, "x.pdf", "ingested", citekey=X)
     ctx.state.ledger_put("b" * 64, "x2.pdf", "ingested", citekey=X2)
     ctx.state.ledger_put("c" * 64, "si.pdf", "ingested", citekey=SI_CK)
@@ -111,10 +113,10 @@ def test_delete_updates_ledger_performance_related_and_lists_topic_refs(
     other = ctx.state.ledger_get("b" * 64)
     assert other is not None and other.outcome == "ingested"
     # 性能行：X 的两行进回收区，其余保留
-    _, kept = mt.read_performance(lib)
+    _, kept = read_perf_table(lib)
     assert sorted(r["row_id"] for r in kept) == [f"{X2}#1", f"{SI_CK}#1"]
     side = lib.state_dir / "trash" / res.trash_id / "data" / "performance_removed.csv"
-    _, removed = mt._read_csv_text(side.read_bytes())
+    _, removed = parse_perf_csv(side.read_bytes(), side)
     assert [r["row_id"] for r in removed] == [f"{X}#1", f"{X}#2"]
     assert res.performance_rows_moved == 2
     # related 去掉 X，保留 X-2
@@ -312,7 +314,7 @@ def test_list_and_restore_after_delete(ctx: ServiceContext) -> None:
     out = mt.apply_restore(ctx, rp)
     assert out.performance_rows_restored == 2
     assert lib.note_path(X).is_file() and (lib.papers_dir / f"{X}.pdf").is_file()
-    _, rows = mt.read_performance(lib)
+    _, rows = read_perf_table(lib)
     assert {r["row_id"] for r in rows} >= {f"{X}#1", f"{X}#2"}
     assert not (lib.root / "data" / "performance_removed.csv").exists()
     assert mt.list_trash(ctx) == []
@@ -357,3 +359,13 @@ def test_rewrite_wikilinks_matches_whole_citekey_only() -> None:
     text = "[[X]] [[X-2]] [[X|别名]] [[X#小节]] [[ X ]] [[Y]] X-2 纯文本 X"
     out = mt.rewrite_wikilinks(text, {"X": "Z"})
     assert out == "[[Z]] [[X-2]] [[Z|别名]] [[Z#小节]] [[ Z ]] [[Y]] X-2 纯文本 X"
+
+
+def test_gbk_performance_csv_reports_note_invalid(ctx: ServiceContext) -> None:
+    """维护操作读到非 UTF-8 的 performance.csv 时报 note_invalid，不静默替换。"""
+    (ctx.library.root / "data" / "performance.csv").write_bytes(
+        "citekey,row_id,notes\n张,张#1,中文备注\n".encode("gbk")
+    )
+    with pytest.raises(PaperNestError) as ei:
+        mt.plan_delete(ctx, [X])
+    assert ei.value.code == ErrorCode.NOTE_INVALID

@@ -416,6 +416,16 @@ def test_performance_table_loaded(lib: Library, idx: Index) -> None:
     assert len(idx.performance_rows("2020-NatEnergy-Solid-State-Battery")) == 1
 
 
+def test_performance_non_utf8_reports_note_invalid(lib: Library, idx: Index) -> None:
+    from papernest.core.errors import ErrorCode, PaperNestError
+
+    raw = "citekey,notes\n张,中文备注\n".encode("gbk")
+    (lib.root / "data" / "performance.csv").write_bytes(raw)
+    with pytest.raises(PaperNestError) as ei:
+        idx.sync()
+    assert ei.value.code == ErrorCode.NOTE_INVALID
+
+
 def test_index_db_lives_in_state_dir_and_notes_untouched(lib: Library) -> None:
     before = {p.name: p.read_bytes() for p in lib.notes_dir.iterdir()}
     Index(lib).sync()

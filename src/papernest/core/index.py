@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import hashlib
+import io
 import os
 import re
 import sqlite3
@@ -515,6 +516,19 @@ class Index:
                 (cur.lastrowid, ck, _fts_text(text)),
             )
 
+    @staticmethod
+    def _read_performance_rows(path: Path) -> list[dict[str, str]]:
+        """严格 UTF-8 读 performance.csv；编码或结构坏报 note_invalid（core 不依赖 services）。"""
+        try:
+            text = path.read_bytes().decode("utf-8-sig")
+            return list(csv.DictReader(io.StringIO(text, newline="")))
+        except (UnicodeDecodeError, csv.Error) as e:
+            raise PaperNestError(
+                ErrorCode.NOTE_INVALID,
+                f"performance.csv 无法读取（需 UTF-8 编码的合法 CSV），请先修复该文件：{path}",
+                {"path": str(path)},
+            ) from e
+
     def _sync_performance(self, tx: sqlite3.Connection) -> None:
         path = self.library.root / "data" / "performance.csv"
         stat = _file_stat(path)
@@ -524,19 +538,18 @@ class Index:
             return
         tx.execute("DELETE FROM performance")
         if stat is not None:
-            with path.open(encoding="utf-8-sig", newline="") as f:
-                for raw in csv.DictReader(f):
-                    try:
-                        pr = PerformanceRow.model_validate(
-                            {k: v for k, v in raw.items() if k in _PERF_COLS}
-                        )
-                    except ValidationError:
-                        continue  # 坏行由 doctor 报告，不进索引
-                    tx.execute(
-                        f"INSERT OR REPLACE INTO performance({','.join(_PERF_COLS)}) "
-                        f"VALUES({','.join('?' * len(_PERF_COLS))})",
-                        [getattr(pr, c) for c in _PERF_COLS],
+            for raw in self._read_performance_rows(path):
+                try:
+                    pr = PerformanceRow.model_validate(
+                        {k: v for k, v in raw.items() if k in _PERF_COLS}
                     )
+                except ValidationError:
+                    continue  # 坏行由 doctor 报告，不进索引
+                tx.execute(
+                    f"INSERT OR REPLACE INTO performance({','.join(_PERF_COLS)}) "
+                    f"VALUES({','.join('?' * len(_PERF_COLS))})",
+                    [getattr(pr, c) for c in _PERF_COLS],
+                )
         tx.execute(
             "INSERT INTO meta VALUES('performance_sig', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",

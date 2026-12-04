@@ -374,3 +374,11 @@ def test_query_filters(lib: Path) -> None:
     with pytest.raises(PaperNestError) as ei:
         q(ranges={"reaction": (0, 1)})
     assert ei.value.code == ErrorCode.INVALID_ARGUMENT
+
+
+def test_gbk_csv_reports_note_invalid(lib: Path) -> None:
+    (lib / "data" / "performance.csv").write_bytes("citekey,notes\n张,中文\n".encode("gbk"))
+    ctx, _ = make(lib, {})
+    with pytest.raises(PaperNestError) as ei:
+        read_perf_table(ctx.library)
+    assert ei.value.code == ErrorCode.NOTE_INVALID

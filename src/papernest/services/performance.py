@@ -2,7 +2,7 @@
 
 `plan_performance` 不调 LLM；`run_performance` 逐篇抽取，每 10 篇与结束时在库写锁内
 一次性重写整个 `data/performance.csv`（删本批旧行与写新行在同一次原子写里）。
-CSV 读写函数放在本模块；`services.maintenance` 里另有一份读函数，之后由架构档统一。
+CSV 读写函数放在本模块；`services.maintenance` 复用这里的读写函数。
 """
 
 from __future__ import annotations
@@ -49,7 +49,11 @@ def read_perf_table(lib: Library) -> tuple[list[str], list[dict[str, str]]]:
     path = perf_csv_path(lib)
     if not path.is_file():
         return list(PERFORMANCE_COLUMNS), []
-    data = path.read_bytes()
+    return parse_perf_csv(path.read_bytes(), path)
+
+
+def parse_perf_csv(data: bytes, path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    """解析 performance 类 CSV 的字节；非 UTF-8 或 CSV 结构坏都报 `note_invalid`。"""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as e:
@@ -58,9 +62,16 @@ def read_perf_table(lib: Library) -> tuple[list[str], list[dict[str, str]]]:
             f"performance.csv 含非 UTF-8 字节（位置 {e.start}），请先修复该文件：{path}",
             {"path": str(path), "byte_offset": e.start},
         ) from e
-    reader = csv.DictReader(io.StringIO(text, newline=""))
-    fields = list(reader.fieldnames or PERFORMANCE_COLUMNS)
-    rows = [{k: (v or "") for k, v in r.items() if k is not None} for r in reader]
+    try:
+        reader = csv.DictReader(io.StringIO(text, newline=""))
+        fields = list(reader.fieldnames or PERFORMANCE_COLUMNS)
+        rows = [{k: (v or "") for k, v in r.items() if k is not None} for r in reader]
+    except csv.Error as e:
+        raise PaperNestError(
+            ErrorCode.NOTE_INVALID,
+            f"performance.csv 无法解析为 CSV（{e}），请先修复该文件：{path}",
+            {"path": str(path)},
+        ) from e
     return fields, rows
 
 

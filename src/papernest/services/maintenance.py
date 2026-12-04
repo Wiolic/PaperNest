@@ -11,8 +11,6 @@ B 段（改名 7.2、换期刊缩写 7.3、合并 7.4、表征方法归一 7.5�
 
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import re
 from collections.abc import Callable, Mapping
@@ -32,13 +30,14 @@ from papernest.core.library import (
     TrashWriteItem,
     WriteItem,
 )
-from papernest.core.models import PERFORMANCE_COLUMNS, Note, is_valid_doi
+from papernest.core.models import Note, is_valid_doi
 from papernest.core.note_io import dump_note, read_note
 from papernest.core.state import LedgerEntry
 from papernest.core.vocab import Vocab
 from papernest.services import doctor, si_pairing
 from papernest.services.context import ServiceContext
 from papernest.services.papers import PaperSelection, select_papers
+from papernest.services.performance import parse_perf_csv, read_perf_table, render_perf_csv
 
 _log = logging.getLogger(__name__)
 
@@ -108,26 +107,6 @@ def topic_files(lib: Library) -> list[Path]:
 
 def rel_posix(lib: Library, path: Path) -> str:
     return path.resolve().relative_to(lib.root.resolve()).as_posix()
-
-
-def read_performance(lib: Library) -> tuple[list[str], list[dict[str, str]]]:
-    """data/performance.csv → (列名, 行)。文件不存在时返回标准列名与空行。"""
-    path = lib.root / "data" / "performance.csv"
-    if not path.is_file():
-        return list(PERFORMANCE_COLUMNS), []
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        fields = list(reader.fieldnames or PERFORMANCE_COLUMNS)
-        rows = [{k: (v or "") for k, v in r.items() if k is not None} for r in reader]
-    return fields, rows
-
-
-def render_csv(fields: list[str], rows: list[dict[str, str]]) -> bytes:
-    buf = io.StringIO(newline="")
-    w = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n", extrasaction="ignore")
-    w.writeheader()
-    w.writerows(rows)
-    return buf.getvalue().encode("utf-8")
 
 
 def note_bytes_with(note: Note, **paper_updates: object) -> bytes:
@@ -217,7 +196,7 @@ def _build_delete(ctx: ServiceContext, citekeys: list[str]) -> DeletePlan:
     cks = _clean_citekeys(citekeys)
     gone = set(cks)
     ledger = ctx.state.ledger_list()
-    _, perf_rows = read_performance(lib)
+    _, perf_rows = read_perf_table(lib)
     items: list[DeleteItem] = []
     for ck in cks:
         files = lib.files_of(ck)  # 精确匹配，X 不会连带 X-2
@@ -270,13 +249,15 @@ def apply_delete(ctx: ServiceContext, plan: DeletePlan, confirm: bool = False) -
         gone = set(plan.citekeys)
         steps: list[CommitItem] = []
 
-        fields, perf_rows = read_performance(lib)
+        fields, perf_rows = read_perf_table(lib)
         removed = [r for r in perf_rows if r.get("citekey") in gone]
         if removed:
-            steps.append(TrashWriteItem(PERF_REMOVED_REL, render_csv(fields, removed)))
+            steps.append(TrashWriteItem(PERF_REMOVED_REL, render_perf_csv(fields, removed)))
             kept = [r for r in perf_rows if r.get("citekey") not in gone]
             steps.append(
-                WriteItem(lib.root / "data" / "performance.csv", render_csv(fields, kept), True)
+                WriteItem(
+                    lib.root / "data" / "performance.csv", render_perf_csv(fields, kept), True
+                )
             )
 
         notes, _ = load_notes(ctx)
@@ -448,20 +429,14 @@ def _build_restore(ctx: ServiceContext, trash_id: str) -> tuple[RestorePlan, Pat
     perf = 0
     side = d / PERF_REMOVED_REL
     if side.is_file():
-        _, have = read_performance(lib)
+        _, have = read_perf_table(lib)
         known = {r.get("row_id") for r in have}
-        _, back = _read_csv_text(side.read_bytes())
+        _, back = parse_perf_csv(side.read_bytes(), side)
         perf = sum(1 for r in back if r.get("row_id") not in known)
     return (
         RestorePlan(trash_id=trash_id, files=plain, conflicts=conflicts, performance_rows=perf),
         d,
     )
-
-
-def _read_csv_text(data: bytes) -> tuple[list[str], list[dict[str, str]]]:
-    reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))
-    fields = list(reader.fieldnames or PERFORMANCE_COLUMNS)
-    return fields, [{k: (v or "") for k, v in r.items() if k is not None} for r in reader]
 
 
 def plan_restore(ctx: ServiceContext, trash_id: str) -> RestorePlan:
@@ -490,13 +465,13 @@ def apply_restore(ctx: ServiceContext, plan: RestorePlan) -> RestoreResult:
         perf_before = perf_path.read_bytes() if perf_path.is_file() else None
         merged = 0
         if side_bytes is not None:
-            fields, have = read_performance(lib)
-            _, back = _read_csv_text(side_bytes)
+            fields, have = read_perf_table(lib)
+            _, back = parse_perf_csv(side_bytes, side)
             known = {r.get("row_id") for r in have}
             add = [r for r in back if r.get("row_id") not in known]
             merged = len(add)
             if add:
-                lib.atomic_write(perf_path, render_csv(fields, have + add))
+                lib.atomic_write(perf_path, render_perf_csv(fields, have + add))
             side.unlink()
         try:
             restored = lib.restore(d)
@@ -651,7 +626,7 @@ def _build_rename(
     notes, warnings = load_notes(ctx)
     taken = {k.casefold() for k in lib.list_citekeys()}
     fresh_new: set[str] = set()
-    _, perf_rows = read_performance(lib)
+    _, perf_rows = read_perf_table(lib)
     ledger = ctx.state.ledger_list()
     items: list[RenameItem] = []
     for old, new in pairs:
@@ -697,11 +672,13 @@ def _rename_steps(ctx: ServiceContext, plan: RenamePlan) -> list[CommitItem]:
     mapping = {i.old: i.new for i in plan.renames}
     steps: list[CommitItem] = []
 
-    fields, perf_rows = read_performance(lib)
+    fields, perf_rows = read_perf_table(lib)
     renamed_rows = _perf_rename(perf_rows, mapping)
     if renamed_rows != perf_rows:
         steps.append(
-            WriteItem(lib.root / "data" / "performance.csv", render_csv(fields, renamed_rows), True)
+            WriteItem(
+                lib.root / "data" / "performance.csv", render_perf_csv(fields, renamed_rows), True
+            )
         )
     for rel in plan.topic_edits:
         path = lib.root / rel
@@ -909,7 +886,7 @@ def _build_merge(ctx: ServiceContext, winner: str, loser: str) -> MergePlan:
     topic_edits = [
         rel for rel, text in _topic_texts(lib).items() if rewrite_wikilinks(text, mapping) != text
     ]
-    _, perf_rows = read_performance(lib)
+    _, perf_rows = read_perf_table(lib)
     top = max(
         (_row_seq(r.get("row_id", ""), winner) for r in perf_rows if r.get("citekey") == winner),
         default=0,
@@ -972,7 +949,7 @@ def apply_merge(ctx: ServiceContext, plan: MergePlan) -> MergeResult:
         baseline = _issue_keys(ctx)
         steps: list[CommitItem] = []
 
-        fields, perf_rows = read_performance(lib)
+        fields, perf_rows = read_perf_table(lib)
         if plan.performance_row_map:
             moved = [
                 {**r, "citekey": winner, "row_id": plan.performance_row_map[r["row_id"]]}
@@ -981,7 +958,9 @@ def apply_merge(ctx: ServiceContext, plan: MergePlan) -> MergeResult:
                 for r in perf_rows
             ]
             steps.append(
-                WriteItem(lib.root / "data" / "performance.csv", render_csv(fields, moved), True)
+                WriteItem(
+                    lib.root / "data" / "performance.csv", render_perf_csv(fields, moved), True
+                )
             )
         for rel in plan.topic_edits:
             path = lib.root / rel
