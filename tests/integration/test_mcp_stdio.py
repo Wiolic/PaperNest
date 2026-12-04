@@ -40,7 +40,7 @@ def test_stdio_roundtrip(small_lib_path: Path, tmp_path: Path) -> None:
             return len(tools.tools), info.structured_content["papers"]
 
     n_tools, papers = asyncio.run(asyncio.wait_for(go(), 60))
-    assert n_tools == 23 and papers == 12
+    assert n_tools == 28 and papers == 12
     assert (small_lib_path / ".papernest" / "logs" / "mcp.log").is_file()
 
 
