@@ -4,24 +4,19 @@
 
 ## 当前状态
 
-- **已完成**：阶段 0–3（**阶段 3 已验收通过**，2026-11-15）。旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。阶段 4、5 的规格已写好（`docs/specs/04-adapters.md`、`05-ingest.md`）。
-- **阶段 4 已验收通过**（2026-11-26，手工冒烟除外）。
-- **阶段 5 第一段已完成**（任务框架与 state 补齐，见下方"阶段 5 第一段（执行档）"；待架构档决定第 58 条起，已裁决）。
-- **阶段 5 第二段已完成**（`si_pairing`、`dedupe`、两个 prompt 模块、样例生成助手与 20 种情形，见下方"阶段 5 第二段（执行档）"；待架构档决定第 67–74 条）。
-- **阶段 5 第三段已完成**（`ingest`、`review`、CLI、全流程测试，见下方"阶段 5 第三段（执行档）"；待架构档决定第 75 条起）。
-- **阶段 5 第四段已完成**（见下方"阶段 5 第四段（执行档）"；待架构档决定第 83 条起）。
-- **阶段 5 ★ 关口通过**（2026-11-27，架构档）：13.1 内容质量通过，13.2 修补后 4 篇小样本重跑全部入库，见下方"阶段 5 ★ 关口复跑"。手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
-- **阶段 6、7 规格已写好**：`docs/specs/06-interfaces.md`（REST/CLI/MCP）、`docs/specs/07-knowledge.md`（引文献、综述、重生成、性能、导出、维护；第 0 节为阶段 5 遗留两项）。
-- **阶段 6 第一段已完成**（2026-11-27，架构档指挥 Sonnet 子代理）：CLI 拆包、用户级配置、CLI 补齐与 `services/papers.py`、`services/settings.py`，见下方"阶段 6 第一段"。
-- **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。
-- **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。
-- **阶段 6 已验收通过**（2026-12-03，架构档，用户在场）：CLI 与 MCP 两条路径各自走完"放 PDF → 入库 → 审核 → 看笔记"，见下方"阶段 6 验收"。下一步是阶段 7（`docs/specs/07-knowledge.md`）。
-- **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。
-- **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。
-- **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。
-- **阶段 8 规格已写好**（2026-12-05，架构档，已合并到 main）：`docs/specs/08-discovery.md`，DATA_MODEL 第 1、2、5、8、10 节与 ARCHITECTURE 第 5、7 节已同步改（标"阶段 8"），见下方"阶段 8 规格（并行分支 stage8-spec）"。阶段 8 执行排在阶段 7 之后或与其第三、四段并行，三入口段须等阶段 7 第五段合并后再做。
-- **阶段 7 第四段已完成**（2026-12-05，同一会话续做）：第 2 节引文献、第 3 节主题综述（含 docx），只到服务层；P06、P07、P08 已审读通过（四个 prompt 模块全部审完）。见下方"阶段 7 第四段"。下一步是第五段（第 8 节三入口补齐 + 对照测试）。
-- **阶段 7 第五段前半已完成（并行分支 `stage7-interfaces`，未合并）**（2026-12-05）：选择器 CLI 选项组、导出与维护的三入口；cite、topic、regenerate、perf 四行留给合并后补，见下方"阶段 7 第五段前半"。
+- **阶段 0–3 已验收**（2026-11-15）：旧库已迁到 `D:\Dev\papernest-library`（406 篇笔记、434 个文件），verify 11 项全过。
+- **阶段 4 已验收**（2026-11-26）：适配层；手工冒烟（规格 04 第 11 节）需用户在场提供密钥，尚未做。
+- **阶段 5 ★ 关口通过**（2026-11-27）：四段执行与 13.1 内容质量、13.2 小样本重跑全部通过，见"阶段 5 ★ 关口复跑"。
+- **阶段 6 已验收**（2026-12-03，用户在场）：REST/CLI/MCP 三入口，CLI 与 MCP 各走完"放 PDF → 入库 → 审核 → 看笔记"，见"阶段 6 验收"。
+- **阶段 7 第一段**（2026-12-04）：第 0 节阶段 5 遗留、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务，见"阶段 7 第一段"。
+- **阶段 7 第二段**（2026-12-04）：第 7 节维护全部（服务层），见"阶段 7 第二段"。
+- **阶段 7 第三段**（2026-12-05）：第 5 节性能数据、第 4 节重生成（服务层），P05 审读通过，见"阶段 7 第三段"。
+- **阶段 8 规格**（2026-12-05，已合并到 main）：`docs/specs/08-discovery.md`，DATA_MODEL、ARCHITECTURE 已同步，见"阶段 8 规格"。
+- **阶段 7 第四段**（2026-12-05）：第 2 节引文献、第 3 节主题综述与 docx（服务层），P06–P08 审读通过，见"阶段 7 第四段"。
+- **阶段 7 第五段前半**（2026-12-05，分支 `stage7-interfaces`，已合并到 main）：选择器 CLI 选项组、导出与维护三入口，见"阶段 7 第五段前半"。
+- **阶段 7 第五段后半**（2026-12-05）：合并两个分支，裁决前半 9 条，cite、topic、regenerate、perf 三入口补齐，规格 07 第 8 节表格全部完成，见"阶段 7 第五段后半"。
+- **阶段 8 第一段**（并行分支 `stage8-seg1`，worktree `D:\Dev\papertrail-wt-s8`，另一会话在做，未合并）：discovery.yaml、分类器、新配置键、state 新表、OpenAlex 扩展。
+- **下一步**：合并 `stage8-seg1` 后做阶段 7 第六段（第 11 节真实对比，用户在场）。
 
 ## 待用户决定
 
@@ -32,6 +27,9 @@
 - 本地仓库文件夹仍叫 `D:\Dev\papertrail`，是否改成 `D:\Dev\papernest`（需在会话外改，改后 `.venv` 要重建）。
 - 新库两篇的 PDF 错配（13.1 发现）：`2025-JACS-Single-Atom-Mn-RuO2-…` 挂的 PDF 实为 EDL 那篇（jacs.4c14511），真正的 Mn-RuO2 PDF 不在库里；`2025-JACS-Electric-Double-Layer-Surface-Oxophilicity-Hydrogen-Kinetics` 挂的 PDF 实为 Ni 等人的酸性水氧化综述。需用户找回正确 PDF 后手工换。
 - 旧 DeepSeek key 需要轮换（明文存在旧库的 `scripts/.local_config.json` 与 `.claude/settings.local.json`）。
+- **Word 引文转纯文本**（阶段 10 规格定）：EndNote/Word 域代码形式的引文，是否提供"转成纯文本、去掉域代码"的功能，以及转换后的格式（作者-年份还是编号）。
+- **导入 RIS/BibTeX 题录**（阶段 8 规格定）：是否支持把 EndNote/Zotero 导出的 RIS、BibTeX 题录导入为"想要的文献"（wanted）或直接建条目，以及缺 PDF 时如何处理。
+- **会议论文等非期刊条目类型**（阶段 8 或 10 规格定）：会议论文、预印本、书章、学位论文是否作为正式条目类型；citekey 中期刊缩写位置写什么、导出 BibTeX/RIS 的 `@type`/`TY` 怎么映射。
 
 ## 待架构档决定
 
@@ -63,6 +61,50 @@
 
 ## 记录
 
+### 阶段 7 第五段后半（架构档指挥执行子代理，2026-12-05）
+
+在主目录 main 上做。先合并两个分支，再派两个 Sonnet 子代理并行（文件不重叠）：一个落实前半 9 条裁决、清理第三段遗留，另一个补四个功能的三入口。架构档审 diff，跑全量检查，分步提交：
+
+- `ef43444` 合并 `stage7-interfaces`；`51c9430` 合并阶段 8 规格（`1068c28`，没合内容相同的 `claude/stage8-discovery-spec-6ddc58`）。STATUS 冲突两边都保留，按时间排序。`maintenance_ops.py`、`_maintenance.py` 引用的 `maintenance.py` 模型与第三段改动一致，合并后 1248 passed，pyright 无报错。
+- `93d24c8` 新增 `ErrorCode.CONFIRMATION_REQUIRED`（HTTP 409），ARCHITECTURE 第 7 节状态表同步更新。`5a3da73` 删除、清理 inbox 确认不足时改报这个码。
+- `520eeb7` 导出 folder 的 `DestPolicy`：CLI 用 `ANY`，REST 用 `ABSOLUTE`，MCP 用 `EXPORTS_ONLY`（`dest` 可省略，缺省为 `exports/folder-<时间戳>`）。
+- `1378fa6` `copy_small_library` 助手：`small_lib_path` 与 `test_compare_ingest` 复制样例库后补建 `text/inbox/exports/topics` 四个空目录。
+- `9f66519` `services/performance.py` 成为 performance.csv 唯一的读写处（`read_perf_table`、`parse_perf_csv`、`render_perf_csv`）。`maintenance.read_performance`、`render_csv` 删除。非 UTF-8 或坏 CSV 在服务里和 `Index._sync_performance` 里都报 `note_invalid`（索引同步整体回滚）。
+- `dcec2ec` `CountingLLM`、`strip_heading_echo` 改为公开名。
+- `0076185` ruff 排除 `docs/`：ruff 0.17 的 `format .` 会格式化 Markdown 里的 Python 代码块，曾把 08 规格的示意代码改掉，已还原。
+- `f6cd807` MCP `_common.py`（`preview`、`done`、`queued`、`build_selection`），写入、维护、导出工具共用。
+- `85dab01` 四个功能的三入口：
+  - 服务薄包装：`services/cite_ops.py`（超过 20 次调用的确认）、`services/knowledge_ops.py`（重生成与性能预览的调用次数提示、topic save、docx 下载地址、性能查询条件）、`services/job_kinds.py`（`ensure_registered()`，CLI、API、MCP 入口和 `job resume` 都会 import）。
+  - CLI：`cite`、`topic digest|draft|list|show|check|save|docx`、`paper regenerate`、`perf extract|query`。
+  - REST：`routers/knowledge.py`，13 条路由，在 `app.py` 里直接挂载。
+  - MCP：`tools_knowledge.py`，11 个工具，工具总数 28→39。
+  - `job resume` 按任务种类渲染输出。
+  - 对照表、路由白名单、MCP 工具数、`SPEC_TOOLS`、`TOOL_NAMES` 都已同步。新增测试 72 个。
+- pytest 1340 passed、1 skipped（4 分 20 秒）；ruff、format、pyright 无报错。规格 07 第 8 节表格全部完成。
+
+架构档补充裁决：
+
+- 第四段第 11 条（主题文件"顶层"与"递归"口径不一）：**维持现状**。维护操作改名、合并时递归改写 `topics/` 下全部 `.md` 的链接，用户手建子文件夹里的链接也不会断。`list_topics` 和 `topic_*` 只管服务自己建在顶层的文件。两者口径不同是有意的。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. REST 知识路由原先挂在 `jobs.py` 的 router 里，**已改为** `app.py` 直接 include。
+2. `tools_export.py` 里重复的 `build_selection` **已删**，改用 `_common`。
+3. MCP `cite` 不分 apply，直接提交任务，返回 `job_id` 与 `estimated_calls_max`；REST 的选择条件嵌套在 `selection` 里，MCP 是平铺参数。**接受**。
+4. cite 的确认阈值按 `estimated_calls_max` 判断。段落模式论点数未知，按每块 5 条估，可能高估。**接受**，第六段真实对比时看实际调用次数，再决定是否改估算。
+5. 重生成、性能抽取超过 20 次时只醒目提示，不强制 `--yes`，预览本身就是确认关口。**接受**。
+6. topic draft、regenerate、performance 在提交任务前先做一次选择或 digest 校验，条件不合格时直接 422，不让任务失败。**接受**。
+7. `topic check` 接受综述名或 `--file`；`topic save` 必须 `--file`。**接受**。
+8. MCP `perf_query` 默认 `limit=100`（防止结果撑爆上下文），CLI 和 REST 不限；MCP 的 `ranges` 写成 `{列: [下限, 上限]}`。**接受**。
+9. `PerfQuery.citekeys` 字段三入口都没用，citekey 一律走 `selection.citekeys`。**接受**，以后清理服务层时删除该字段。
+10. `job resume` 遇到 cite、topic_draft 只给提示（两者本来就不可续跑）。**接受**。
+11. 测试用 monkeypatch 降低阈值来模拟超 20 次的预览（样例库只有 12 篇）。**接受**。
+12. 阈值 20 在 `cite_ops.CITE_CONFIRM_THRESHOLD` 和 `knowledge_ops.LLM_CALL_NOTICE_THRESHOLD` 各定义一次。**暂接受**，以后统一成一个常量。
+
+合并 `stage8-seg1` 时要注意的冲突点：本段改了 `core/errors.py`（新错误码）、`core/index.py`（`_sync_performance`）、`ruff.toml`、`tests/conftest.py`（`copy_small_library`），以及 `docs/STATUS.md`。
+
+踩的坑：ruff 格式化 Markdown 代码块（见上）；两个子代理同时在一个工作区跑全量测试，中途互相看到对方的半成品，最后各自全量复跑都通过。
+
 ### 阶段 7 第五段前半（并行分支 stage7-interfaces，架构档指挥执行子代理，2026-12-05）
 
 在 worktree `D:\Dev\papertrail-wt-iface`、分支 `stage7-interfaces`（从 `534b7e7` 切出）做，与主目录的第三段并行。只做规格 07 第 8 节里服务已有的部分，两个 Sonnet 子代理顺序做，架构档审 diff、跑检查、逐项提交：
@@ -77,15 +119,15 @@
 
 待架构档决定：
 
-1. **MCP `export(kind="folder")` 可写到库外任意目录**（`apply=true` 时，遵守服务的"库外或 exports/ 下"规则）。agent 能往用户磁盘任意位置写文件，是否把 MCP 限制为只能写 `exports/` 下？目前未限制。
-2. **相对 `dest`** 按进程当前目录解析；对 API/MCP 来说是服务进程的 cwd，用户难以预期。建议 API/MCP 要求绝对路径，CLI 保留相对路径。
-3. **确认不足的错误码**：现用 `invalid_argument`（422）。是否新增 `confirmation_required`，方便前端弹确认框而不是解析消息？
-4. **REST 维护路由按 op 写成具体路径**（`/maintenance/delete/plan` 等 14 条），而不是一个 `{op}` 路径参数加松散 body，好让 OpenAPI 每个 op 有确定的请求、响应模型。规格写的 `{op}` 理解为占位。
-5. **下载出错一律 `source_missing`（404）**：不存在、是目录、越界、绝对路径、盘符都一样，不泄露库外信息。
-6. 选择器只给一端年份时补成 `(年, 9999)` 或 `(0, 年)`。
-7. MCP `trash_list` 返回 `{"items": [...]}`（`to_json` 对顶层列表的既有包装）。
-8. `tools_maintenance.py` 复制了 `tools_write.py` 的 `_preview/_done` 两个三行助手，没有抽公共模块，以免动已有文件。
-9. 样例库空目录不进 git：是否给 `library_small` 加占位文件，或改为在 `small_lib_path` fixture 里建好标准目录（后者更稳，`.gitkeep` 会出现在 inbox 列表与文件树哈希里）。
+1. **MCP `export(kind="folder")` 可写到库外任意目录**（`apply=true` 时，遵守服务的"库外或 exports/ 下"规则）。agent 能往用户磁盘任意位置写文件，是否把 MCP 限制为只能写 `exports/` 下？目前未限制。 **已裁决**：MCP 只允许写库的 `exports/` 下；`dest` 可省略（缺省 `exports/folder-<时间戳>`），给了须是绝对路径且规范化后在 `exports/` 内，否则 `invalid_argument` 并在消息里写出该库 exports 的绝对路径。实现为 `export_ops.DestPolicy.EXPORTS_ONLY`。
+2. **相对 `dest`** 按进程当前目录解析；对 API/MCP 来说是服务进程的 cwd，用户难以预期。建议 API/MCP 要求绝对路径，CLI 保留相对路径。 **已裁决**：采纳。REST 用 `DestPolicy.ABSOLUTE`（相对路径、盘符相对路径一律 `invalid_argument`），MCP 见上条，CLI 用 `ANY` 保留相对路径（按 shell 当前目录，符合预期）。
+3. **确认不足的错误码**：现用 `invalid_argument`（422）。是否新增 `confirmation_required`，方便前端弹确认框而不是解析消息？ **已裁决**：新增 `ErrorCode.CONFIRMATION_REQUIRED`（`confirmation_required`，HTTP 409），ARCHITECTURE 第 7 节状态表已同步。删除、清理 inbox 超过 5 项，以及第五段后半 cite 预计调用超过 20 次未带确认，都报这个码；CLI 仍是退出码 1、不执行。
+4. **REST 维护路由按 op 写成具体路径**（`/maintenance/delete/plan` 等 14 条），而不是一个 `{op}` 路径参数加松散 body，好让 OpenAPI 每个 op 有确定的请求、响应模型。规格写的 `{op}` 理解为占位。 **已裁决**：接受，规格的 `{op}` 是占位；每个 op 有确定的请求、响应模型更利于前端从 OpenAPI 生成类型。
+5. **下载出错一律 `source_missing`（404）**：不存在、是目录、越界、绝对路径、盘符都一样，不泄露库外信息。 **已裁决**：接受。
+6. 选择器只给一端年份时补成 `(年, 9999)` 或 `(0, 年)`。 **已裁决**：接受。
+7. MCP `trash_list` 返回 `{"items": [...]}`（`to_json` 对顶层列表的既有包装）。 **已裁决**：接受，与既有工具一致。
+8. `tools_maintenance.py` 复制了 `tools_write.py` 的 `_preview/_done` 两个三行助手，没有抽公共模块，以免动已有文件。 **已裁决**：第五段后半抽到 `interfaces/mcp/_common.py`，新工具模块共用。
+9. 样例库空目录不进 git：是否给 `library_small` 加占位文件，或改为在 `small_lib_path` fixture 里建好标准目录（后者更稳，`.gitkeep` 会出现在 inbox 列表与文件树哈希里）。 **已裁决**：在 `small_lib_path` fixture 里建好标准空目录，不加 `.gitkeep`；`test_index.py` 里临时加的 `mkdir` 删掉。
 
 合并时要注意的冲突点：
 
