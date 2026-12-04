@@ -132,6 +132,20 @@ def test_unmapped_prefix_not_in_frontmatter(env: Env) -> None:
     assert "unmapped:" not in raw.replace("characterization_unmapped:", "")
 
 
+def test_unmapped_characterization_enters_vocab_unreviewed(env: Env) -> None:
+    resp = dict(load_llm_responses()["c02"])
+    resp["characterization"] = ["in situ wacky probe", "XPS"]
+    env.llm.responses["c02"] = resp
+    report = go(env, env.solo("c02", name="unm2"))
+    p = note(env, report.ingested[0].citekey).paper
+    assert p.characterization == ["XPS"]
+    assert p.characterization_unmapped == ["in situ wacky probe"]  # 笔记保留原文
+    # 去掉前缀的方法名以 unreviewed 进词表，并随入库写出 characterization.yaml
+    assert "wacky probe" in env.ctx.vocab.unreviewed_items()["characterization"]
+    disk = Vocab.load(env.lib / "vocab")
+    assert "wacky probe" in disk.unreviewed_items()["characterization"]
+
+
 def test_orphan_si_word_documents_text_extraction(env: Env) -> None:
     report = go(env, env.solo("c17b", name="orph"))
     item = env.ctx.state.review_get(report.review[0])

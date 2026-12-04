@@ -6,6 +6,7 @@ discovery.yaml 不在此处理（属于查新服务）；`save()` 也不会碰�
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -331,6 +332,30 @@ class Vocab:
         if entry is None:
             return s, False
         return (f"{prefix} {entry.name}" if prefix else entry.name), True
+
+    def absorb_characterization(
+        self, raws: Iterable[str]
+    ) -> tuple[list[str], list[str], list[str]]:
+        """逐项归一；映射不上的原文进 unmapped，去掉前缀后的方法名以 unreviewed 收编进词表。
+
+        返回 (规范写法, 未映射原文, 新增的方法名)，前两者保持输入顺序（不去重）。
+        入库、重生成、维护归一共用，保证"映射不上 → 候选"只有一套规则。
+        """
+        mapped: list[str] = []
+        unmapped: list[str] = []
+        new_candidates: list[str] = []
+        for raw in raws:
+            name, ok = self.normalize_characterization(raw)
+            if ok:
+                mapped.append(name)
+                continue
+            if not name:
+                continue
+            unmapped.append(name)
+            _, rest = self.split_characterization_prefix(name)
+            if rest and self.add_method(rest, unreviewed=True):
+                new_candidates.append(rest)
+        return mapped, unmapped, new_candidates
 
     def unreviewed_items(self) -> dict[str, list[str]]:
         return {

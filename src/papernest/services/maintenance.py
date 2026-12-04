@@ -749,11 +749,11 @@ def _vocab_steps(ctx: ServiceContext, change: VocabChange) -> list[CommitItem]:
     path = ctx.library.root / "vocab" / "journals.yaml"
     return [
         WriteItem(path, new_vocab.render_journals().encode("utf-8"), path.is_file()),
-        _vocab_memory_hook(ctx, old_vocab, new_vocab),
+        vocab_memory_hook(ctx, old_vocab, new_vocab),
     ]
 
 
-def _vocab_memory_hook(ctx: ServiceContext, old: Vocab, new: Vocab) -> HookItem:
+def vocab_memory_hook(ctx: ServiceContext, old: Vocab, new: Vocab) -> HookItem:
     def do() -> None:
         ctx.vocab = new
 
@@ -1058,7 +1058,6 @@ def _build_normalize(ctx: ServiceContext, sel: PaperSelection) -> NormalizePlan:
     vocab = ctx.vocab.clone()  # 候选先加进副本，同一写法在多篇里只登记一次
     edits: list[NormalizeEdit] = []
     unmapped: dict[str, list[str]] = {}
-    candidates: list[str] = []
     for row in select_papers(ctx, sel):
         note = notes.get(row.citekey)
         if note is None:
@@ -1100,10 +1099,8 @@ def _build_normalize(ctx: ServiceContext, sel: PaperSelection) -> NormalizePlan:
                     mapped=mapped,
                 )
             )
-    for raw in sorted(unmapped):
-        _, rest = vocab.split_characterization_prefix(raw)  # 前缀不进词表方法名
-        if vocab.add_method(rest, unreviewed=True):
-            candidates.append(rest)
+    # 前缀不进词表方法名；同一方法名在多篇里只登记一次
+    _, _, candidates = vocab.absorb_characterization(sorted(unmapped))
     return NormalizePlan(
         selection=sel,
         edits=edits,
@@ -1133,7 +1130,7 @@ def apply_normalize_characterization(ctx: ServiceContext, plan: NormalizePlan) -
             steps.append(
                 WriteItem(path, new_vocab.render_characterization().encode("utf-8"), path.is_file())
             )
-            steps.append(_vocab_memory_hook(ctx, old_vocab, new_vocab))
+            steps.append(vocab_memory_hook(ctx, old_vocab, new_vocab))
         notes, _ = load_notes(ctx)
         for e in plan.edits:
             steps.append(

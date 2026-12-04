@@ -69,9 +69,11 @@ __all__ = [
     "SiBoundItem",
     "SkippedItem",
     "add_to_inbox",
+    "build_extraction_user",
     "check_upload_name",
     "extract_with_cache",
     "list_inbox",
+    "load_si_texts",
     "max_upload_bytes",
     "plan_ingest",
     "prepare_main",
@@ -174,7 +176,7 @@ def _si_log(ctx: ServiceContext, job_id: str | None, name: str | None, msg: str)
         ctx.state.job_log(job_id, scrub_text(f"{prefix}{msg}"))
 
 
-def _load_si_texts(
+def load_si_texts(
     ctx: ServiceContext,
     si: Sequence[SiRef],
     budget: int,
@@ -209,6 +211,27 @@ def _load_si_texts(
     return out
 
 
+def build_extraction_user(
+    ctx: ServiceContext,
+    text: str,
+    si: Sequence[SiRef],
+    job_id: str | None,
+    name: str | None = None,
+) -> str:
+    """P01 的 user 消息：主文先占 `max_fulltext_chars`，SI 按预算附在后面（规格 07 第 0.1 节）。
+
+    入库与重生成共用，保证两处喂给模型的文字规则一致。
+    """
+    cfg = ctx.library.config
+    excerpt = text[: cfg.llm.max_fulltext_chars]
+    # 主文先占预算；主文已占满则不附 SI
+    si_budget = min(cfg.llm.max_si_chars, cfg.llm.max_fulltext_chars - len(excerpt))
+    si_texts = load_si_texts(ctx, si, si_budget, job_id, name) if si_budget > 0 else []
+    if si and not si_texts and si_budget <= 0:
+        _si_log(ctx, job_id, name, "主文已占满字符预算，未附 SI")
+    return ingest_extract.render_user(excerpt, len(text), si_texts)
+
+
 def extract_with_cache(
     ctx: ServiceContext,
     sha: str,
@@ -230,12 +253,7 @@ def extract_with_cache(
             return schema.model_validate(cached)
         except ValueError:
             pass  # 缓存格式过期，重新抽取
-    excerpt = text[: cfg.llm.max_fulltext_chars]
-    # 主文先占预算；主文已占满则不附 SI
-    si_budget = min(cfg.llm.max_si_chars, cfg.llm.max_fulltext_chars - len(excerpt))
-    si_texts = _load_si_texts(ctx, si, si_budget, job_id, name) if si_budget > 0 else []
-    if si and not si_texts and si_budget <= 0:
-        _si_log(ctx, job_id, name, "主文已占满字符预算，未附 SI")
+    user = build_extraction_user(ctx, text, si, job_id, name)
 
     def on_event(msg: str) -> None:
         _si_log(ctx, job_id, name, f"LLM {msg}")
@@ -243,7 +261,7 @@ def extract_with_cache(
     result = ctx.require_llm().complete_json(
         "summarize",
         system,
-        ingest_extract.render_user(excerpt, len(text), si_texts),
+        user,
         schema,
         job_id=job_id,
         on_event=on_event,

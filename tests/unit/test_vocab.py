@@ -217,3 +217,15 @@ def test_in_situ_and_operando_never_merged(vocab: Vocab) -> None:
 def test_unmapped_prefix_not_in_frontmatter(vocab: Vocab) -> None:
     name, mapped = vocab.normalize_characterization("unmapped:EQE")
     assert not mapped and not name.startswith("unmapped:")
+
+
+def test_absorb_characterization(tmp_path: Path) -> None:
+    v = Vocab.load(tmp_path)
+    v.add_method("XPS", unreviewed=False)
+    mapped, unmapped, new = v.absorb_characterization(
+        ["xps", "in situ Foo Probe", "unmapped: Foo Probe", "operando XPS", ""]
+    )
+    assert mapped == ["XPS", "Foo Probe", "operando XPS"]  # 后两项在前面收编之后才映射得上
+    assert unmapped == ["in situ Foo Probe"]
+    assert new == ["Foo Probe"]
+    assert [m.unreviewed for m in v.methods if m.name == "Foo Probe"] == [True]

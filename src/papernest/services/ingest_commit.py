@@ -263,11 +263,7 @@ def build_note(
         if not known:
             vocab.add_tag(name, unreviewed=True)
         tags.append(name)
-    characterization: list[str] = []
-    unmapped: list[str] = []
-    for raw in ex.characterization:
-        name, known = vocab.normalize_characterization(raw)
-        (characterization if known else unmapped).append(name)
+    characterization, unmapped, _ = vocab.absorb_characterization(ex.characterization)
     try:
         paper = Paper(
             citekey=citekey,
@@ -427,7 +423,11 @@ def finalize_paper(
         files.append((lib.note_path(citekey), dump_note(note).encode("utf-8")))
         lib.commit_files(files, "ingest")  # 笔记最后落盘
 
-        if len(vocab.tags) != len(ctx.vocab.tags) or len(vocab.journals) != len(ctx.vocab.journals):
+        if (
+            len(vocab.tags) != len(ctx.vocab.tags)
+            or len(vocab.journals) != len(ctx.vocab.journals)
+            or len(vocab.methods) != len(ctx.vocab.methods)
+        ):
             try:
                 vocab.save()
             except (OSError, PaperNestError) as e:
