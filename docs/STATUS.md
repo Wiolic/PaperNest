@@ -16,7 +16,8 @@
 - **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。
 - **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。
 - **阶段 6 已验收通过**（2026-12-03，架构档，用户在场）：CLI 与 MCP 两条路径各自走完"放 PDF → 入库 → 审核 → 看笔记"，见下方"阶段 6 验收"。下一步是阶段 7（`docs/specs/07-knowledge.md`）。
-- **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。下一步是第二段（第 7 节维护）。
+- **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。
+- **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。下一步是第三段（第 5 节性能 + 第 4 节重生成）。
 
 ## 待用户决定
 
@@ -56,6 +57,27 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 7 第二段（架构档指挥执行子代理，2026-12-04）
+
+第 7 节维护分两个 Sonnet 子代理顺序做（两段都写 `services/maintenance.py`）：
+
+- `b67badd` `Library.commit_files` 扩展：条目类型 `WriteItem(path, content, overwrite)`、`MoveItem`、`TrashItem`、`TrashWriteItem`（写进本次回收目录）、`HookItem(label, do, undo)`（库外状态如 state.db）；旧的 `(路径, 内容)` 元组写法不变。先按顺序模拟一遍做预检，内容先落 `.tmp` 回读校验，覆盖留 `.bak`，任一步失败逆序撤销；`Library.fault_hook(k, label)` 是测试接缝。另加 `State.ledger_restore`（回滚时原样写回含 `at`）。
+- `79ffba4` 7.1 删除、7.6 清理 inbox、7.7 回收区列出与恢复；共用助手 `rewrite_wikilinks`（只匹配完整 citekey）、`ledger_hook`、`run_txn` 等。
+- 本提交（见 git log）7.2 改名、7.3 换期刊缩写、7.4 合并、7.5 表征归一；`core/vocab.py` 加 `MethodEntry.unreviewed` 与 `add_method`、`rename_journal_abbr`、`split_characterization_prefix`；DATA_MODEL 第 5 节补记该字段。
+- 故障注入：删除、清理 inbox、改名、合并都在每个第 k 步抛错，断言 `.papernest/` 以外文件树逐字节一致、台账含 `at` 一致、无 `.tmp/.bak` 残留。`.papernest/` 不比哈希的理由：`index.db` 可重建，`lock`、`state.db` 一访问就变；台账与回收区单独断言。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. `commit_files` 加了"覆盖"条目（规格只点名移动与回收）：删除要改别的笔记的 `related` 与 `performance.csv`，不能没有。**接受**。
+2. 每个 `apply_*` 在写锁内重做一次 plan 与传入的比对，不一致报 `invalid_argument`"库在预览之后发生了变化"。**接受**，以后 plan/apply 都照此。
+3. 删除：`performance_removed.csv` 放回收条目里的 `data/`；恢复时把 `row_id` 不在表里的行并回 `performance.csv`；台账 `excluded` 恢复后保留；没有任何文件的 citekey 报 `citekey_not_found`；解析失败的笔记在清 `related` 时跳过并警告；只改 `related`，其他笔记正文不扫（规格如此）。**接受**。
+4. 清理 inbox 按递归文件数判断是否超过 5 需确认；空 inbox 是空操作。恢复时目标冲突列在 `RestorePlan.conflicts`，apply 报 `file_exists`。**接受**。
+5. 合并：loser 的性能行改指 winner、`row_id` 接在 winner 最大号之后（规格没写，不丢数据）；合并后检查用 doctor 的 `si_mismatch`、`dangling_related`、`dangling_topic_ref`，只拦"新出现"的问题（对比事务前基线），作为事务最后一个 `HookItem`，失败整体回滚。**接受**。
+6. 换期刊缩写：词表里没有 `old_abbr` 报 `invalid_argument`；`new_abbr` 已被别的期刊用报 `vocab_conflict`；旧缩写不留作别名；零篇匹配也可以只改词表。**接受**。
+7. 改名：只改大小写也算撞名（`citekey_exists`，Windows 文件系统不分大小写）；`old == new` 报 `invalid_argument`；改名不需确认。**接受**。
+8. **表征方法 `unreviewed`**：规格要求映射不上的项"以 unreviewed 进词表候选"，但 `MethodEntry` 原来没有这个字段、入库也从没收编过。执行档加了字段（只在为 true 时写出）。**接受**，并写进 DATA_MODEL 第 5 节：待确认项照常参与归一，与 tags、journals 一致。规格 07 第 4 节说重生成"与入库同一函数"收编，第三段做重生成时用 `Vocab.add_method`，入库是否也补收编留到第三段一并做。
+9. 归一细则：候选名去掉 in situ/operando/ex situ 前缀；`characterization_unmapped` 里能映射的移入 `characterization` 并去重，映射不上的保留原文（去掉旧的 `unmapped:` 前缀）；空选择器 = 全库。**接受**。
 
 ### 阶段 7 第一段（架构档指挥执行子代理，2026-12-04）
 

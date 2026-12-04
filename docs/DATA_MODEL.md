@@ -221,7 +221,10 @@ methods:
   - name: XRD
     aliases: [PXRD, powder XRD, GIXRD, SXRD]
     parent:                # 可选的上位技术
+    unreviewed: false      # 阶段 7：表征归一时自动收编的候选标 true；仅为 true 时写出（旧文件格式不变）
 ```
+
+收编为 `unreviewed` 的表征方法与 tags、journals 的待确认项一样**照常参与归一**（下次归一时笔记里的原文会映射到它），只是 doctor 列为待确认，等用户确认、改名或删除。
 
 ```yaml
 # vocab/discovery.yaml
