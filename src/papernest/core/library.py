@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -12,7 +13,8 @@ import sys
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,8 @@ from pydantic import ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import CITEKEY_RE, PERFORMANCE_COLUMNS, LibraryConfig, UserConfig
+
+_log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 CONFIG_NAME = "papernest.toml"
@@ -63,6 +67,61 @@ _DEFAULT_VOCAB = {
 }
 
 _REPLACE_RETRIES = 8
+
+
+# ---- commit_files 的条目（事务里的一步） ----
+
+
+@dataclass(frozen=True)
+class WriteItem:
+    """写一个文件。overwrite=False 时目标必须不存在；True 时目标必须存在，旧内容先留底。"""
+
+    path: Path
+    content: bytes | Path
+    overwrite: bool = False
+
+
+@dataclass(frozen=True)
+class MoveItem:
+    """库内移动（改名）。src 必须存在，dest 必须不存在。"""
+
+    src: Path
+    dest: Path
+
+
+@dataclass(frozen=True)
+class TrashItem:
+    """把库内文件或目录移入本次事务的回收目录，保留相对路径。"""
+
+    path: Path
+
+
+@dataclass(frozen=True)
+class TrashWriteItem:
+    """直接在本次事务的回收目录里新写一个文件（如 data/performance_removed.csv）。"""
+
+    rel: str
+    content: bytes
+
+
+@dataclass(frozen=True)
+class HookItem:
+    """库外状态（如 state.db）的一步：do 失败视为未执行，已执行的步骤失败时回滚调用 undo。"""
+
+    label: str
+    do: Callable[[], None]
+    undo: Callable[[], None]
+
+
+CommitItem = WriteItem | MoveItem | TrashItem | TrashWriteItem | HookItem
+
+
+def _move(src: Path, dest: Path) -> None:
+    shutil.move(str(src), str(dest))
+
+
+def _key(path: Path) -> str:
+    return os.path.normcase(str(Path(path).resolve()))
 
 
 def _replace_with_retry(src: Path, dest: Path) -> None:
@@ -204,6 +263,9 @@ class Library:
         self.config: LibraryConfig = config
         self._lock = FileLock(str(self.root / ".papernest" / "lock"))
         self._trash_mutex = threading.Lock()
+        # 仅供测试的故障注入点：commit_files 每执行一步前以 (步序号, 描述) 调用，
+        # 全部步骤做完后再以 (步数, "完成前") 调用一次；抛错即模拟该处失败。生产代码不得设置。
+        self.fault_hook: Callable[[int, str], None] | None = None
 
     # ---- 打开与创建 ----
 
@@ -367,76 +429,258 @@ class Library:
     def atomic_write(self, path: Path, data: str | bytes) -> None:
         atomic_write(path, data)
 
-    def commit_files(self, items: list[tuple[Path, bytes | Path]], operation: str) -> None:
-        """一次性新建若干文件（入库用）：全部成功，或库内没有任何新文件残留。
+    def commit_files(
+        self, items: Sequence[tuple[Path, bytes | Path] | CommitItem], operation: str
+    ) -> Path | None:
+        """库内文件事务：新建 / 覆盖 / 移动 / 移入回收区 / 库外状态钩子，全部成功或全部回滚。
 
-        目标必须在库内且不存在。先把全部内容写成同目录的 `.<name>.tmp` 并 fsync，
-        再按给定顺序逐个 os.replace；调用方应把"最后才能出现"的文件（笔记）放在最后。
+        兼容旧写法：`(目标, 内容)` 元组等价于 `WriteItem(目标, 内容)`（目标必须不存在）。
+        必须在 write_lock 内调用。内容先全部写成同目录 `.<name>.tmp`（fsync、回读校验），
+        再按给定顺序逐步执行；任一步失败按已执行步骤逆序回滚。调用方应把"最后才能出现"
+        的文件（笔记）放在最后。返回本次事务的回收目录（没有回收类条目时为 None）。
         """
         if not self._lock.is_locked:
             raise PaperNestError(ErrorCode.INTERNAL, "commit_files 必须在 write_lock 内调用")
-        targets = [Path(t) for t, _ in items]
-        seen: set[Path] = set()
-        for t in targets:
-            self._rel(t)
-            key = t.resolve()
-            if key in seen:
-                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, f"目标重复：{t}", {"path": str(t)})
-            seen.add(key)
-        clash = [str(t) for t in targets if t.exists()]
-        if clash:
-            raise PaperNestError(
-                ErrorCode.FILE_EXISTS, "目标文件已存在，未写入任何文件。", {"paths": clash}
-            )
+        steps: list[CommitItem] = [
+            WriteItem(Path(i[0]), i[1]) if isinstance(i, tuple) else i for i in items
+        ]
+        self._preflight(steps)
 
-        tmps: list[Path] = []
+        trash_dir: Path | None = None
+        if any(isinstance(i, TrashItem | TrashWriteItem) for i in steps):
+            trash_dir = self._reserve_trash_dir(operation)
+
+        tmps: dict[int, Path] = {}
         try:
-            for target, (_t, content) in zip(targets, items, strict=True):
-                target.parent.mkdir(parents=True, exist_ok=True)
-                tmp = target.with_name(f".{target.name}.tmp")
-                tmps.append(tmp)
-                digest = hashlib.sha256()
-                with open(tmp, "wb") as f:
-                    if isinstance(content, bytes):
-                        digest.update(content)
-                        f.write(content)
-                    else:
-                        with open(content, "rb") as src:
-                            while chunk := src.read(1024 * 1024):
-                                digest.update(chunk)
-                                f.write(chunk)
-                    f.flush()
-                    os.fsync(f.fileno())
-                # 重读临时文件比对：在任何替换之前发现写入损坏
-                if sha256_file(tmp) != digest.hexdigest():
-                    raise PaperNestError(
-                        ErrorCode.INTERNAL,
-                        f"写入校验失败（sha256 与来源不一致）：{target.name}",
-                        {"path": str(target)},
-                    )
+            for idx, item in enumerate(steps):
+                if isinstance(item, WriteItem):
+                    tmps[idx] = self._stage(item.path, item.content)
+                elif isinstance(item, TrashWriteItem):
+                    assert trash_dir is not None
+                    tmps[idx] = self._stage(trash_dir / item.rel, item.content)
         except BaseException:
-            for tmp in tmps:
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
+            self._discard(tmps.values())
+            self._drop_empty_trash(trash_dir)
             raise
 
-        placed: list[Path] = []
+        undo: list[Callable[[], None]] = []
+        baks: list[Path] = []
+        late_trash: list[Path] = []  # 本次新写、回滚时进回收区的文件
         try:
-            for target, tmp in zip(targets, tmps, strict=True):
+            for idx, item in enumerate(steps):
+                if self.fault_hook is not None:
+                    self.fault_hook(idx, type(item).__name__)
+                self._run_step(item, tmps.get(idx), trash_dir, undo, baks, late_trash)
+            if self.fault_hook is not None:
+                self.fault_hook(len(steps), "完成前")
+        except BaseException as exc:
+            failures = self._rollback(undo, tmps.values(), late_trash, operation, trash_dir)
+            if failures:
+                raise PaperNestError(
+                    ErrorCode.INTERNAL,
+                    "操作失败，且回滚未能完全完成，请运行 doctor 检查：" + "；".join(failures),
+                    {"failures": failures},
+                ) from exc
+            raise
+        for bak in baks:
+            with contextlib.suppress(OSError):
+                bak.unlink()
+        return trash_dir
+
+    def _preflight(self, steps: list[CommitItem]) -> None:
+        """在动任何文件前按顺序模拟一遍，目标冲突、源缺失一律提前报错。"""
+        write_targets: set[str] = set()
+        added: set[str] = set()
+        removed: set[str] = set()
+
+        def exists(p: Path) -> bool:
+            k = _key(p)
+            return k in added or (k not in removed and Path(p).exists())
+
+        def add(p: Path) -> None:
+            added.add(_key(p))
+            removed.discard(_key(p))
+
+        def remove(p: Path) -> None:
+            removed.add(_key(p))
+            added.discard(_key(p))
+
+        for item in steps:
+            if isinstance(item, WriteItem):
+                self._rel(item.path)
+                if _key(item.path) in write_targets:
+                    raise PaperNestError(
+                        ErrorCode.INVALID_ARGUMENT,
+                        f"目标重复：{item.path}",
+                        {"path": str(item.path)},
+                    )
+                write_targets.add(_key(item.path))
+        for item in steps:
+            if isinstance(item, WriteItem):
+                if item.overwrite:
+                    if not exists(item.path):
+                        raise PaperNestError(
+                            ErrorCode.SOURCE_MISSING,
+                            f"要覆盖的文件不存在：{item.path}",
+                            {"path": str(item.path)},
+                        )
+                else:
+                    if exists(item.path):
+                        raise PaperNestError(
+                            ErrorCode.FILE_EXISTS,
+                            "目标文件已存在，未写入任何文件。",
+                            {"paths": [str(item.path)]},
+                        )
+                    add(item.path)
+            elif isinstance(item, MoveItem):
+                self._rel(item.src)
+                self._rel(item.dest)
+                if not exists(item.src):
+                    raise PaperNestError(
+                        ErrorCode.SOURCE_MISSING,
+                        f"要移动的文件不存在：{item.src}",
+                        {"path": str(item.src)},
+                    )
+                if exists(item.dest):
+                    raise PaperNestError(
+                        ErrorCode.FILE_EXISTS,
+                        "目标文件已存在，未移动任何文件。",
+                        {"paths": [str(item.dest)]},
+                    )
+                remove(item.src)
+                add(item.dest)
+            elif isinstance(item, TrashItem):
+                rel = self._rel(item.path)
+                if rel.parts and rel.parts[0] == ".papernest":
+                    raise PaperNestError(ErrorCode.INTERNAL, f"不能回收内部文件：{item.path}")
+                if not exists(item.path):
+                    raise PaperNestError(
+                        ErrorCode.SOURCE_MISSING,
+                        f"要回收的文件不存在：{item.path}",
+                        {"path": str(item.path)},
+                    )
+                remove(item.path)
+            elif isinstance(item, TrashWriteItem):
+                parts = Path(item.rel).parts
+                if not parts or Path(item.rel).is_absolute() or ".." in parts:
+                    raise PaperNestError(
+                        ErrorCode.INVALID_ARGUMENT, f"回收区相对路径不合法：{item.rel}"
+                    )
+
+    def _stage(self, target: Path, content: bytes | Path) -> Path:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.tmp")
+        digest = hashlib.sha256()
+        try:
+            with open(tmp, "wb") as f:
+                if isinstance(content, bytes):
+                    digest.update(content)
+                    f.write(content)
+                else:
+                    with open(content, "rb") as src:
+                        while chunk := src.read(1024 * 1024):
+                            digest.update(chunk)
+                            f.write(chunk)
+                f.flush()
+                os.fsync(f.fileno())
+            # 重读临时文件比对：在任何替换之前发现写入损坏
+            if sha256_file(tmp) != digest.hexdigest():
+                raise PaperNestError(
+                    ErrorCode.INTERNAL,
+                    f"写入校验失败（sha256 与来源不一致）：{target.name}",
+                    {"path": str(target)},
+                )
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            raise
+        return tmp
+
+    @staticmethod
+    def _discard(tmps: Iterable[Path]) -> None:
+        for tmp in tmps:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+
+    def _run_step(
+        self,
+        item: CommitItem,
+        tmp: Path | None,
+        trash_dir: Path | None,
+        undo: list[Callable[[], None]],
+        baks: list[Path],
+        late_trash: list[Path],
+    ) -> None:
+        if isinstance(item, WriteItem):
+            assert tmp is not None
+            target = item.path
+            if item.overwrite:
+                bak = target.with_name(f".{target.name}.bak")
+                shutil.copy2(target, bak)
+                baks.append(bak)
+                _replace_with_retry(tmp, target)
+                undo.append(lambda t=target, b=bak: _replace_with_retry(b, t))
+            else:
                 if target.exists():
                     raise PaperNestError(
                         ErrorCode.FILE_EXISTS, f"目标文件已存在：{target}", {"path": str(target)}
                     )
                 _replace_with_retry(tmp, target)
-                placed.append(target)
-        except BaseException:
-            for tmp in tmps:
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
-            if placed:
-                # 已到位的文件是库内容，不直接删，进回收区
-                self.trash(placed, f"{operation}-rollback")
-            raise
+                undo.append(lambda t=target: late_trash.append(t))
+        elif isinstance(item, MoveItem):
+            item.dest.parent.mkdir(parents=True, exist_ok=True)
+            _move(item.src, item.dest)
+            undo.append(lambda s=item.src, d=item.dest: _move(d, s))
+        elif isinstance(item, TrashItem):
+            assert trash_dir is not None
+            dest = trash_dir / self._rel(item.path)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            _move(item.path, dest)
+            undo.append(lambda s=item.path, d=dest: _move(d, s))
+        elif isinstance(item, TrashWriteItem):
+            assert trash_dir is not None and tmp is not None
+            dest = trash_dir / item.rel
+            _replace_with_retry(tmp, dest)
+            undo.append(lambda d=dest: d.unlink())
+        else:
+            item.do()
+            undo.append(item.undo)
+
+    def _rollback(
+        self,
+        undo: list[Callable[[], None]],
+        tmps: Iterable[Path],
+        late_trash: list[Path],
+        operation: str,
+        trash_dir: Path | None,
+    ) -> list[str]:
+        failures: list[str] = []
+        for fn in reversed(undo):
+            try:
+                fn()
+            except Exception as e:
+                _log.exception("回滚一步失败")
+                failures.append(str(e))
+        self._discard(tmps)
+        live = [p for p in late_trash if p.exists()]
+        if live:
+            # 新写入的文件也是库内容，不直接删，进回收区
+            try:
+                self.trash(live, f"{operation}-rollback")
+            except Exception as e:
+                _log.exception("回滚时回收新写文件失败")
+                failures.append(str(e))
+        if not failures:
+            self._drop_empty_trash(trash_dir)
+        return failures
+
+    @staticmethod
+    def _drop_empty_trash(trash_dir: Path | None) -> None:
+        if trash_dir is None or not trash_dir.exists():
+            return
+        if any(p.is_file() for p in trash_dir.rglob("*")):
+            return
+        shutil.rmtree(trash_dir, ignore_errors=True)
 
     def known_citekeys(self) -> set[str]:
         """库里出现过的全部 citekey：笔记、papers/、text/ 与回收区里的笔记（防止撞名复用）。"""
@@ -468,6 +712,18 @@ class Library:
                 ErrorCode.INTERNAL, f"路径不在库内：{path}", {"path": str(path)}
             ) from e
 
+    def _reserve_trash_dir(self, operation: str) -> Path:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        base = self.state_dir / "trash" / f"{stamp}-{_slug(operation)}"
+        with self._trash_mutex:
+            target = base
+            n = 2
+            while target.exists():
+                target = base.with_name(f"{base.name}-{n}")
+                n += 1
+            target.mkdir(parents=True)
+        return target
+
     def trash(self, paths: list[Path], operation: str) -> Path:
         """把文件移入 .papernest/trash/<时间戳>-<operation>/，保留相对路径；返回回收目录。"""
         rels: list[tuple[Path, Path]] = []
@@ -478,15 +734,7 @@ class Library:
             if not Path(p).exists():
                 raise FileNotFoundError(str(p))
             rels.append((Path(p), rel))
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        base = self.state_dir / "trash" / f"{stamp}-{_slug(operation)}"
-        with self._trash_mutex:
-            target = base
-            n = 2
-            while target.exists():
-                target = base.with_name(f"{base.name}-{n}")
-                n += 1
-            target.mkdir(parents=True)
+        target = self._reserve_trash_dir(operation)
         for src, rel in rels:
             dest = target / rel
             dest.parent.mkdir(parents=True, exist_ok=True)

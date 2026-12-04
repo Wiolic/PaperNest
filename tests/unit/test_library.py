@@ -453,3 +453,129 @@ def test_known_citekeys_covers_notes_papers_text_and_trash(small_lib_path: Path)
     assert {"2030-X-Only-Pdf", "2031-Y-Only-Text", "2032-Z-Trashed"} <= keys
     assert not any("_SI" in k for k in keys)
     assert keys >= set(lib.list_citekeys())
+
+
+# ---- commit_files 扩展：覆盖 / 移动 / 回收 / 钩子 / 故障注入 ----
+
+
+def _snapshot(lib: Library) -> dict[str, bytes]:
+    return {
+        p.relative_to(lib.root).as_posix(): p.read_bytes()
+        for p in sorted(lib.root.rglob("*"))
+        if p.is_file() and not p.relative_to(lib.root).as_posix().startswith(".papernest/")
+    }
+
+
+def _mixed_steps(lib: Library, log: list[str]) -> list[library_mod.CommitItem]:
+    return [
+        library_mod.WriteItem(lib.root / "data" / "a.txt", b"new-a"),
+        library_mod.WriteItem(lib.root / "data" / "b.txt", b"over-b", overwrite=True),
+        library_mod.MoveItem(lib.root / "data" / "m.txt", lib.root / "data" / "m2.txt"),
+        library_mod.TrashItem(lib.root / "data" / "t.txt"),
+        library_mod.TrashWriteItem("data/side.csv", b"side"),
+        library_mod.HookItem("钩子", lambda: log.append("do"), lambda: log.append("undo")),
+    ]
+
+
+def _mixed_lib(tmp_path: Path) -> Library:
+    lib = Library.create(tmp_path / "lib", "t")
+    for name, data in (("b.txt", b"old-b"), ("m.txt", b"move-me"), ("t.txt", b"trash-me")):
+        lib.atomic_write(lib.root / "data" / name, data)
+    return lib
+
+
+def test_commit_files_mixed_items_success(tmp_path: Path) -> None:
+    lib = _mixed_lib(tmp_path)
+    log: list[str] = []
+    with lib.write_lock():
+        trash = lib.commit_files(_mixed_steps(lib, log), "mixed")
+    assert trash is not None
+    assert (lib.root / "data" / "a.txt").read_bytes() == b"new-a"
+    assert (lib.root / "data" / "b.txt").read_bytes() == b"over-b"
+    assert not (lib.root / "data" / "m.txt").exists()
+    assert (lib.root / "data" / "m2.txt").read_bytes() == b"move-me"
+    assert not (lib.root / "data" / "t.txt").exists()
+    assert (trash / "data" / "t.txt").read_bytes() == b"trash-me"
+    assert (trash / "data" / "side.csv").read_bytes() == b"side"
+    assert log == ["do"]
+    assert not list(lib.root.rglob("*.tmp")) and not list(lib.root.rglob("*.bak"))
+
+
+def test_commit_files_fault_at_every_step_restores_bytes(tmp_path: Path) -> None:
+    lib = _mixed_lib(tmp_path)
+    before = _snapshot(lib)
+    n = len(_mixed_steps(lib, []))
+    for k in range(n + 1):  # n 即"完成前"
+        log: list[str] = []
+
+        def hook(step: int, _label: str, k: int = k) -> None:
+            if step == k:
+                raise RuntimeError("boom")
+
+        lib.fault_hook = hook
+        with lib.write_lock(), pytest.raises(RuntimeError):
+            lib.commit_files(_mixed_steps(lib, log), "mixed")
+        lib.fault_hook = None
+        assert _snapshot(lib) == before, f"k={k}"
+        assert not list(lib.root.rglob("*.tmp")) and not list(lib.root.rglob("*.bak"))
+        # 钩子执行过就必须被撤销
+        assert log.count("do") == log.count("undo")
+        leftovers = [p.name for p in (lib.state_dir / "trash").iterdir()]
+        assert all("-rollback" in name for name in leftovers), leftovers
+
+
+def test_commit_files_preflight_rejects_before_touching_anything(tmp_path: Path) -> None:
+    lib = _mixed_lib(tmp_path)
+    before = _snapshot(lib)
+    bad_sets: list[tuple[list[library_mod.CommitItem], str]] = [
+        ([library_mod.WriteItem(lib.root / "data" / "zz.txt", b"x", True)], "source_missing"),
+        (
+            [library_mod.MoveItem(lib.root / "data" / "nope", lib.root / "data" / "q")],
+            "source_missing",
+        ),
+        (
+            [library_mod.MoveItem(lib.root / "data" / "m.txt", lib.root / "data" / "t.txt")],
+            "file_exists",
+        ),
+        ([library_mod.TrashItem(lib.state_dir / "lock")], "internal"),
+        ([library_mod.TrashItem(lib.root / "data" / "nope")], "source_missing"),
+        ([library_mod.TrashWriteItem("../x", b"")], "invalid_argument"),
+        (
+            [
+                library_mod.WriteItem(lib.root / "data" / "n.txt", b"1"),
+                library_mod.WriteItem(lib.root / "data" / "n.txt", b"2"),
+            ],
+            "invalid_argument",
+        ),
+    ]
+    for steps, code in bad_sets:
+        with lib.write_lock(), pytest.raises(PaperNestError) as ei:
+            lib.commit_files(steps, "bad")
+        assert ei.value.code == code
+        assert _snapshot(lib) == before
+
+
+def test_commit_files_move_then_overwrite_same_path(tmp_path: Path) -> None:
+    lib = _mixed_lib(tmp_path)
+    src, dest = lib.root / "data" / "m.txt", lib.root / "data" / "moved.txt"
+    with lib.write_lock():
+        lib.commit_files(
+            [library_mod.MoveItem(src, dest), library_mod.WriteItem(dest, b"edited", True)], "mv"
+        )
+    assert dest.read_bytes() == b"edited" and not src.exists()
+
+
+def test_commit_files_hook_failure_rolls_back_earlier_steps(tmp_path: Path) -> None:
+    lib = _mixed_lib(tmp_path)
+    before = _snapshot(lib)
+
+    def bad() -> None:
+        raise RuntimeError("hook-fail")
+
+    steps: list[library_mod.CommitItem] = [
+        library_mod.TrashItem(lib.root / "data" / "t.txt"),
+        library_mod.HookItem("坏钩子", bad, lambda: None),
+    ]
+    with lib.write_lock(), pytest.raises(RuntimeError):
+        lib.commit_files(steps, "h")
+    assert _snapshot(lib) == before

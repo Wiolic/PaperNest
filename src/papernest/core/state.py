@@ -332,6 +332,22 @@ class State:
             )
         return entry
 
+    def ledger_restore(self, entry: LedgerEntry) -> None:
+        """按原样写回一行（含原 at）；维护事务回滚时用，不是普通的记录入口。"""
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO ingest_ledger"
+                "(sha256, original_name, outcome, citekey, detail, at) VALUES(?,?,?,?,?,?)",
+                (
+                    entry.sha256,
+                    entry.original_name,
+                    entry.outcome,
+                    entry.citekey,
+                    entry.detail,
+                    entry.at,
+                ),
+            )
+
     def ledger_list(self, outcome: LedgerOutcome | None = None) -> list[LedgerEntry]:
         sql = "SELECT * FROM ingest_ledger"
         args: tuple[Any, ...] = ()
