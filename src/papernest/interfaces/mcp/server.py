@@ -21,7 +21,13 @@ from pydantic import ValidationError
 
 from papernest import __version__
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.interfaces.mcp import tools_export, tools_jobs, tools_read, tools_write
+from papernest.interfaces.mcp import (
+    tools_export,
+    tools_jobs,
+    tools_maintenance,
+    tools_read,
+    tools_write,
+)
 from papernest.interfaces.mcp.results import error_result
 from papernest.services import papers as papers_service
 from papernest.services import settings
@@ -37,6 +43,10 @@ TOOL_NAMES = (
     "paper_search",
     "paper_enrich",
     "export",
+    "paper_delete",
+    "paper_rename",
+    "paper_merge",
+    "trash_list",
     "index_rebuild",
     "doctor",
     "ingest",
@@ -100,6 +110,7 @@ def build_server(ctx: ServiceContext, runner: JobRunner) -> MCPServer:
     tools_read.register(server, ctx)
     tools_write.register(server, ctx, runner)
     tools_export.register(server, ctx)
+    tools_maintenance.register(server, ctx)
     tools_jobs.register(server, ctx, runner)
     _register_resources(server, ctx)
     return server

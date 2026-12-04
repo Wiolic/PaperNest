@@ -157,3 +157,41 @@ def test_mcp_export_tool(small_lib_path: Path, tmp_path: Path) -> None:
     finally:
         env.runner.shutdown(wait=False)
         env.ctx.close()
+
+
+def test_mcp_maintenance_tools(small_lib_path: Path) -> None:
+    from tests.helpers.maint import NEW, OTHER, X2, X, note_citekeys
+    from tests.helpers.mcp_env import library_digest, make_env
+
+    env = make_env(small_lib_path)
+    try:
+        before = library_digest(small_lib_path)
+        # 预览不改库
+        out = env.ok("paper_delete", citekeys=[OTHER])
+        assert out["applied"] is False and out["preview"]["citekeys"] == [OTHER]
+        out = env.ok("paper_rename", old=X, new=NEW)
+        assert out["applied"] is False and out["preview"]["renames"][0]["new"] == NEW
+        out = env.ok("paper_merge", winner=X, loser=X2)
+        assert out["applied"] is False and out["preview"]["loser"] == X2
+        assert env.ok("trash_list") == {"items": []}
+        assert library_digest(small_lib_path) == before
+
+        # 超过 5 篇无 confirm：报错且不改库
+        cks = note_citekeys(small_lib_path)[:6]
+        assert env.err("paper_delete", citekeys=cks, apply=True)["code"] == "invalid_argument"
+        assert library_digest(small_lib_path) == before
+        assert env.err("paper_delete", citekeys=["2099-No-Such"])["code"] == "citekey_not_found"
+
+        # apply
+        out = env.ok("paper_rename", old=X, new=NEW, apply=True)
+        assert out["applied"] is True and out["result"]["renamed"] == [{"old": X, "new": NEW}]
+        out = env.ok("paper_merge", winner=NEW, loser=X2, apply=True)
+        assert out["applied"] is True and out["result"]["trash_id"]
+        out = env.ok("paper_delete", citekeys=[OTHER], apply=True)
+        assert out["applied"] is True and out["result"]["deleted"] == [OTHER]
+        trash = env.ok("trash_list")["items"]
+        assert len(trash) == 2
+        assert not (small_lib_path / "notes" / f"{OTHER}.md").exists()
+    finally:
+        env.runner.shutdown(wait=False)
+        env.ctx.close()

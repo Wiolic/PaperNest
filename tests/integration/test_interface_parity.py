@@ -111,6 +111,61 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ),
     ("vocab.set", ("vocab", "set"), [], []),
     ("usage", ("usage",), [("GET", "/api/v1/usage")], ["usage"]),
+    (
+        "maintenance.delete",
+        ("paper", "delete"),
+        [("POST", "/api/v1/maintenance/delete/plan"), ("POST", "/api/v1/maintenance/delete/apply")],
+        ["paper_delete"],
+    ),
+    (
+        "maintenance.rename",
+        ("paper", "rename"),
+        [("POST", "/api/v1/maintenance/rename/plan"), ("POST", "/api/v1/maintenance/rename/apply")],
+        ["paper_rename"],
+    ),
+    (
+        "maintenance.merge",
+        ("paper", "merge"),
+        [("POST", "/api/v1/maintenance/merge/plan"), ("POST", "/api/v1/maintenance/merge/apply")],
+        ["paper_merge"],
+    ),
+    (
+        "maintenance.rename_journal_abbr",
+        ("vocab", "rename-journal-abbr"),
+        [
+            ("POST", "/api/v1/maintenance/rename-journal-abbr/plan"),
+            ("POST", "/api/v1/maintenance/rename-journal-abbr/apply"),
+        ],
+        [],
+    ),
+    (
+        "maintenance.normalize_characterization",
+        ("vocab", "normalize-characterization"),
+        [
+            ("POST", "/api/v1/maintenance/normalize-characterization/plan"),
+            ("POST", "/api/v1/maintenance/normalize-characterization/apply"),
+        ],
+        [],
+    ),
+    (
+        "maintenance.clear_inbox",
+        ("inbox", "clear"),
+        [
+            ("POST", "/api/v1/maintenance/clear-inbox/plan"),
+            ("POST", "/api/v1/maintenance/clear-inbox/apply"),
+        ],
+        [],
+    ),
+    ("trash.list", ("trash", "list"), [("GET", "/api/v1/maintenance/trash")], ["trash_list"]),
+    (
+        "trash.restore",
+        ("trash", "restore"),
+        [
+            ("POST", "/api/v1/maintenance/restore/plan"),
+            ("POST", "/api/v1/maintenance/restore/apply"),
+        ],
+        [],
+    ),
 ]
 
 # 不在表里、但合法存在的 REST 路由。
