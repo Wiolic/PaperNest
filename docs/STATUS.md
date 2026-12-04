@@ -18,7 +18,8 @@
 - **阶段 6 已验收通过**（2026-12-03，架构档，用户在场）：CLI 与 MCP 两条路径各自走完"放 PDF → 入库 → 审核 → 看笔记"，见下方"阶段 6 验收"。下一步是阶段 7（`docs/specs/07-knowledge.md`）。
 - **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。
 - **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。
-- **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。下一步是第四段（第 2 节引文献 + 第 3 节主题综述）。
+- **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。
+- **阶段 7 第四段已完成**（2026-12-05，同一会话续做）：第 2 节引文献、第 3 节主题综述（含 docx），只到服务层；P06、P07、P08 已审读通过（四个 prompt 模块全部审完）。见下方"阶段 7 第四段"。下一步是第五段（第 8 节三入口补齐 + 对照测试）。
 
 ## 待用户决定
 
@@ -58,6 +59,32 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 7 第四段（架构档指挥执行子代理，2026-12-05）
+
+两个 Sonnet 子代理并行（引文献 / 主题综述，文件不重叠），架构档审读三个 prompt、跑全量、分三次提交：
+
+- `7ad26e2` P07 `prompts/cite_segment.py`、P06 `prompts/cite_judge.py`、P08 `prompts/topic_draft.py`（单独提交）。**架构档已审读通过**；审读时改了两处小地方：P06 写明 verdict 非 contradict 时 `contradicts_clause` 填 null；P06 理由、P07 `reason_if_not` 要求用中文（面向用户的文字默认中文）。版本号仍为 `/1`（尚未发布）。
+- `51aef08` `services/citations.py`：`CiteParams`、`plan_cite`、`run_cite`（JobKind `cite`）、`split_chunks`、`format_cite_text`（第 2.4 节旧格式，供 CLI 用）；`Index.phrase_hits(phrases, columns)`。
+- `f5ba5b7` `services/topics.py`（第 3.1 节全部函数，JobKind `topic_draft`）、`services/topics_docx.py`（`build_docx` 纯函数，读回校验）。
+- pytest 1157 全过（6 分 32 秒），services 覆盖率 96.2%；ruff、format、pyright 无报错。
+
+架构档裁决（派活时定）：引文献检索不改索引结构，FTS 限定列 `{title keywords body}`（`body` 含全部小节，比规格写的"system + key_results"宽一些）。若第 11 节真实对比发现候选噪声大，再给 `notes_fts` 加 `system`、`key_results` 列（要改 DATA_MODEL 第 7 节）。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. 引文献 `resumable=False`（调用少、无落盘产物）。**接受**。
+2. `Judged` 多 `rank`（检索排名）；`Judged.title` 用索引标题，不采信模型照抄的。**接受**。
+3. P06 部分支持部分矛盾 → verdict 填 `contradict` 并填 `contradicts_clause`、理由拆开说。**接受**：排在 support 之后，用户能看到矛盾分句，不会误引。
+4. P06 单节送入上限 3000 字符（截断注明原长）；P06 某批失败（非密钥、非取消）→ 该批补 unclear 并写 job_log，不让整任务失败。**接受**。
+5. sentence 模式给了 `keywords` 就不调 P07，关键词按字面短语用；paragraph 模式忽略 `keywords` 并写 job_log。`plan_cite` 文字上限 200000 字符、`max_candidates` 1–200。**接受**。
+6. digest：`citekeys` 单独给也算条件（第 11 节就是用 `--citekey` 列表）；只给 journals/years/status/top_journals 仍报错。单次起草上限 80 篇，超出报错不截断。**接受**。
+7. `export_topic_docx` 返回 `DocxResult`（含 path、警告、缺失 citekey），不是规格签名里的 `Path`。**接受**，规格正文要求结果里列警告。
+8. `read_topic` 找不到报 `source_missing`（`ErrorCode` 无"主题未找到"）。**接受**，第五段 REST 映射为 404 即可。
+9. P08 不强制 3–6 类，只强制至少一组、每条要点至少一个 citekey。**接受**。
+10. Markdown 渲染：`# 主题名`、`## 分类`、小结段、`### 要点`、`- 要点 [[a]] [[b]]`，趋势节、末尾"资料不足、观点分歧与数据缺口"节。**接受**。
+11. `check_topic` 认所有 `[[x]]`（含 `|`、`#` 形态），主题间链接也会报缺失；doctor 只认 citekey 形态。`list_topics` 只列顶层，maintenance 的 `topic_files` 递归。**暂接受**，口径差异第五段统一（topics 不建子目录，统一成顶层即可）。
+12. docx 细节（citekey run 保留 `[[ ]]`、`---` 用段落下边框、`>` 缩进斜体灰色、标题样式也设微软雅黑并去主题字体）。**接受**。
 
 ### 阶段 7 第三段（架构档指挥执行子代理，2026-12-05）
 
