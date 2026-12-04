@@ -17,7 +17,8 @@
 - **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。
 - **阶段 6 已验收通过**（2026-12-03，架构档，用户在场）：CLI 与 MCP 两条路径各自走完"放 PDF → 入库 → 审核 → 看笔记"，见下方"阶段 6 验收"。下一步是阶段 7（`docs/specs/07-knowledge.md`）。
 - **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。
-- **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。下一步是第三段（第 5 节性能 + 第 4 节重生成）。
+- **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。
+- **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。下一步是第四段（第 2 节引文献 + 第 3 节主题综述）。
 
 ## 待用户决定
 
@@ -57,6 +58,34 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 7 第三段（架构档指挥执行子代理，2026-12-05）
+
+两个 Sonnet 子代理并行（文件不重叠），架构档审读、跑全量、分三次提交：
+
+- `3f30e54` P05 `prompts/performance_extract.py`（单独提交，规格第 10 节）。**架构档已审读通过**（同一会话）。审读时改了两处：system 里"不做换算"与"天/分钟换成小时"矛盾，改为"唯一允许的换算是稳定性时长换成小时"；`mode="before"` 取数字改为按列单位白名单（去近似记号与本列单位后须恰好一个数），既能取出 `10 mA cm-2`、`45 mV dec-1`，又不会把 `overpotential_mV="0.35 V"`、`stability_duration_h="3 days"` 静默吞掉（置 null，原文以 `列名=原文` 进 `other_metrics`）。
+- `5d970ab` `services/performance.py`：`PerfParams`、`plan_performance`、`run_performance`（JobKind `performance`）、`query_performance`/`PerfQuery`；CSV 读写 `read_perf_table`、`write_perf_table`（写锁内整表一次 `commit_files`，`row_id` 重排）；`Index.performance_rows` 加关键字过滤参数。
+- `9da7919` `services/regenerate.py`（JobKind `regenerate`，复用 P01 与 `build_system_prompt`，总结档）；`Vocab.absorb_characterization(raws) -> (mapped, unmapped, new_candidates)`，入库、7.5 归一、重生成三处共用；`services.ingest` 的 `load_si_texts`、`build_extraction_user` 公开；`maintenance.vocab_memory_hook` 公开。
+- pytest 1098 全过（4 分 47 秒），services 覆盖率 96.1%；ruff、format、pyright 无报错。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. 性能续跑优先级：有 done/empty 标记且输入哈希变了 → 重跑并替换旧行；无标记但已有行（迁移来的旧数据）→ 跳过 `has_rows`；error 标记 → 下次重试。**接受**。
+2. `force` 重抽得 0 行而原有旧行：不抹旧行，记 `error`（"重抽得到 0 行，已保留旧行"）。**接受**，宁可不更新不丢数据。
+3. 写回顺序：先落 CSV 再写 `task_marks`，崩溃最坏是"有行无标记"，续跑按 `has_rows` 跳过。取消或密钥失效时已完成的篇先落盘。**接受**。
+4. 性能抽取缺 `text/` 的篇跳过（`no_text`），不从 PDF 重抽；重生成则从 PDF 重抽并写回 `text/`（规格第 4 节如此写）。**接受**，两边口径不同是规格本意。
+5. `limit` 只计目标篇，被跳过的不占额度；超出的只给计数（`over_limit` / `not_considered`）。`estimated_calls` 不含修正轮。**接受**。
+6. 重生成不走 `extract_cache`（本意就是重调），续跑只靠 `task_marks`；`changed`（用户中途改了笔记）不写标记，下次会重做。**接受**。
+7. 重生成时模型返回空 `type`/`methods`/`system` 保留旧值；`characterization` 为空照覆盖（计算类论文可以没有表征）。用户手写的额外小节与前置内容原样保留。**接受**。
+8. 入库的词表落盘沿用已有模式（`finalize_paper` 里 `vocab.save()`，失败只记 warning，不在 `commit_files` 事务里），只是触发条件加了 methods 数量变化。**接受**，与 tags 一致；入库词表进事务留待以后统一。
+9. `regenerate.py` 导入了 `ingest._CountingLLM` 与 `ingest_commit._strip_heading_echo` 两个私有名。**暂接受**，第五段三入口时顺手改成公开名。
+
+待架构档后续处理（不阻塞）：
+
+- `services/maintenance.read_performance` 与 `performance.read_perf_table` 重复；且前者读非 UTF-8 时抛原始 `UnicodeDecodeError`，`Index._sync_performance` 同样如此（规格第 5 节要求报 `note_invalid`）。第五段统一到 `read_perf_table`，索引同步遇坏 CSV 报 `note_invalid`。
+- 任务注册靠 import 服务模块；第五段补三入口时确保 `performance`、`regenerate` 模块被导入（`JobRunner` 续跑也要能找到种类）。
+
+踩的坑：上一会话中途退出，两个子代理各留半成品，续派后完成；提交信息误带署名行被拦，已按 CLAUDE.md 去掉。
 
 ### 阶段 7 第二段（架构档指挥执行子代理，2026-12-04）
 
