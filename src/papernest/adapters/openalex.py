@@ -5,14 +5,16 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Iterator
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from papernest.adapters.base import AuthorName, JobHandleLike, SourceRef, WorkMeta
 from papernest.adapters.http import HttpClient
+from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import normalize_doi
 from papernest.core.textsim import normalize_journal_name, strip_html
 
 BASE = "https://api.openalex.org"
+MAX_SOURCE_IDS = 50
 
 
 def restore_abstract(index: Any) -> str | None:
@@ -27,6 +29,15 @@ def restore_abstract(index: Any) -> str | None:
     if not slots:
         return None
     return " ".join(slots[i] for i in sorted(slots))
+
+
+def _parse_date(value: Any) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def to_work(d: dict[str, Any]) -> WorkMeta | None:
@@ -47,6 +58,10 @@ def to_work(d: dict[str, Any]) -> WorkMeta | None:
         if name:
             authors.append(AuthorName(literal=name))
     year = d.get("publication_year")
+    oa = d.get("open_access") or {}
+    best = d.get("best_oa_location") or {}
+    raw_id = d.get("id")
+    is_oa = oa.get("is_oa")
     return WorkMeta(
         source="openalex",
         doi=normalize_doi(d.get("doi")),
@@ -61,6 +76,11 @@ def to_work(d: dict[str, Any]) -> WorkMeta | None:
         issn=[s for s in src.get("issn") or [] if isinstance(s, str)],
         abstract=restore_abstract(d.get("abstract_inverted_index")),
         url=loc.get("landing_page_url") or None,
+        openalex_id=raw_id.rsplit("/", 1)[-1] if isinstance(raw_id, str) and raw_id else None,
+        publication_date=_parse_date(d.get("publication_date")),
+        is_oa=is_oa if isinstance(is_oa, bool) else None,
+        oa_url=best.get("pdf_url") or oa.get("oa_url") or None,
+        landing_url=loc.get("landing_page_url") or None,
     )
 
 
@@ -107,15 +127,22 @@ class OpenAlexApi:
                 )
         return None
 
-    def iter_works(
+    def _works_filter_params(
         self,
         *,
         search: str | None,
         source_ids: list[str],
         from_date: date | None,
         to_date: date | None,
-        job: JobHandleLike | None = None,
-    ) -> Iterator[WorkMeta]:
+        search_scope: Literal["title_abstract", "all"],
+        work_types: list[str] | None,
+    ) -> dict[str, str]:
+        if len(source_ids) > MAX_SOURCE_IDS:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT,
+                f"一次最多查询 {MAX_SOURCE_IDS} 个期刊，请分批",
+                {"count": len(source_ids)},
+            )
         filters: list[str] = []
         if source_ids:
             filters.append("primary_location.source.id:" + "|".join(source_ids))
@@ -123,13 +150,42 @@ class OpenAlexApi:
             filters.append(f"from_publication_date:{from_date.isoformat()}")
         if to_date:
             filters.append(f"to_publication_date:{to_date.isoformat()}")
+        params: dict[str, str] = {}
+        # filter 值里逗号是分隔符，检索式里的逗号要先去掉
+        q = " ".join((search or "").replace(",", " ").split())
+        if search and q:
+            if search_scope == "title_abstract":
+                filters.append("title_and_abstract.search:" + q)
+            else:
+                params["search"] = search
+        if work_types:
+            filters.append("type:" + "|".join(work_types))
+        if filters:
+            params["filter"] = ",".join(filters)
+        return params
+
+    def iter_works(
+        self,
+        *,
+        search: str | None,
+        source_ids: list[str],
+        from_date: date | None,
+        to_date: date | None,
+        search_scope: Literal["title_abstract", "all"] = "title_abstract",
+        work_types: list[str] | None = None,
+        job: JobHandleLike | None = None,
+    ) -> Iterator[WorkMeta]:
+        base = self._works_filter_params(
+            search=search,
+            source_ids=source_ids,
+            from_date=from_date,
+            to_date=to_date,
+            search_scope=search_scope,
+            work_types=work_types,
+        )
         cursor: str | None = "*"
         while cursor:
-            params = {"per-page": "200", "cursor": cursor}
-            if filters:
-                params["filter"] = ",".join(filters)
-            if search:
-                params["search"] = search
+            params = {"per-page": "200", "cursor": cursor, **base}
             res = self._http.get_json(f"{BASE}/works", self._params(params))
             data = res.data if isinstance(res.data, dict) else {}
             for item in data.get("results") or []:
@@ -139,3 +195,30 @@ class OpenAlexApi:
             cursor = (data.get("meta") or {}).get("next_cursor")
             if cursor and job is not None:
                 job.check_cancelled()
+
+    def count_works(
+        self,
+        *,
+        search: str | None,
+        source_ids: list[str],
+        from_date: date | None,
+        to_date: date | None,
+        search_scope: Literal["title_abstract", "all"] = "title_abstract",
+        work_types: list[str] | None = None,
+    ) -> int:
+        base = self._works_filter_params(
+            search=search,
+            source_ids=source_ids,
+            from_date=from_date,
+            to_date=to_date,
+            search_scope=search_scope,
+            work_types=work_types,
+        )
+        res = self._http.get_json(
+            f"{BASE}/works",
+            self._params({"per-page": "1", **base}),
+            cache_ttl=timedelta(hours=1),
+        )
+        data = res.data if isinstance(res.data, dict) else {}
+        count = (data.get("meta") or {}).get("count")
+        return count if isinstance(count, int) else 0
