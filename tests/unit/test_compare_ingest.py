@@ -12,6 +12,7 @@ import pytest
 
 from papernest.core.library import Library
 from papernest.core.note_io import read_note, write_note
+from papernest.core.vocab import Vocab
 from tests.conftest import SMALL
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "compare_ingest.py"
@@ -121,3 +122,55 @@ def test_main_cli(mod: ModuleType, libs: tuple[Path, Path], tmp_path: Path) -> N
 def test_script_not_in_wheel() -> None:
     cfg = (SCRIPT.parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     assert 'packages = ["src/papernest"]' in cfg and "scripts" not in cfg.split("[tool.hatch")[1]
+
+
+JFC_VOCAB = (
+    "journals:\n"
+    "  - name: Journal of Fictional Chemistry\n"
+    "    abbr: JFC\n"
+    "    aliases: [J. Fict. Chem.]\n"
+)
+
+
+def test_journal_uses_vocab_for_abbr_vs_full_name(mod: ModuleType, tmp_path: Path) -> None:
+    vdir = tmp_path / "vocab"
+    vdir.mkdir()
+    (vdir / "journals.yaml").write_text(JFC_VOCAB, encoding="utf-8")
+    vocab = Vocab.load(vdir)
+    full = "Journal of Fictional Chemistry"
+    assert mod.compare_journal(vocab, "J. Fict. Chem.", full) == (True, "词表")
+    assert mod.compare_journal(vocab, "JFC", full) == (True, "词表")
+    # 词表里不同的两刊仍判不一致
+    (vdir / "journals.yaml").write_text(
+        JFC_VOCAB + "  - name: Imaginary Letters\n    abbr: IL\n", encoding="utf-8"
+    )
+    assert mod.compare_journal(Vocab.load(vdir), "Imaginary Letters", full) == (False, "词表")
+
+
+def test_journal_falls_back_to_name_normalization(mod: ModuleType, tmp_path: Path) -> None:
+    empty = Vocab.load(tmp_path / "no-vocab")
+    full = "Journal of Fictional Chemistry"
+    assert mod.compare_journal(empty, "Some Unlisted Journal", "some unlisted journal") == (
+        True,
+        "名称归一",
+    )
+    assert mod.compare_journal(empty, "J. Fict. Chem.", full) == (False, "名称归一")
+    assert mod.compare_journal(None, "A Journal", "A  Journal")[1] == "名称归一"
+
+
+def test_report_marks_journal_basis(
+    mod: ModuleType, libs: tuple[Path, Path], tmp_path: Path
+) -> None:
+    base = Library.open(libs[0])
+    (base.root / "vocab" / "journals.yaml").write_text(JFC_VOCAB, encoding="utf-8")
+    nb = read_note(base.note_path(A), base.config.note.sections)
+    nb.paper.journal = "Journal of Fictional Chemistry"
+    write_note(base.note_path(A), nb)
+    ev = Library.open(libs[1])
+    ne = read_note(ev.note_path(A), ev.config.note.sections)
+    ne.paper.journal = "J. Fict. Chem."
+    write_note(ev.note_path(A), ne)
+    out = tmp_path / "r.md"
+    mod.run(libs[0], libs[1], None, out)
+    sec_a = out.read_text(encoding="utf-8").split(f"## {A}")[1].split("\n## ")[0]
+    assert "一致（判据：词表）" in sec_a

@@ -28,6 +28,7 @@ from papernest.core.textsim import (
     normalize_title,
     title_similarity,
 )
+from papernest.core.vocab import Vocab
 
 TITLE_MATCH_THRESHOLD = 0.85
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +46,7 @@ class PairResult:
     pair: Pair
     metadata: dict[str, bool] = field(default_factory=dict)
     citekey_same: bool = False
+    journal_basis: str = "名称归一"  # 期刊一致性用的判据：词表 / 名称归一
 
 
 def load_notes(lib: Library) -> dict[str, Note]:
@@ -134,28 +136,45 @@ def _mark(ok: bool) -> str:
     return "一致" if ok else "**不一致**"
 
 
-def compare_metadata(b: Note, e: Note) -> dict[str, bool]:
+def compare_journal(vocab: Vocab | None, a: str | None, b: str | None) -> tuple[bool, str]:
+    """期刊是否一致，并返回所用判据。
+
+    两边都能被基准库词表认出时按词表键比（缩写与全名因此算同一刊）；
+    任一边词表认不出才退回名称归一，避免词表缺项时把同名期刊误判为不一致。
+    """
+    a, b = a or "", b or ""
+    if vocab is not None and vocab.journal(a) is not None and vocab.journal(b) is not None:
+        return vocab.journal_key(a) == vocab.journal_key(b), "词表"
+    return normalize_journal_name(a) == normalize_journal_name(b), "名称归一"
+
+
+def compare_metadata(b: Note, e: Note, vocab: Vocab | None = None) -> tuple[dict[str, bool], str]:
     bp, ep = b.paper, e.paper
     bd, ed = _doi_key(bp.doi), _doi_key(ep.doi)
-    bj = normalize_journal_name(bp.journal or "")
-    ej = normalize_journal_name(ep.journal or "")
+    journal_ok, basis = compare_journal(vocab, bp.journal, ep.journal)
     return {
         "title": normalize_title(bp.title) == normalize_title(ep.title),
         "year": bp.year == ep.year,
-        "journal": bj == ej,
+        "journal": journal_ok,
         "doi": bd == ed,
-    }
+    }, basis
 
 
 def render_pair(
-    pair: Pair, base: Note | None, ev: Note, base_lib: Library, eval_lib: Library
+    pair: Pair,
+    base: Note | None,
+    ev: Note,
+    base_lib: Library,
+    eval_lib: Library,
+    vocab: Vocab | None = None,
 ) -> tuple[list[str], PairResult | None]:
     lines = [f"## {pair.eval}", ""]
     how = {"map": "对应表", "doi": "自动：按 DOI 对上", "title": "自动：按标题相似度对上"}
     if base is None:
         lines += ["基准库里没有对应的笔记（未对上）。", ""]
         return lines, None
-    res = PairResult(pair, compare_metadata(base, ev), pair.base == pair.eval)
+    meta, basis = compare_metadata(base, ev, vocab)
+    res = PairResult(pair, meta, pair.base == pair.eval, basis)
     bp, ep = base.paper, ev.paper
     sim = title_similarity(bp.title, ep.title)
     lines += [
@@ -167,7 +186,7 @@ def render_pair(
         f"（相似度 {sim:.2f}） |",
         f"| year | {bp.year} | {ep.year} | {_mark(res.metadata['year'])} |",
         f"| journal | {_cell(bp.journal or '')} | {_cell(ep.journal or '')} |"
-        f" {_mark(res.metadata['journal'])} |",
+        f" {_mark(res.metadata['journal'])}（判据：{res.journal_basis}） |",
         f"| doi | {_cell(bp.doi or '')} | {_cell(ep.doi or '')} | {_mark(res.metadata['doi'])} |",
         f"| citekey | {pair.base} | {pair.eval} | {_mark(res.citekey_same)} |",
         "",
@@ -225,6 +244,7 @@ def build_report(
     base: dict[str, Note],
     ev: dict[str, Note],
 ) -> str:
+    vocab = Vocab.load(base_lib.root / "vocab")
     body: list[str] = []
     results: list[PairResult] = []
     for p in pairs:
@@ -235,7 +255,7 @@ def build_report(
         if p.base and b is None and p.how == "map":
             body += [f"## {p.eval}", "", f"对应表里的基准 citekey `{p.base}` 在基准库不存在。", ""]
             continue
-        lines, res = render_pair(p, b, ev[p.eval], base_lib, eval_lib)
+        lines, res = render_pair(p, b, ev[p.eval], base_lib, eval_lib, vocab)
         body += lines
         if res:
             results.append(res)
