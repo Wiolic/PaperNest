@@ -80,7 +80,7 @@ papernest/                      仓库根
 | `crossref` `openalex` `unpaywall` | 基于共享的 `http` 模块（httpx、礼貌限速、磁盘缓存到 `.papernest/cache/`）。联系邮箱从配置读，默认不带。 |
 | `pdf_text` | PDF 文本抽取（pypdfium2）与 docx 文本抽取。返回文本 + 是否疑似扫描件。 |
 | `secrets` | 通过 `keyring` 读写系统凭据库。环境变量 `PAPERNEST_LLM_API_KEY` 优先。任何地方都不把密钥写入库目录、日志或任务记录。 |
-| `browser` | Playwright 驱动系统自带 Edge（`channel="msedge"`，持久化用户目录在 `.papernest/browser/`）。只提供"打开登录窗口""带会话取回一个 URL 的 PDF"两件事。阶段 8 实现，规格见 08。 |
+| `browser` | Playwright 驱动系统自带 Edge（`channel="msedge"`，有界面，持久化用户目录在 `.papernest/browser/profile`）。只提供"打开登录窗口"与"按 DOI 取回一篇 PDF"两件事；后者可读页面声明的 PDF 地址、按包内出版商规则点击下载按钮（阶段 8 用户裁定允许），遇人机验证或登录失效交还用户。不做任何伪装或绕过（无 stealth、不改 UA/指纹、不解验证码、不碰密码），细则见 `specs/08-discovery.md` 第 7 节。 |
 | `base` | 各适配器的 Protocol 与返回数据类（`WorkMeta`、`PdfText`、`OaResult`、`UsageRecord` …），服务层与测试替身都以它为准。 |
 | `http` | 共享 HTTP 客户端：httpx、按主机的最小请求间隔、磁盘缓存、User-Agent。 |
 
@@ -113,6 +113,7 @@ papernest/                      仓库根
 | 422 | `note_invalid`、`citekey_invalid`、`config_invalid`、`invalid_argument` |
 | 421 | `bad_host`（阶段 6 新增：`Host` 头不是本机地址） |
 | 423 | `locked` |
+| 429 | `rate_limited`（阶段 8 新增：机构下载今日额度已用完时单独发起的请求） |
 | 501 | `not_supported` |
 | 502 | `external_service`、`llm_output_invalid`、`credentials_invalid` |
 - 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送。
@@ -128,6 +129,7 @@ papernest/                      仓库根
 ### MCP
 
 - 官方 `mcp` Python SDK，stdio 传输。工具与 CLI 命令一一对应，返回结构化 JSON。破坏性工具同样有 `apply` 参数，默认 false。
+- 阶段 8：MCP 不能发起机构下载、不能开登录窗口或清除浏览器会话（需用户在场看着窗口）；agent 可查新、勾选待下载、下载开放获取文献。
 
 ### Web
 

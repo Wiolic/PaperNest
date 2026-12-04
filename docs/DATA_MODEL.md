@@ -19,14 +19,15 @@
   vocab/characterization.yaml 表征方法规范名与别名
   vocab/discovery.yaml       查新领域定义与分类规则
   inbox/                     待入库文件
-  exports/                   导出物（bib、RIS、docx、xlsx、可读版笔记…），可随时删除
+  exports/                   导出物（bib、RIS、docx、xlsx、可读版笔记…），可随时删除；查新清单在 exports/discovery/（阶段 8）
   .papernest/
     index.db                 可重建索引
     state.db                 运行状态（不可重建）
     cache/                   HTTP 缓存
     trash/<时间戳>-<操作>/   回收区
     backups/<时间戳>/        格式迁移前的自动备份
-    browser/                 机构登录用的浏览器会话目录
+    browser/                 机构登录用的浏览器会话目录（阶段 8：profile/ 为 Edge 配置目录，downloads/ 为临时下载目录）；
+                             含会话 cookie，不进任何导出、备份、回收区
     logs/
     lock                     库级写锁文件
 ```
@@ -82,9 +83,21 @@ sections = [
 [network]
 contact_email = ""            # 可选，用于 Crossref/OpenAlex/Unpaywall 的礼貌池
 
+[discovery]                   # 阶段 8
+overlap_days = 60             # 增量查新从"水位 − overlap_days"开始（OpenAlex 收录滞后）
+max_results_per_query = 2000  # 单条检索式一次运行最多取多少条
+title_duplicate_threshold = 0.90
+
 [acquire]
 min_interval_seconds = 20     # 机构下载两次请求的最小间隔
-daily_limit = 50
+daily_limit = 50              # 每本地日机构请求上限（失败也计）
+institutional = false         # 阶段 8：机构下载总开关
+login_url = ""                # 阶段 8：学校统一认证 / 图书馆入口页
+jitter_seconds = 10           # 阶段 8：间隔上再加 0–jitter 秒随机等待
+batch_limit = 20              # 阶段 8：一次排队上限
+per_host_hourly_limit = 10    # 阶段 8：同一出版商主机每小时上限
+challenge_wait_minutes = 5    # 阶段 8：等用户处理人机验证的时长
+max_pdf_mb = 100              # 阶段 8：单个下载文件上限
 ```
 
 API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。
@@ -227,14 +240,26 @@ methods:
 收编为 `unreviewed` 的表征方法与 tags、journals 的待确认项一样**照常参与归一**（下次归一时笔记里的原文会映射到它），只是 doctor 列为待确认，等用户确认、改名或删除。
 
 ```yaml
-# vocab/discovery.yaml
+# vocab/discovery.yaml（阶段 8 正式定义，见 specs/08-discovery.md 第 2.1 节）
 fields:
-  - name: PEM催化剂
-    queries: ["iridium oxygen evolution", "ruthenium oxide PEM water electrolysis", "acidic OER catalyst"]
-    journals: top          # top = journals.yaml 里 top: true 的全部；或显式列表
-    categories:            # 按标题正则粗分类，先命中先得；都不中为 Unclear
-      - { name: Ir-based, pattern: "(?i)\\b(iridium|IrO|Ir-)" }
+  - name: PEM催化剂          # 即 scan_watermarks.field，库内唯一
+    description: ""
+    queries: ["iridium oxygen evolution acidic", "low-iridium PEM water electrolysis", "acidic OER catalyst"]
+    journals: top            # top = journals.yaml 里 top: true 的全部；或显式列表（全名/缩写/别名）
+    backfill_years: 5        # 无水位或回溯模式时回溯的整年数（含当年），默认 5
+    search_scope: title_abstract   # title_abstract（默认）| all
+    work_types: [article, review]  # OpenAlex type 白名单，默认如此
+    categories:              # 自上而下，第一条 patterns 全部命中的胜出；都不中为 Unclear
+      - { name: Ir-Ru-mixed, patterns: ["(?<![A-Za-z])(Ir|(?i:iridium))(?![a-z])", "(?<![A-Za-z])(Ru|(?i:ruthenium))(?![a-z])"] }
+      - { name: Ir-based, pattern: "(?<![A-Za-z])(Ir|(?i:iridium))(?![a-z])" }   # pattern 是只有一条的简写
+    classify_on: title       # title（默认）| title_abstract
+    authors: []              # 预留，阶段 8 不实现
+source_overrides: {}         # 可选：期刊名 → OpenAlex source id
 ```
+
+- 阶段 8 之前没有代码读写过此文件（迁移只写出 `fields: []`），这里是第一次正式定义，**不递增 `format_version`**（见第 10 节）。除 `name`、`queries`、`journals` 外的键都可省略、取上面的默认值。
+- 由 `core.vocab.load_discovery` / `save_discovery` 读写，不属于 `Vocab` 对象，`Vocab.save()` 不碰它。
+- `pattern` 与 `patterns` 二选一；正则长度 ≤ 300 且必须能编译；类名不得为 `Unclear`；领域名唯一。
 
 `prefixes` 的元素也可以是纯字符串（等同于 `aliases: []`），读入时接受两种写法，写出一律用映射形式。前缀后可跟空格、连字符或直接粘连（中文前缀常见"原位Raman"）；归一化输出 `<规范前缀> <规范方法名>`。
 
@@ -296,8 +321,26 @@ extract_cache(sha256 TEXT, prompt_version TEXT, model TEXT,     -- LLM 抽取结
               result_json, at, PRIMARY KEY (sha256, prompt_version, model))
 scan_watermarks(field TEXT PRIMARY KEY, last_scanned TEXT, history_json)
 wanted(id TEXT PRIMARY KEY, doi, title, journal, year, category, source_field,
-       status,                                          -- wanted|downloaded|ingested|failed|dismissed
-       detail, created_at, updated_at)                  -- 查新产出的"待下载"清单
+       status,                                          -- wanted|downloading|downloaded|ingested|failed|dismissed（downloading 为阶段 8 新增）
+       detail, created_at, updated_at,                  -- 查新产出的"待下载"清单
+       openalex_id, authors_json, landing_url, oa_url,  -- 以下为阶段 8 新增列
+       source_run, attempts INT DEFAULT 0, last_attempt_at,
+       failure_reason,                                  -- acquire_log.outcome 的值，或 no_route、missing_file
+       inbox_path, sha256, citekey)
+discovery_runs(id TEXT PRIMARY KEY, field, mode,        -- 阶段 8；mode: backfill|incremental
+               from_date, to_date, params_json, job_id, status,
+               progress_json, counts_json, warnings_json, started_at, finished_at)
+discovery_hits(run_id, key,                             -- 阶段 8；key = "doi:<doi>" 或 "openalex:<W…>"
+               doi, openalex_id, title, authors_json, journal, year INT, publication_date,
+               category, status,                        -- new|in_library|in_inbox|excluded|wanted|dismissed
+               matched_citekey, matched_by, similarity REAL, wanted_id, first_seen_run,
+               queries_json, is_oa INT, oa_url, landing_url, abstract,
+               PRIMARY KEY (run_id, key))
+acquire_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at,   -- 阶段 8：每次 OA 下载与机构请求一行，日限额据此计
+            job_id, wanted_id, route,                   -- route: oa|institutional
+            host, method,                               -- method: direct|meta|template|click|user
+            outcome,                                    -- ok|not_pdf|too_large|not_found|login_required|no_access|challenge|no_pdf_link|timeout|network|mismatch
+            http_status INT, bytes INT, detail)         -- detail 不含 cookie、令牌、URL 查询串
 llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
 task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performance / regenerate 的续跑标记
            outcome TEXT, detail TEXT, at TEXT,          -- outcome: done|empty|error
@@ -306,6 +349,8 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
 
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
 - `review_items.kind` 的 `needs_ocr`：疑似扫描件，抽不出文字。
+- `wanted.status` 的 `downloading` 是任务占用标记，`detail` 为 job_id；占用它的任务已不在运行时视为 `wanted`（同 `ingest_ledger.in_progress`）。
+- `scan_watermarks.history_json` 的元素：旧格式 `{date, journals, note}`；阶段 8 起追加的元素另有可选键 `run_id, mode, from_date, to_date, counts`。读时全部按可选处理。
 
 ## 9. Word 文档内的引用（v1 约定，细节见阶段 10 规格）
 
@@ -321,3 +366,4 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
 - 例外：`state.db` 的**纯增量**改动（新表、给已有表加可空列、给枚举型文本列新增取值）不递增 `format_version`，只递增 state 自己的 `schema_version`，由 `State` 打开时自动补建（`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`）。删列、改列含义、删除枚举取值仍按上一条处理。
 - 例外：`papernest.toml` 新增**带默认值**的配置键（如 `max_si_chars`、`max_upload_mb`）不递增 `format_version`：缺这个键的旧文件按默认值读。删除键或改键含义仍按第一条处理。
 - `index.db` 的任何改动只递增其 `schema_version`（不符即重建），不算格式改动。
+- 例外（阶段 8，一次性）：`vocab/discovery.yaml` 在阶段 8 首次被代码读写，其新增键全部可选、旧内容 `fields: []` 仍合法，因此第一次定义它不递增 `format_version`。此后对它的改动按第一条处理。
