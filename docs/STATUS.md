@@ -19,6 +19,7 @@
 - **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。
 - **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。
 - **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。
+- **阶段 8 规格已写好**（2026-12-05，架构档，已合并到 main）：`docs/specs/08-discovery.md`，DATA_MODEL 第 1、2、5、8、10 节与 ARCHITECTURE 第 5、7 节已同步改（标"阶段 8"），见下方"阶段 8 规格（并行分支 stage8-spec）"。阶段 8 执行排在阶段 7 之后或与其第三、四段并行，三入口段须等阶段 7 第五段合并后再做。
 - **阶段 7 第四段已完成**（2026-12-05，同一会话续做）：第 2 节引文献、第 3 节主题综述（含 docx），只到服务层；P06、P07、P08 已审读通过（四个 prompt 模块全部审完）。见下方"阶段 7 第四段"。下一步是第五段（第 8 节三入口补齐 + 对照测试）。
 - **阶段 7 第五段前半已完成（并行分支 `stage7-interfaces`，未合并）**（2026-12-05）：选择器 CLI 选项组、导出与维护的三入口；cite、topic、regenerate、perf 四行留给合并后补，见下方"阶段 7 第五段前半"。
 
@@ -58,6 +59,7 @@
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
+- 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
 
@@ -120,6 +122,32 @@
 10. Markdown 渲染：`# 主题名`、`## 分类`、小结段、`### 要点`、`- 要点 [[a]] [[b]]`，趋势节、末尾"资料不足、观点分歧与数据缺口"节。**接受**。
 11. `check_topic` 认所有 `[[x]]`（含 `|`、`#` 形态），主题间链接也会报缺失；doctor 只认 citekey 形态。`list_topics` 只列顶层，maintenance 的 `topic_files` 递归。**暂接受**，口径差异第五段统一（topics 不建子目录，统一成顶层即可）。
 12. docx 细节（citekey run 保留 `[[ ]]`、`---` 用段落下边框、`>` 缩进斜体灰色、标题样式也设微软雅黑并去主题字体）。**接受**。
+
+### 阶段 8 规格（并行分支 stage8-spec，架构档，2026-12-05）
+
+在独立 worktree 写，只改文档，不碰代码。用户指定的分支名是 `stage8-spec`，实际会话所在分支为 `claude/stage8-discovery-spec-6ddc58`，合并时以后者为准。
+
+- 新增 `docs/specs/08-discovery.md`：OpenAlex 查新（期刊 × 时间窗 × 多条检索式，`title_and_abstract` 检索）、扫描水位（增量从水位回退 60 天，因为 OpenAlex 收录滞后且 `from_created_date` 要付费 key）、去重六档（dismissed → 库内 → 台账 excluded → inbox/待入库 → wanted → new）、查新记录与 xlsx/summary 导出（R39 格式）、待下载清单、Unpaywall OA 下载、机构下载（Playwright + 系统 Edge）、下载校验（魔数、大小、DOI/标题核对防错文）、下载后进 `inbox/acquired-<日期>/` 并自动起入库任务、`reconcile_wanted` 状态回写、三入口表、测试、★ 验收、6 段切分。
+- DATA_MODEL：`discovery.yaml` 正式定义（`pattern`/`patterns` AND 语义、按元素符号词边界的默认 Ir/Ru 正则）、`[discovery]` 与 `[acquire]` 新键、state 新表 `discovery_runs`/`discovery_hits`/`acquire_log`、`wanted` 新列与 `downloading` 状态、`history_json` 新可选键；第 10 节加一次性例外：`discovery.yaml` 首次定义不升 `format_version`。
+- ARCHITECTURE：`browser` 适配器职责扩到"按出版商规则点击下载"并写明不做的事；错误码表加 429 `rate_limited`；MCP 不能发起机构下载。
+
+用户本次裁定（规格第 0 节）：
+
+1. 机构登录：独立的系统 Edge 窗口、Playwright 持久化配置目录、用户自己登录，软件不经手密码（同 PLAN）。
+2. 页面自动化：**允许自动点击下载按钮**，但要降低风控。规格把"降低风控"限定为少量、慢速、可见、单标签页、两跳以内、遇验证即停交还用户；明确不用 stealth、不改 UA/指纹、不解验证码、不换 IP、不 headless，并加一条源码文本测试防止以后引入。
+3. 频率：20 s + 0–10 s 抖动、每天 50、每主机每小时 10、单批 20；可排队；验证码/登录失效/连续 3 次失败整批暂停。
+4. 候选进 wanted：用户或 agent 勾选后才进；"不要"的记 `dismissed`，以后不再提示。
+
+查到的事实（供验收用）：
+
+- 新库 `scan_watermarks` 只有一行 `PEM催化剂`，`last_scanned = 2026-07-20`，history 一条，期刊 11 本；`vocab/discovery.yaml` 是 `fields: []`，`wanted` 表为空。
+- 旧库 `exports/` 有两份查新清单（PEM催化剂近 5 年扩充、Ir 基 2025 年后新文章），各 8 条、全部带 DOI；其中 9 个 DOI 已在新库，7 个不在。★ 验收以"这 16 个 DOI 全部被新查新命中"为硬判据。
+
+相对 `PLAN.md` 的调整：PLAN 写"用户发起、逐篇下载"；按本次裁定改为"用户发起、可排队多篇、逐篇按间隔下载、单批 ≤ 20"。"贴搜索文字 → LLM 抽候选"后备入口（P09/P10）本阶段不做，只保留"贴 DOI 列表"。
+
+留给以后：按课题组/作者检索（`authors` 键已预留）、SI 自动下载、定时自动查新、出版商规则的逐家校准（验收只校准用到的那一家）。
+
+踩的坑：新 worktree 里 `tests/unit/test_index.py::test_search_fulltext_opt_in` 失败（1044 过 1 败），原因是 `tests/fixtures/library_small/text/` 是空目录、git 不跟踪，主目录里碰巧有这个空目录所以一直没暴露。与本分支的文档改动无关；下一个执行段顺手修（给该目录加 `.gitkeep`，或让测试自己 `mkdir`）。
 
 ### 阶段 7 第三段（架构档指挥执行子代理，2026-12-05）
 
