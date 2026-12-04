@@ -21,19 +21,24 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from papernest.core import citekey as citekey_rules
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import (
     CommitItem,
     HookItem,
     Library,
+    MoveItem,
     TrashItem,
     TrashWriteItem,
     WriteItem,
 )
-from papernest.core.models import PERFORMANCE_COLUMNS, Note
+from papernest.core.models import PERFORMANCE_COLUMNS, Note, is_valid_doi
 from papernest.core.note_io import dump_note, read_note
 from papernest.core.state import LedgerEntry
+from papernest.core.vocab import Vocab
+from papernest.services import doctor, si_pairing
 from papernest.services.context import ServiceContext
+from papernest.services.papers import PaperSelection, select_papers
 
 _log = logging.getLogger(__name__)
 
@@ -516,4 +521,636 @@ def apply_restore(ctx: ServiceContext, plan: RestorePlan) -> RestoreResult:
     )
 
 
-# ==== 7.2–7.5 由 B 段在此之后追加 ====
+# ==== B 段共用：引用改写 ====
+
+
+class MoveRec(BaseModel):
+    src: str  # 相对库根，正斜杠
+    dest: str
+
+
+class RenamePair(BaseModel):
+    old: str
+    new: str
+
+
+class RenameItem(BaseModel):
+    old: str
+    new: str
+    moves: list[MoveRec]  # 笔记、主文件、SI、全文缓存
+    ledger_sha256: list[str] = Field(default_factory=list)
+    performance_row_ids: list[str] = Field(default_factory=list)
+
+
+class VocabChange(BaseModel):
+    journal: str
+    old_abbr: str
+    new_abbr: str
+
+
+def _dedup(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+def _swap_stem(rel: str, old: str, new: str) -> str:
+    """`papers/<old>_SI2.pdf` → `papers/<new>_SI2.pdf`；文件名都以 citekey 起头。"""
+    head, _, name = rel.rpartition("/")
+    return (head + "/" if head else "") + new + name[len(old) :]
+
+
+def _map_si_names(names: list[str], old: str, new: str) -> list[str]:
+    return [new + n[len(old) :] if n.startswith(f"{old}_SI") else n for n in names]
+
+
+def _topic_texts(lib: Library) -> dict[str, str]:
+    return {
+        rel_posix(lib, p): p.read_bytes().decode("utf-8", errors="replace")
+        for p in topic_files(lib)
+    }
+
+
+def _revise_note(
+    note: Note,
+    mapping: Mapping[str, str],
+    *,
+    own: str | None = None,
+    si_files: list[str] | None = None,
+    **paper_updates: object,
+) -> Note:
+    """按 mapping 改 related 与正文 `[[ck]]`（整词匹配）；own 为本篇新 citekey，related 去掉它。"""
+    related = _dedup([mapping.get(r, r) for r in note.paper.related])
+    if own is not None:
+        related = [r for r in related if r != own]
+    updates: dict[str, object] = {"related": related, **paper_updates}
+    if own is not None:
+        updates["citekey"] = own
+    if si_files is not None:
+        updates["si_files"] = si_files
+    sections = [
+        sec.model_copy(update={"content": rewrite_wikilinks(sec.content, mapping)})
+        for sec in note.sections
+    ]
+    return Note(paper=note.paper.model_copy(update=updates), sections=sections)
+
+
+def _perf_rename(rows: list[dict[str, str]], mapping: Mapping[str, str]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for r in rows:
+        r = dict(r)
+        ck = r.get("citekey", "")
+        if ck in mapping:
+            new = mapping[ck]
+            r["citekey"] = new
+            rid = r.get("row_id", "")
+            if rid.startswith(f"{ck}#"):
+                r["row_id"] = new + rid[len(ck) :]
+        out.append(r)
+    return out
+
+
+def _need_note(ctx: ServiceContext, notes: dict[str, Note], ck: str) -> Note:
+    lib = ctx.library
+    if not lib.note_path(ck).is_file():
+        raise PaperNestError(ErrorCode.CITEKEY_NOT_FOUND, f"找不到文献：{ck}", {"citekey": ck})
+    if ck not in notes:  # 笔记存在但读不进来：直接把原因抛出去，不对它动手
+        read_note(lib.note_path(ck), lib.config.note.sections)
+    return notes[ck]
+
+
+def _stale() -> PaperNestError:
+    return PaperNestError(
+        ErrorCode.INVALID_ARGUMENT, "库在预览之后发生了变化，请重新预览后再执行。"
+    )
+
+
+# ==== 7.2 改名、7.3 换期刊缩写 ====
+
+
+class RenamePlan(BaseModel):
+    renames: list[RenameItem]
+    note_edits: list[str]  # 内容要改（related / 正文引用）的其他笔记
+    topic_edits: list[str]  # 正文里 [[old]] 要改的 topics 文件
+    vocab: VocabChange | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class RenameResult(BaseModel):
+    renamed: list[RenamePair]
+    notes_edited: list[str]
+    topics_edited: list[str]
+    performance_rows: int
+    ledger_rows: int
+    vocab_changed: bool = False
+
+
+def _build_rename(
+    ctx: ServiceContext, pairs: list[tuple[str, str]], vocab: VocabChange | None = None
+) -> RenamePlan:
+    lib = ctx.library
+    mapping = dict(pairs)
+    notes, warnings = load_notes(ctx)
+    taken = {k.casefold() for k in lib.list_citekeys()}
+    fresh_new: set[str] = set()
+    _, perf_rows = read_performance(lib)
+    ledger = ctx.state.ledger_list()
+    items: list[RenameItem] = []
+    for old, new in pairs:
+        citekey_rules.validate(old)
+        citekey_rules.validate(new)
+        if old == new:
+            raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "新旧 citekey 相同", {"citekey": old})
+        _need_note(ctx, notes, old)
+        if new.casefold() in taken or new.casefold() in fresh_new or lib.files_of(new):
+            raise PaperNestError(
+                ErrorCode.CITEKEY_EXISTS, f"citekey 已存在（不区分大小写）：{new}", {"citekey": new}
+            )
+        fresh_new.add(new.casefold())
+        items.append(
+            RenameItem(
+                old=old,
+                new=new,
+                moves=[
+                    MoveRec(src=rel_posix(lib, f), dest=_swap_stem(rel_posix(lib, f), old, new))
+                    for f in lib.files_of(old)
+                ],
+                ledger_sha256=[r.sha256 for r in ledger if r.citekey == old],
+                performance_row_ids=[r["row_id"] for r in perf_rows if r.get("citekey") == old],
+            )
+        )
+    note_edits = [
+        ck for ck, n in notes.items() if ck not in mapping and _revise_note(n, mapping) != n
+    ]
+    topic_edits = [
+        rel for rel, text in _topic_texts(lib).items() if rewrite_wikilinks(text, mapping) != text
+    ]
+    return RenamePlan(
+        renames=items,
+        note_edits=note_edits,
+        topic_edits=topic_edits,
+        vocab=vocab,
+        warnings=warnings,
+    )
+
+
+def _rename_steps(ctx: ServiceContext, plan: RenamePlan) -> list[CommitItem]:
+    lib = ctx.library
+    mapping = {i.old: i.new for i in plan.renames}
+    steps: list[CommitItem] = []
+
+    fields, perf_rows = read_performance(lib)
+    renamed_rows = _perf_rename(perf_rows, mapping)
+    if renamed_rows != perf_rows:
+        steps.append(
+            WriteItem(lib.root / "data" / "performance.csv", render_csv(fields, renamed_rows), True)
+        )
+    for rel in plan.topic_edits:
+        path = lib.root / rel
+        text = path.read_bytes().decode("utf-8", errors="replace")
+        steps.append(WriteItem(path, rewrite_wikilinks(text, mapping).encode("utf-8"), True))
+
+    notes, _ = load_notes(ctx)
+    for ck in plan.note_edits:
+        steps.append(
+            WriteItem(lib.note_path(ck), dump_note(_revise_note(notes[ck], mapping)).encode(), True)
+        )
+    for item in plan.renames:
+        for mv in item.moves:  # 笔记排在每篇最前：先挪附件，笔记最后改写并改名
+            if not mv.src.startswith("notes/"):
+                steps.append(MoveItem(lib.root / mv.src, lib.root / mv.dest))
+        note = notes[item.old]
+        revised = _revise_note(
+            note,
+            mapping,
+            own=item.new,
+            si_files=_map_si_names(note.paper.si_files, item.old, item.new),
+        )
+        steps.append(WriteItem(lib.note_path(item.old), dump_note(revised).encode(), True))
+        steps.append(MoveItem(lib.note_path(item.old), lib.note_path(item.new)))
+
+    rows = [r for r in ctx.state.ledger_list() if r.citekey in mapping]
+    if rows:
+        steps.append(
+            ledger_hook(
+                ctx,
+                rows,
+                lambda r: (r.outcome, mapping.get(r.citekey or "", r.citekey), r.detail),
+                "台账 citekey 改名",
+            )
+        )
+    if plan.vocab is not None:
+        steps.extend(_vocab_steps(ctx, plan.vocab))
+    return steps
+
+
+def _vocab_steps(ctx: ServiceContext, change: VocabChange) -> list[CommitItem]:
+    old_vocab = ctx.vocab
+    new_vocab = old_vocab.clone()
+    new_vocab.rename_journal_abbr(change.old_abbr, change.new_abbr)
+    path = ctx.library.root / "vocab" / "journals.yaml"
+    return [
+        WriteItem(path, new_vocab.render_journals().encode("utf-8"), path.is_file()),
+        _vocab_memory_hook(ctx, old_vocab, new_vocab),
+    ]
+
+
+def _vocab_memory_hook(ctx: ServiceContext, old: Vocab, new: Vocab) -> HookItem:
+    def do() -> None:
+        ctx.vocab = new
+
+    def undo() -> None:
+        ctx.vocab = old
+
+    return HookItem("词表载入内存", do, undo)
+
+
+def _rename_result(ctx: ServiceContext, plan: RenamePlan) -> RenameResult:
+    return RenameResult(
+        renamed=[RenamePair(old=i.old, new=i.new) for i in plan.renames],
+        notes_edited=plan.note_edits,
+        topics_edited=plan.topic_edits,
+        performance_rows=sum(len(i.performance_row_ids) for i in plan.renames),
+        ledger_rows=sum(len(i.ledger_sha256) for i in plan.renames),
+        vocab_changed=plan.vocab is not None,
+    )
+
+
+def plan_rename(ctx: ServiceContext, old: str, new: str) -> RenamePlan:
+    return _build_rename(ctx, [(old, new)])
+
+
+def apply_rename(ctx: ServiceContext, plan: RenamePlan) -> RenameResult:
+    return _apply_rename_plan(
+        ctx, plan, lambda: _build_rename(ctx, _pairs(plan), plan.vocab), "rename"
+    )
+
+
+def _pairs(plan: RenamePlan) -> list[tuple[str, str]]:
+    return [(i.old, i.new) for i in plan.renames]
+
+
+def _apply_rename_plan(
+    ctx: ServiceContext, plan: RenamePlan, rebuild: Callable[[], RenamePlan], operation: str
+) -> RenameResult:
+    with ctx.library.write_lock():
+        if rebuild() != plan:
+            raise _stale()
+        run_txn(ctx, _rename_steps(ctx, plan), operation)
+    return _rename_result(ctx, plan)
+
+
+def _journal_papers(lib: Library, old_abbr: str) -> list[str]:
+    rx = re.compile(rf"^(\d{{4}})-{re.escape(old_abbr)}-(.+)$")  # 只认第二段，不碰标题片段
+    return [ck for ck in lib.list_citekeys() if rx.match(ck)]
+
+
+def _build_rename_journal(ctx: ServiceContext, old_abbr: str, new_abbr: str) -> RenamePlan:
+    old_abbr, new_abbr = old_abbr.strip(), new_abbr.strip()
+    if old_abbr == new_abbr:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "新旧缩写相同", {"abbr": old_abbr})
+    journal = ctx.vocab.clone().rename_journal_abbr(old_abbr, new_abbr)  # 在副本上校验
+    pairs = [
+        (ck, ck.replace(f"-{old_abbr}-", f"-{new_abbr}-", 1))
+        for ck in _journal_papers(ctx.library, old_abbr)
+    ]
+    return _build_rename(
+        ctx, pairs, VocabChange(journal=journal, old_abbr=old_abbr, new_abbr=new_abbr)
+    )
+
+
+def plan_rename_journal_abbr(ctx: ServiceContext, old_abbr: str, new_abbr: str) -> RenamePlan:
+    return _build_rename_journal(ctx, old_abbr, new_abbr)
+
+
+def apply_rename_journal_abbr(ctx: ServiceContext, plan: RenamePlan) -> RenameResult:
+    if plan.vocab is None:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "这不是换期刊缩写的预览")
+    v = plan.vocab
+    return _apply_rename_plan(
+        ctx, plan, lambda: _build_rename_journal(ctx, v.old_abbr, v.new_abbr), "rename-journal-abbr"
+    )
+
+
+# ==== 7.4 合并 ====
+
+_VERIFY_CODES = frozenset({"si_mismatch", "dangling_related", "dangling_topic_ref"})
+_SI_NAME_RE = re.compile(r"^(?P<ck>.+)_SI(?P<n>\d*)\.[A-Za-z0-9]+$")
+
+
+class MergePlan(BaseModel):
+    winner: str
+    loser: str
+    doi_from_loser: str | None = None
+    keywords_from_loser: list[str] | None = None
+    si_moves: list[MoveRec]  # loser 的 SI → winner 的下一个 SI 名
+    si_files_after: list[str]  # 合并后 winner 的 si_files
+    trash_files: list[str]  # loser 其余文件，进回收区
+    note_edits: list[str]
+    topic_edits: list[str]
+    ledger_sha256: list[str] = Field(default_factory=list)
+    performance_row_map: dict[str, str] = Field(default_factory=dict)  # 旧 row_id → 新 row_id
+    warnings: list[str] = Field(default_factory=list)
+
+
+class MergeResult(BaseModel):
+    winner: str
+    loser: str
+    trash_id: str
+    si_files: list[str]
+    doi_taken: bool
+    keywords_taken: bool
+    notes_edited: list[str]
+    topics_edited: list[str]
+
+
+def _row_seq(row_id: str, ck: str) -> int:
+    head, _, tail = row_id.rpartition("#")
+    return int(tail) if head == ck and tail.isdigit() else 0
+
+
+def _build_merge(ctx: ServiceContext, winner: str, loser: str) -> MergePlan:
+    lib = ctx.library
+    citekey_rules.validate(winner)
+    citekey_rules.validate(loser)
+    if winner == loser:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "winner 与 loser 不能是同一篇")
+    notes, warnings = load_notes(ctx)
+    w = _need_note(ctx, notes, winner).paper
+    l_ = _need_note(ctx, notes, loser).paper
+
+    doi = l_.doi if (not is_valid_doi(w.doi) and is_valid_doi(l_.doi)) else None
+    kws = list(l_.keywords) if (not w.keywords and l_.keywords) else None
+
+    # loser 的 SI 以磁盘为准；笔记里列出但不存在的名字无从搬，丢弃并提醒
+    loser_si = lib.si_files(loser)
+    for name in l_.si_files:
+        if name not in {p.name for p in loser_si}:
+            warnings.append(f"{loser} 的 si_files 列出 {name}，但文件不存在，已忽略")
+    seqs = [
+        int(m.group("n") or 1)
+        for n in [*(p.name for p in lib.si_files(winner)), *w.si_files]
+        if (m := _SI_NAME_RE.match(n)) and m.group("ck") == winner
+    ]
+    nxt = max(seqs, default=0) + 1
+    si_moves: list[MoveRec] = []
+    new_names: list[str] = []
+    for i, f in enumerate(loser_si):
+        dest = si_pairing.si_name(winner, nxt + i, f.suffix)
+        si_moves.append(MoveRec(src=rel_posix(lib, f), dest=f"papers/{dest}"))
+        new_names.append(dest)
+    moved_src = {m.src for m in si_moves}
+    trash_files = [
+        rel_posix(lib, f) for f in lib.files_of(loser) if rel_posix(lib, f) not in moved_src
+    ]
+
+    mapping = {loser: winner}
+    note_edits = [
+        ck for ck, n in notes.items() if ck not in (winner, loser) and _revise_note(n, mapping) != n
+    ]
+    topic_edits = [
+        rel for rel, text in _topic_texts(lib).items() if rewrite_wikilinks(text, mapping) != text
+    ]
+    _, perf_rows = read_performance(lib)
+    top = max(
+        (_row_seq(r.get("row_id", ""), winner) for r in perf_rows if r.get("citekey") == winner),
+        default=0,
+    )
+    perf_map: dict[str, str] = {}
+    for r in perf_rows:
+        if r.get("citekey") == loser:
+            top += 1
+            perf_map[r["row_id"]] = f"{winner}#{top}"
+    return MergePlan(
+        winner=winner,
+        loser=loser,
+        doi_from_loser=doi,
+        keywords_from_loser=kws,
+        si_moves=si_moves,
+        si_files_after=_dedup([*w.si_files, *new_names]),
+        trash_files=trash_files,
+        note_edits=note_edits,
+        topic_edits=topic_edits,
+        ledger_sha256=[r.sha256 for r in ctx.state.ledger_list() if r.citekey == loser],
+        performance_row_map=perf_map,
+        warnings=warnings,
+    )
+
+
+def plan_merge(ctx: ServiceContext, winner: str, loser: str) -> MergePlan:
+    return _build_merge(ctx, winner, loser)
+
+
+def _issue_keys(ctx: ServiceContext) -> set[tuple[str, tuple[str, ...], str]]:
+    return {
+        (i.code, tuple(i.citekeys), i.message)
+        for i in doctor.check(ctx).issues
+        if i.code in _VERIFY_CODES
+    }
+
+
+def _verify_hook(ctx: ServiceContext, baseline: set[tuple[str, tuple[str, ...], str]]) -> HookItem:
+    """合并后的 SI 与引用检查：只看这次新冒出来的问题；有就抛错，让事务整体回滚。"""
+
+    def do() -> None:
+        fresh = sorted(_issue_keys(ctx) - baseline)
+        if fresh:
+            raise PaperNestError(
+                ErrorCode.INTERNAL,
+                "合并后检查发现新问题，已回滚：" + "；".join(m for _, _, m in fresh),
+                {"issues": [{"code": c, "citekeys": list(k), "message": m} for c, k, m in fresh]},
+            )
+
+    return HookItem("合并后检查 SI 与引用", do, lambda: None)
+
+
+def apply_merge(ctx: ServiceContext, plan: MergePlan) -> MergeResult:
+    lib = ctx.library
+    winner, loser = plan.winner, plan.loser
+    mapping = {loser: winner}
+    with lib.write_lock():
+        if _build_merge(ctx, winner, loser) != plan:
+            raise _stale()
+        baseline = _issue_keys(ctx)
+        steps: list[CommitItem] = []
+
+        fields, perf_rows = read_performance(lib)
+        if plan.performance_row_map:
+            moved = [
+                {**r, "citekey": winner, "row_id": plan.performance_row_map[r["row_id"]]}
+                if r["row_id"] in plan.performance_row_map and r.get("citekey") == loser
+                else r
+                for r in perf_rows
+            ]
+            steps.append(
+                WriteItem(lib.root / "data" / "performance.csv", render_csv(fields, moved), True)
+            )
+        for rel in plan.topic_edits:
+            path = lib.root / rel
+            text = path.read_bytes().decode("utf-8", errors="replace")
+            steps.append(WriteItem(path, rewrite_wikilinks(text, mapping).encode("utf-8"), True))
+        notes, _ = load_notes(ctx)
+        for ck in plan.note_edits:
+            steps.append(
+                WriteItem(
+                    lib.note_path(ck), dump_note(_revise_note(notes[ck], mapping)).encode(), True
+                )
+            )
+        for mv in plan.si_moves:
+            steps.append(MoveItem(lib.root / mv.src, lib.root / mv.dest))
+        for rel in plan.trash_files:
+            steps.append(TrashItem(lib.root / rel))
+
+        extra: dict[str, object] = {}
+        if plan.doi_from_loser is not None:
+            extra["doi"] = plan.doi_from_loser
+        if plan.keywords_from_loser is not None:
+            extra["keywords"] = plan.keywords_from_loser
+        revised = _revise_note(
+            notes[winner], mapping, own=winner, si_files=plan.si_files_after, **extra
+        )
+        steps.append(WriteItem(lib.note_path(winner), dump_note(revised).encode(), True))
+
+        rows = [r for r in ctx.state.ledger_list() if r.citekey == loser]
+        if rows:
+            steps.append(
+                ledger_hook(ctx, rows, lambda r: (r.outcome, winner, r.detail), "台账改指 winner")
+            )
+        steps.append(_verify_hook(ctx, baseline))
+        trash_dir = run_txn(ctx, steps, "merge")
+    assert trash_dir is not None
+    return MergeResult(
+        winner=winner,
+        loser=loser,
+        trash_id=trash_dir.name,
+        si_files=plan.si_files_after,
+        doi_taken=plan.doi_from_loser is not None,
+        keywords_taken=plan.keywords_from_loser is not None,
+        notes_edited=plan.note_edits,
+        topics_edited=plan.topic_edits,
+    )
+
+
+# ==== 7.5 表征方法归一 ====
+
+
+class NormalizeEdit(BaseModel):
+    citekey: str
+    characterization: list[str]  # 归一后
+    characterization_unmapped: list[str]
+    mapped: list[str]  # 「原写法 → 规范写法」，只列真有变化的
+
+
+class NormalizePlan(BaseModel):
+    selection: PaperSelection
+    edits: list[NormalizeEdit]
+    unmapped: dict[str, list[str]]  # 映射不上的写法 → 出现它的 citekey
+    new_candidates: list[str]  # 将以 unreviewed 进词表的方法名
+    warnings: list[str] = Field(default_factory=list)
+
+
+class NormalizeResult(BaseModel):
+    changed: list[str]
+    unmapped: dict[str, list[str]]
+    candidates_added: list[str]
+
+
+def _build_normalize(ctx: ServiceContext, sel: PaperSelection) -> NormalizePlan:
+    notes, warnings = load_notes(ctx)
+    vocab = ctx.vocab.clone()  # 候选先加进副本，同一写法在多篇里只登记一次
+    edits: list[NormalizeEdit] = []
+    unmapped: dict[str, list[str]] = {}
+    candidates: list[str] = []
+    for row in select_papers(ctx, sel):
+        note = notes.get(row.citekey)
+        if note is None:
+            continue
+        chars: list[str] = []
+        leftovers: list[str] = []
+        mapped: list[str] = []
+
+        def put(target: list[str], value: str) -> None:
+            if value not in target:
+                target.append(value)
+
+        for raw in note.paper.characterization:
+            name, ok = vocab.normalize_characterization(raw)
+            if ok:
+                put(chars, name)
+                if name != raw:
+                    mapped.append(f"{raw} → {name}")
+            else:  # 能不能映射都不挪位置：只改能映射的项
+                put(chars, raw)
+                unmapped.setdefault(raw, []).append(row.citekey)
+        for raw in note.paper.characterization_unmapped:
+            name, ok = vocab.normalize_characterization(raw)
+            if ok:
+                put(chars, name)
+                mapped.append(f"{raw} → {name}")
+            else:  # name 已去掉旧库遗留的 unmapped: 前缀，其余原文保留
+                put(leftovers, name)
+                unmapped.setdefault(name, []).append(row.citekey)
+        if (
+            chars != note.paper.characterization
+            or leftovers != note.paper.characterization_unmapped
+        ):
+            edits.append(
+                NormalizeEdit(
+                    citekey=row.citekey,
+                    characterization=chars,
+                    characterization_unmapped=leftovers,
+                    mapped=mapped,
+                )
+            )
+    for raw in sorted(unmapped):
+        _, rest = vocab.split_characterization_prefix(raw)  # 前缀不进词表方法名
+        if vocab.add_method(rest, unreviewed=True):
+            candidates.append(rest)
+    return NormalizePlan(
+        selection=sel,
+        edits=edits,
+        unmapped={k: sorted(set(v)) for k, v in sorted(unmapped.items())},
+        new_candidates=candidates,
+        warnings=warnings,
+    )
+
+
+def plan_normalize_characterization(ctx: ServiceContext, sel: PaperSelection) -> NormalizePlan:
+    """空选择器表示全库。"""
+    return _build_normalize(ctx, sel)
+
+
+def apply_normalize_characterization(ctx: ServiceContext, plan: NormalizePlan) -> NormalizeResult:
+    lib = ctx.library
+    with lib.write_lock():
+        if _build_normalize(ctx, plan.selection) != plan:
+            raise _stale()
+        steps: list[CommitItem] = []
+        if plan.new_candidates:
+            old_vocab = ctx.vocab
+            new_vocab = old_vocab.clone()
+            for name in plan.new_candidates:
+                new_vocab.add_method(name, unreviewed=True)
+            path = lib.root / "vocab" / "characterization.yaml"
+            steps.append(
+                WriteItem(path, new_vocab.render_characterization().encode("utf-8"), path.is_file())
+            )
+            steps.append(_vocab_memory_hook(ctx, old_vocab, new_vocab))
+        notes, _ = load_notes(ctx)
+        for e in plan.edits:
+            steps.append(
+                WriteItem(
+                    lib.note_path(e.citekey),
+                    note_bytes_with(
+                        notes[e.citekey],
+                        characterization=e.characterization,
+                        characterization_unmapped=e.characterization_unmapped,
+                    ),
+                    True,
+                )
+            )
+        if steps:
+            run_txn(ctx, steps, "normalize-characterization")
+    return NormalizeResult(
+        changed=[e.citekey for e in plan.edits],
+        unmapped=plan.unmapped,
+        candidates_added=plan.new_candidates,
+    )

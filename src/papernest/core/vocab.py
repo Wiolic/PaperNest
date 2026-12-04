@@ -54,6 +54,7 @@ class MethodEntry(_Entry):
     name: str
     aliases: list[str] = Field(default_factory=list)
     parent: str | None = None
+    unreviewed: bool = False  # 维护归一时自动收编的候选，等用户确认
 
 
 def _fold(s: str) -> str:
@@ -164,22 +165,33 @@ class Vocab:
             _entries(d / "characterization.yaml", "methods", MethodEntry),
         )
 
+    def render_journals(self) -> str:
+        return _dump({"journals": [j.model_dump() for j in self.journals]})
+
+    def render_characterization(self) -> str:
+        methods = []
+        for m in self.methods:
+            d = m.model_dump()
+            if not d["unreviewed"]:  # 只在待确认时写出，已有词表文件的格式不变
+                del d["unreviewed"]
+            methods.append(d)
+        return _dump({"prefixes": [p.model_dump() for p in self.prefixes], "methods": methods})
+
     def save(self) -> None:
         d = self.vocab_dir
         d.mkdir(parents=True, exist_ok=True)
         atomic_write(d / "tags.yaml", _dump({"tags": [t.model_dump() for t in self.tags]}))
-        atomic_write(
-            d / "journals.yaml",
-            _dump({"journals": [j.model_dump() for j in self.journals]}),
-        )
-        atomic_write(
-            d / "characterization.yaml",
-            _dump(
-                {
-                    "prefixes": [p.model_dump() for p in self.prefixes],
-                    "methods": [m.model_dump() for m in self.methods],
-                }
-            ),
+        atomic_write(d / "journals.yaml", self.render_journals())
+        atomic_write(d / "characterization.yaml", self.render_characterization())
+
+    def clone(self) -> Vocab:
+        """深拷贝，供 plan 阶段在副本上试改而不动在用的词表。"""
+        return Vocab(
+            self.vocab_dir,
+            [t.model_copy(deep=True) for t in self.tags],
+            [j.model_copy(deep=True) for j in self.journals],
+            [p.model_copy(deep=True) for p in self.prefixes],
+            [m.model_copy(deep=True) for m in self.methods],
         )
 
     def _reindex(self) -> None:
@@ -264,20 +276,57 @@ class Vocab:
         self.journals.append(JournalEntry(name=name, abbr=abbr, unreviewed=unreviewed))
         self._reindex()
 
+    def rename_journal_abbr(self, old: str, new: str) -> str:
+        """把缩写为 old 的期刊改成 new（大小写敏感找 old，citekey 里写的就是它）；返回期刊全名。"""
+        new = new.strip()
+        if not _ABBR_RE.fullmatch(new):
+            raise _vocab_error(f"期刊缩写只能含字母和数字：{new!r}", abbr=new)
+        target = next((j for j in self.journals if j.abbr == old), None)
+        if target is None:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, f"词表里没有缩写为 {old} 的期刊", {"abbr": old}
+            )
+        for j in self.journals:
+            if j is not target and j.abbr.casefold() == new.casefold():
+                raise PaperNestError(
+                    ErrorCode.VOCAB_CONFLICT,
+                    f"缩写 {new} 已被「{j.name}」占用",
+                    {"abbr": new, "owner": j.name},
+                )
+        target.abbr = new
+        self._reindex()
+        return target.name
+
     # ---- 表征方法 ----
 
-    def normalize_characterization(self, raw: str) -> tuple[str, bool]:
+    def split_characterization_prefix(self, raw: str) -> tuple[str | None, str]:
+        """去掉旧的 unmapped: 前缀后拆出 (规范前缀或 None, 余下写法)。"""
         s = raw.strip()
         # 旧系统遗留的 unmapped: 前缀不属于规范写法，读入时去掉
         if s.lower().startswith("unmapped:"):
             s = s[len("unmapped:") :].strip()
-        prefix: str | None = None
-        rest = s
         for p, rx in self._prefix_res:
             m = rx.match(s)
             if m and s[m.end() :].strip():
-                prefix, rest = p.name, s[m.end() :].strip()
-                break
+                return p.name, s[m.end() :].strip()
+        return None, s
+
+    def add_method(self, name: str, unreviewed: bool = True) -> bool:
+        """加入一个表征方法候选；已有同名（大小写不敏感，含别名）时不动，返回是否新增。"""
+        name = name.strip()
+        if not name:
+            raise _vocab_error("表征方法名不能为空")
+        if _fold(name) in self._method_map:
+            return False
+        self.methods.append(MethodEntry(name=name, unreviewed=unreviewed))
+        self._reindex()
+        return True
+
+    def normalize_characterization(self, raw: str) -> tuple[str, bool]:
+        s = raw.strip()
+        if s.lower().startswith("unmapped:"):
+            s = s[len("unmapped:") :].strip()
+        prefix, rest = self.split_characterization_prefix(s)
         entry = self._method_map.get(_fold(rest))
         if entry is None:
             return s, False
@@ -287,6 +336,7 @@ class Vocab:
         return {
             "tags": [t.name for t in self.tags if t.unreviewed],
             "journals": [j.name for j in self.journals if j.unreviewed],
+            "characterization": [m.name for m in self.methods if m.unreviewed],
         }
 
 

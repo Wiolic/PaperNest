@@ -21,6 +21,7 @@ _FILE_RE = re.compile(r"^(?P<stem>.+)\.[a-z0-9]+$")
 _SI_STEM_RE = re.compile(r"^(?P<ck>.+)_SI(?P<n>\d*)$")
 # [[citekey]]、[[citekey|别名]]、[[citekey#小节]]
 _TOPIC_REF_RE = re.compile(r"\[\[([^\[\]|#]+?)\s*(?:[|#][^\[\]]*)?\]\]")
+_UNREVIEWED_LABEL = {"tags": "标签", "journals": "期刊", "characterization": "表征方法"}
 _SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 
 
@@ -196,7 +197,7 @@ def check(ctx: ServiceContext) -> DoctorReport:
             add(
                 "unreviewed_vocab",
                 "info",
-                f"词表里有 {len(names)} 个待确认的{'标签' if kind == 'tags' else '期刊'}",
+                f"词表里有 {len(names)} 个待确认的{_UNREVIEWED_LABEL.get(kind, kind)}",
                 kind=kind,
                 names=names,
             )
