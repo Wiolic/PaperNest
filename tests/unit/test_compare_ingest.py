@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -13,7 +12,7 @@ import pytest
 from papernest.core.library import Library
 from papernest.core.note_io import read_note, write_note
 from papernest.core.vocab import Vocab
-from tests.conftest import SMALL
+from tests.conftest import copy_small_library
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "compare_ingest.py"
 A = "2023-JACS-Nickel-Catalyst-Selective"
@@ -33,8 +32,8 @@ def mod() -> ModuleType:
 @pytest.fixture
 def libs(tmp_path: Path) -> tuple[Path, Path]:
     base, ev = tmp_path / "base", tmp_path / "eval"
-    shutil.copytree(SMALL, base)
-    shutil.copytree(SMALL, ev)
+    copy_small_library(base)
+    copy_small_library(ev)
     lib = Library.open(ev)
     cfg = lib.config.note.sections
     # 评估库：A 改年份、期刊、tags、正文；B 改 citekey（文件名）与标题，DOI 不变

@@ -12,12 +12,22 @@ SMALL = FIXTURES / "library_small"
 LEGACY_SMALL = FIXTURES / "legacy_small"
 
 
+# 空目录不进 git，复制后补齐，使副本与 Library.create 建出的结构一致
+_EMPTY_DIRS = ("text", "inbox", "exports", "topics")
+
+
+def copy_small_library(dest: Path) -> Path:
+    """把样例库复制到 dest，并补建标准空目录。"""
+    shutil.copytree(SMALL, dest)
+    for d in _EMPTY_DIRS:
+        (dest / d).mkdir(exist_ok=True)
+    return dest
+
+
 @pytest.fixture
 def small_lib_path(tmp_path: Path) -> Path:
     """样例库的可写副本。"""
-    dest = tmp_path / "lib"
-    shutil.copytree(SMALL, dest)
-    return dest
+    return copy_small_library(tmp_path / "lib")
 
 
 @pytest.fixture

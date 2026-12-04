@@ -229,8 +229,6 @@ def test_search_text_in_body_and_authors(lib: Library, idx: Index) -> None:
 
 def test_search_fulltext_opt_in(lib: Library, idx: Index) -> None:
     ck = "2021-Science-Layered-Oxide-Transport"
-    # 样例库的空目录不进 git，新克隆里没有 text/
-    (lib.root / "text").mkdir(exist_ok=True)
     (lib.root / "text" / f"{ck}.txt").write_text("deep within: zeppelin anomaly", encoding="utf-8")
     idx.sync()
     assert _cks(idx, text="zeppelin") == []
