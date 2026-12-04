@@ -132,7 +132,7 @@ def test_profile_missing_file(ctx: ServiceContext) -> None:
 def test_vocab_show_and_names(ctx: ServiceContext) -> None:
     assert "电池" in settings.show_vocab(ctx, "tags").text
     assert settings.show_vocab(ctx, "tags.yaml").name == "tags.yaml"
-    for bad in ("nope", "../profile", "discovery", "tags.yml", ""):
+    for bad in ("nope", "../profile", "tags.yml", ""):
         assert _err(settings.show_vocab, ctx, bad) == "invalid_argument", bad
         assert _err(settings.plan_set_vocab, ctx, bad, "tags: []\n") == "invalid_argument", bad
 
@@ -275,3 +275,56 @@ def test_cli_usage_via_service(small_lib_path: Path) -> None:
     assert code == 0 and json.loads(out) == []
     code, out = _run(small_lib_path, "usage", "--since", "bad", "--json")
     assert code == 1 and json.loads(out)["error"]["code"] == "invalid_argument"
+
+
+# ---- discovery 词表 ----
+
+
+_DISC_OK = "fields:\n  - name: 测试领域\n    queries: [a, b]\n    journals: top\n"
+
+
+def test_discovery_show_missing_and_existing(ctx: ServiceContext) -> None:
+    assert "虚构催化剂" in settings.show_vocab(ctx, "discovery").text
+    f = ctx.library.root / "vocab" / "discovery.yaml"
+    f.unlink()
+    s = settings.show_vocab(ctx, "discovery.yaml")
+    assert not s.exists and s.text == "fields: []\n"
+
+
+def test_discovery_plan_and_apply(ctx: ServiceContext) -> None:
+    f = ctx.library.root / "vocab" / "discovery.yaml"
+    before = f.read_bytes()
+    plan = settings.plan_set_vocab(ctx, "discovery", _DISC_OK)
+    assert plan.changed and "测试领域" in plan.diff and not plan.applied
+    assert f.read_bytes() == before
+    res = settings.apply_set_vocab(ctx, "discovery", _DISC_OK)
+    assert res.applied
+    assert "测试领域" in f.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "fields: [unclosed",
+        "- a\n- b\n",
+        "fields:\n  - name: x\n    queries: []\n    journals: top\n",
+        "fields:\n  - name: x\n    queries: [a]\n    journals: top\n    categories:\n"
+        "      - {name: Unclear, pattern: x}\n",
+        "fields:\n  - {name: x, queries: [a], journals: top}\n"
+        "  - {name: x, queries: [a], journals: top}\n",
+        "bogus: 1\n",
+    ],
+)
+def test_discovery_rejects_invalid(ctx: ServiceContext, bad: str) -> None:
+    f = ctx.library.root / "vocab" / "discovery.yaml"
+    before = _snap(f)
+    assert _err(settings.plan_set_vocab, ctx, "discovery", bad) == "config_invalid"
+    assert _err(settings.apply_set_vocab, ctx, "discovery", bad) == "config_invalid"
+    assert _snap(f) == before
+
+
+def test_config_discovery_section_editable(ctx: ServiceContext) -> None:
+    ch = settings.plan_set_library_config(ctx, "discovery.overlap_days", "30")
+    assert ch.old_value == 60 and ch.new_value == 30 and "overlap_days = 30" in ch.diff
+    settings.apply_set_library_config(ctx, "discovery.overlap_days", "30")
+    assert ctx.library.config.discovery.overlap_days == 30

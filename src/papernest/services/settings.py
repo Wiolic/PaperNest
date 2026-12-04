@@ -20,12 +20,14 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import CONFIG_NAME, Library, render_config
 from papernest.core.models import LibraryConfig
 from papernest.core.state import UsageSummaryRow
-from papernest.core.vocab import Vocab
+from papernest.core.vocab import Vocab, parse_discovery
 from papernest.services.context import ServiceContext
 
 # format_version 在 [library] 节里，不在可改范围内
-EDITABLE_SECTIONS = ("llm", "ingest", "note", "network", "acquire")
-# Vocab 只加载这三个文件；其他 yaml（如 discovery.yaml）不在此处读写
+EDITABLE_SECTIONS = ("llm", "ingest", "note", "network", "acquire", "discovery")
+# Vocab 只加载这三个文件；discovery.yaml 由 core.vocab.load_discovery 独立处理，
+# 这里只做文本读写与 parse_discovery 校验（不进 VOCAB_FILES，免得被当成 Vocab 的文件）
+DISCOVERY_NAME = "discovery"
 VOCAB_FILES: dict[str, frozenset[str]] = {
     "tags": frozenset({"tags"}),
     "journals": frozenset({"journals"}),
@@ -294,9 +296,11 @@ def apply_set_profile(ctx: ServiceContext, text: str) -> TextChange:
 
 def _vocab_name(name: str) -> str:
     base = name[: -len(".yaml")] if name.endswith(".yaml") else name
-    if base not in VOCAB_FILES:
+    if base not in VOCAB_FILES and base != DISCOVERY_NAME:
         raise _bad_arg(
-            f"没有这个词表：{name!r}", name=name, allowed=[f"{n}.yaml" for n in VOCAB_FILES]
+            f"没有这个词表：{name!r}",
+            name=name,
+            allowed=[f"{n}.yaml" for n in (*VOCAB_FILES, DISCOVERY_NAME)],
         )
     return base
 
@@ -308,7 +312,10 @@ def _vocab_path(ctx: ServiceContext, base: str) -> Path:
 def show_vocab(ctx: ServiceContext, name: str) -> TextFile:
     base = _vocab_name(name)
     p = _vocab_path(ctx, base)
-    return TextFile(name=f"{base}.yaml", path=str(p), exists=p.is_file(), text=_read_text(p))
+    text = _read_text(p)
+    if base == DISCOVERY_NAME and not p.is_file():
+        text = "fields: []\n"
+    return TextFile(name=f"{base}.yaml", path=str(p), exists=p.is_file(), text=text)
 
 
 def _validate_vocab(ctx: ServiceContext, base: str, text: str) -> None:
@@ -319,6 +326,9 @@ def _validate_vocab(ctx: ServiceContext, base: str, text: str) -> None:
         raise PaperNestError(
             ErrorCode.CONFIG_INVALID, f"{base}.yaml 不是合法的 YAML：{e}", {"name": base}
         ) from e
+    if base == DISCOVERY_NAME:
+        parse_discovery(data, f"{base}.yaml")
+        return
     if data is not None:
         if not isinstance(data, dict):
             raise PaperNestError(

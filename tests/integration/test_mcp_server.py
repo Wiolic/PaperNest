@@ -118,7 +118,7 @@ def test_config_profile_vocab_usage(env: McpEnv) -> None:
     assert cfg["config"]["library"]["format_version"] == 1
     assert env.ok("profile_show")["name"] == "profile.md"
     assert env.ok("vocab_show", name="tags")["exists"] is True
-    assert env.err("vocab_show", name="discovery")["code"] == "invalid_argument"
+    assert env.err("vocab_show", name="bogus")["code"] == "invalid_argument"
     assert env.ok("usage") == {"items": []}
     assert env.err("usage", since="昨天")["code"] == "invalid_argument"
 

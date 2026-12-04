@@ -342,6 +342,19 @@ class NetworkCfg(_Model):
 class AcquireCfg(_Model):
     min_interval_seconds: int = 20
     daily_limit: int = 50
+    institutional: bool = False
+    login_url: str = ""
+    jitter_seconds: int = 10
+    batch_limit: int = 20
+    per_host_hourly_limit: int = 10
+    challenge_wait_minutes: int = 5
+    max_pdf_mb: int = 100
+
+
+class DiscoveryCfg(_Model):
+    overlap_days: int = 60
+    max_results_per_query: int = 2000
+    title_duplicate_threshold: float = 0.90
 
 
 class LibraryConfig(_Model):
@@ -351,6 +364,7 @@ class LibraryConfig(_Model):
     note: NoteCfg = Field(default_factory=NoteCfg)
     network: NetworkCfg = Field(default_factory=NetworkCfg)
     acquire: AcquireCfg = Field(default_factory=AcquireCfg)
+    discovery: DiscoveryCfg = Field(default_factory=DiscoveryCfg)
 
 
 class ServeCfg(_Model):

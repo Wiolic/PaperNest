@@ -158,3 +158,17 @@ def test_config_defaults_match_data_model() -> None:
     assert c.acquire.daily_limit == 50
     with pytest.raises(ValidationError):
         LibraryConfig.model_validate({"bogus": {}})
+
+
+def test_discovery_and_acquire_new_keys_default_and_old_toml() -> None:
+    c = LibraryConfig()
+    assert (c.discovery.overlap_days, c.discovery.max_results_per_query) == (60, 2000)
+    assert c.discovery.title_duplicate_threshold == 0.90
+    a = c.acquire
+    assert (a.institutional, a.login_url, a.jitter_seconds) == (False, "", 10)
+    assert (a.batch_limit, a.per_host_hourly_limit) == (20, 10)
+    assert (a.challenge_wait_minutes, a.max_pdf_mb) == (5, 100)
+    # 旧 toml 没有 [discovery] 节与 acquire 新键，仍应能读
+    old = LibraryConfig.model_validate({"acquire": {"min_interval_seconds": 30}})
+    assert old.acquire.min_interval_seconds == 30 and old.acquire.batch_limit == 20
+    assert old.discovery.overlap_days == 60

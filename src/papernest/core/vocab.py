@@ -1,17 +1,19 @@
 """词表：标签、期刊、表征方法的加载、保存与归一化（DATA_MODEL 第 5 节）。
 
-discovery.yaml 不在此处理（属于查新服务）；`save()` 也不会碰它。
+discovery.yaml 由独立的 load/save 处理（`load_discovery` / `save_discovery`，规格 08 第 2.1 节）；
+`Vocab.save()` 不会碰它。
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import atomic_write
@@ -382,3 +384,171 @@ def _prefix_patterns(prefixes: list[PrefixEntry]) -> list[tuple[PrefixEntry, re.
         if alts:
             out.append((p, re.compile("(?:" + "|".join(alts) + ")", re.IGNORECASE)))
     return out
+
+
+# ---- discovery.yaml（规格 08 第 2.1 节；独立于 Vocab 对象） ----
+
+_REGEX_MAX_LEN = 300
+_QUERY_MAX_LEN = 200
+_UNCLEAR = "Unclear"
+DISCOVERY_FILE = "discovery.yaml"
+
+_IR = r"(?<![A-Za-z])(Ir|(?i:iridium))(?![a-z])"
+_RU = r"(?<![A-Za-z])(Ru|(?i:ruthenium))(?![a-z])"
+_NON_PGM = (
+    r"(?i)\b(cobalt|nickel|manganese|iron|non-?PGM|non-?precious|earth-abundant"
+    r"|platinum-group-metal-free|PGM-free)\b|(?<![A-Za-z])(CoO|NiO|MnO|FeO)"
+)
+
+
+class CategoryRule(_Entry):
+    name: str
+    pattern: str | None = None  # 只有一条 patterns 的简写
+    patterns: list[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_ok(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("类别名不能为空")
+        if v == _UNCLEAR:
+            raise ValueError(f"类别名不得为 {_UNCLEAR}（它是「都不命中」的保留值）")
+        return v
+
+    @model_validator(mode="after")
+    def _one_form(self) -> CategoryRule:
+        if (self.pattern is None) == (self.patterns is None):
+            raise ValueError(f"类别「{self.name}」的 pattern 与 patterns 必须二选一")
+        pats = self.all_patterns
+        if not pats:
+            raise ValueError(f"类别「{self.name}」至少要有一条正则")
+        for p in pats:
+            if len(p) > _REGEX_MAX_LEN:
+                raise ValueError(f"类别「{self.name}」的正则超过 {_REGEX_MAX_LEN} 字符")
+            try:
+                re.compile(p)
+            except re.error as e:
+                raise ValueError(f"类别「{self.name}」的正则无法编译：{p!r}（{e}）") from e
+        return self
+
+    @property
+    def all_patterns(self) -> list[str]:
+        if self.patterns is not None:
+            return self.patterns
+        return [self.pattern] if self.pattern is not None else []
+
+
+DEFAULT_CATEGORIES = (
+    CategoryRule(name="Ir-Ru-mixed", patterns=[_IR, _RU]),
+    CategoryRule(name="Ir-based", pattern=_IR),
+    CategoryRule(name="Ru-based", pattern=_RU),
+    CategoryRule(name="Non-PGM", pattern=_NON_PGM),
+)
+
+
+def _default_categories() -> list[CategoryRule]:
+    return [c.model_copy(deep=True) for c in DEFAULT_CATEGORIES]
+
+
+class DiscoveryField(_Entry):
+    name: str
+    description: str = ""
+    queries: list[str]
+    journals: Literal["top"] | list[str]
+    backfill_years: int = Field(default=5, ge=1)
+    search_scope: Literal["title_abstract", "all"] = "title_abstract"
+    work_types: list[str] = Field(default_factory=lambda: ["article", "review"])
+    categories: list[CategoryRule] = Field(default_factory=_default_categories)
+    classify_on: Literal["title", "title_abstract"] = "title"
+    authors: list[str] = Field(default_factory=list)  # 预留，阶段 8 不实现
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("领域名不能为空")
+        return v
+
+    @field_validator("queries")
+    @classmethod
+    def _clean_queries(cls, v: list[str]) -> list[str]:
+        # OpenAlex filter 值里逗号是分隔符，故换成空格
+        out = [re.sub(r"\s+", " ", q.replace(",", " ")).strip() for q in v]
+        if not out:
+            raise ValueError("queries 至少要有 1 条检索式")
+        for q in out:
+            if not q:
+                raise ValueError("检索式不能为空")
+            if len(q) > _QUERY_MAX_LEN:
+                raise ValueError(f"检索式超过 {_QUERY_MAX_LEN} 字符：{q[:30]}…")
+        return out
+
+
+class DiscoveryConfig(_Entry):
+    fields: list[DiscoveryField] = Field(default_factory=list)
+    source_overrides: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> DiscoveryConfig:
+        seen: set[str] = set()
+        for f in self.fields:
+            if f.name in seen:
+                raise ValueError(f"领域名重复：{f.name}")
+            seen.add(f.name)
+        return self
+
+    def field(self, name: str) -> DiscoveryField | None:
+        return next((f for f in self.fields if f.name == name), None)
+
+
+def parse_discovery(data: Any, source: str = DISCOVERY_FILE) -> DiscoveryConfig:
+    """校验已解析的 YAML 内容；任何不合法都报 config_invalid（中文信息）。"""
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise _vocab_error(f"{source} 格式不对（顶层应为映射）")
+    try:
+        return DiscoveryConfig.model_validate(data)
+    except ValidationError as e:
+        msgs = []
+        for err in e.errors(include_url=False, include_input=False, include_context=False):
+            loc = ".".join(str(x) for x in err["loc"])
+            msgs.append(f"{loc}：{err['msg']}" if loc else err["msg"])
+        raise _vocab_error(f"{source} 不合法：" + "；".join(msgs), errors=msgs) from e
+
+
+def load_discovery(vocab_dir: Path) -> DiscoveryConfig:
+    """读 <vocab_dir>/discovery.yaml；文件不存在等同 `fields: []`。"""
+    path = Path(vocab_dir) / DISCOVERY_FILE
+    return parse_discovery(_read_yaml(path), path.name)
+
+
+def render_discovery(cfg: DiscoveryConfig) -> str:
+    fields = []
+    for f in cfg.fields:
+        d = f.model_dump(exclude_none=True)
+        fields.append(d)
+    data: dict[str, Any] = {"fields": fields}
+    if cfg.source_overrides:
+        data["source_overrides"] = dict(cfg.source_overrides)
+    return _dump(data)
+
+
+def save_discovery(vocab_dir: Path, cfg: DiscoveryConfig) -> None:
+    atomic_write(Path(vocab_dir) / DISCOVERY_FILE, render_discovery(cfg))
+
+
+@lru_cache(maxsize=512)
+def _compiled(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern)
+
+
+def classify(title: str, abstract: str | None, rules: list[CategoryRule], on: str) -> str:
+    """自上而下，第一条 patterns 全部命中的规则名；都不中为 Unclear。"""
+    text = f"{title} {abstract or ''}" if on == "title_abstract" else title
+    for rule in rules:
+        if all(_compiled(p).search(text) for p in rule.all_patterns):
+            return rule.name
+    return _UNCLEAR
