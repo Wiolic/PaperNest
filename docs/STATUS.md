@@ -16,6 +16,7 @@
 - **阶段 6 第二段已完成**（2026-11-27，同一会话续做）：REST 全部路由、令牌与 Host 校验、上传、SSE、`serve`，见下方"阶段 6 第二段"。
 - **阶段 6 第三段已完成**（2026-11-28，同上）：MCP 服务器、三入口对照测试、全流程测试，见下方"阶段 6 第三段"。
 - **阶段 6 已验收通过**（2026-12-03，架构档，用户在场）：CLI 与 MCP 两条路径各自走完"放 PDF → 入库 → 审核 → 看笔记"，见下方"阶段 6 验收"。下一步是阶段 7（`docs/specs/07-knowledge.md`）。
+- **阶段 7 第一段已完成**（2026-12-04，架构档指挥 Sonnet 子代理）：第 0 节阶段 5 遗留两项、第 1.1 节选择器、第 1.3 节 `task_marks`、第 6 节导出服务（只到服务层，三入口留第五段），见下方"阶段 7 第一段"。下一步是第二段（第 7 节维护）。
 
 ## 待用户决定
 
@@ -42,6 +43,11 @@
 9. `tests/fixtures/.gitkeep` 占位，保证目录入库。
 10. CI 工作流未在 GitHub 上实际跑过（未 push）；Action 版本号（checkout@v4、setup-uv@v5、setup-node@v4）是按记忆写的，首次 push 后需看结果。CI 的 Node 用 `lts/*`，本机是 Node 26.13.1（winget 的"LTS"包）。
 
+阶段 7 待定（第一段留下）：
+
+- **RIS/BibTeX 结构化姓名**：`Paper` 没有结构化姓名字段，RIS 的 `AU` 原样输出整串、不猜姓。是否给 `Paper` 加字段（Crossref 来源时填），留到第 11 节第 5 项 EndNote 实测后再定。
+- **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。
+
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
 
 ## 相对 `PLAN.md` 的调整
@@ -50,6 +56,30 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 7 第一段（架构档指挥执行子代理，2026-12-04）
+
+按规格 07 第 12 节第 1 段做。三个 Sonnet 子代理并行（0.1 / 0.2 / 第 1 节，文件不重叠），第 1 节提交后再派一个做第 6 节；架构档审 diff、跑全量检查、逐项提交：
+
+- `8fc317e` 0.2：`scripts/compare_ingest.py` 新增 `compare_journal(vocab, a, b) -> (一致, 判据)`，词表从基准库 `vocab/` 载入一次；报告期刊行写"（判据：词表/名称归一）"。
+- `169d770` 第 1.1、1.3 节：`services/papers.py` 的 `PaperSelection`、`select_papers`（期刊、顶刊、年份、状态下推给 `SearchQuery`，citekey、tags、两个正则在 Python 里过滤）；`core/state.py` `SCHEMA_VERSION` 2→3，新表 `task_marks`，`task_input_hash`、`task_mark_get/put/should_skip`。
+- `7be38a0` 0.1：`LlmCfg.max_si_chars`（默认 60000）；`ingest_extract` `PROMPT_VERSION` → `/4`，system 加 SI 引用规则，`render_user(..., si=)`；`services/ingest.py` 的 `extraction_cache_key`、`_load_si_texts`，`extract_with_cache(si=)`，`extract_ref.sha256` 存组合键。
+- `6c84c66` 第 6 节：`services/exports.py`（bib、ris、xlsx、文件夹 plan/apply、readable、INDEX、KEYWORDS），规格点名的 6 个回归测试同名。
+- pytest 1002 全过（约 3 分 50 秒），services 覆盖率 96.3%；ruff、format、pyright 无报错。
+
+执行中按保守做法处理、架构档已裁决的：
+
+1. 规格写的 `IndexRow` 不存在，`select_papers` 返回 `core.index.PaperRow`。**接受**，以后规格按 `PaperRow` 写。
+2. 用户正则一律大小写不敏感；`years` 起始大于结束报 `invalid_argument`；空字符串正则视为未给；`select_papers` 先 `index.sync()`。**接受**。
+3. 0.2 只有两边都能被词表认出才用"词表"判据，任一边认不出就两边都走名称归一。**接受**（不会声称做过没做的词表比对）。
+4. 0.1 缓存键按"已配对的 SI"算，不按"实际附上的 SI"算（读失败、扫描件、预算截掉的 SI 仍计入键），`.doc` SI 不计入。SI 只在缓存未命中时才读。SI 全量提供时标题写"全部提供"。审核时若缓存已清，`review` 不带 SI 重抽。**接受**。
+5. bib：`Paper` 没有 `authors_full`，DATA_MODEL 里 `authors` 本身就是"名 姓"全名，所以直接用 `authors`；`EntryType` 没有会议类，`@inproceedings` 实际不会出现；标题用 `{{…}}` 保大小写。**接受**。
+6. bib 往返测试：`migrate.legacy_parse` 里其实没有 bib 解析器（规格写错），测试文件里自带一个小解析器，不引新依赖。**接受**。
+7. 导出文件夹：目标平铺（主文件 + `<ck>.md` 可读笔记），不复制 SI；写库外仍走 `Library.atomic_write`（先整读源文件再原子写）。**接受**；PDF 很大时可加流式复制，暂不做。
+8. 可读笔记：先结构化解析再 dump 后折行；URL 不拆；标题、空行、代码围栏不折。KEYWORDS 第三节是已映射的 characterization；文件里带当天日期。xlsx 的"类型"列取 `Paper.type`。**接受**。
+9. RIS 结构化姓名与 `VL/IS/SP`：见"待架构档决定"顶部，暂不改。
+
+踩的坑：无新坑；子代理这次全部写 LF。
 
 ### 阶段 6 验收（架构档，用户在场，2026-12-03）
 
