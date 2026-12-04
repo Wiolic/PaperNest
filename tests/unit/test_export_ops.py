@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.cli.main import app as cli_app
 from papernest.services.context import ServiceContext
 from papernest.services.export_ops import (
+    DestPolicy,
     ExportKind,
     ExportRequest,
     resolve_export_file,
@@ -174,3 +176,78 @@ def test_cli_export_index_and_keywords(small_lib_path: Path) -> None:
         r = runner.invoke(cli_app, ["export", cmd, "--library", str(small_lib_path)])
         assert r.exit_code == 0, r.output
         assert (small_lib_path / "exports" / fname).is_file()
+
+
+# ---- dest 策略 ----
+
+
+def _folder_req(dest: str | None) -> ExportRequest:
+    return ExportRequest(selection=PaperSelection(citekeys=[CK]), dest=dest)
+
+
+def test_dest_policy_any_accepts_relative(
+    ctx: ServiceContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = run_export(ctx, ExportKind.FOLDER, _folder_req("rel-out"), dest_policy=DestPolicy.ANY)
+    assert res.folder_plan is not None and res.folder_plan.dest == (tmp_path / "rel-out").resolve()
+
+
+@pytest.mark.parametrize("bad", ["out", "../out", "C:foo", "sub/dir"])
+def test_dest_policy_absolute_rejects_non_absolute(ctx: ServiceContext, bad: str) -> None:
+    with pytest.raises(PaperNestError) as e:
+        run_export(ctx, ExportKind.FOLDER, _folder_req(bad), dest_policy=DestPolicy.ABSOLUTE)
+    assert e.value.code == ErrorCode.INVALID_ARGUMENT
+    assert "绝对路径" in e.value.message
+
+
+def test_dest_policy_absolute_accepts_outside_and_exports(
+    ctx: ServiceContext, tmp_path: Path
+) -> None:
+    for d in (tmp_path / "abs-out", ctx.library.root / "exports" / "x"):
+        res = run_export(
+            ctx, ExportKind.FOLDER, _folder_req(str(d)), dest_policy=DestPolicy.ABSOLUTE
+        )
+        assert res.folder_plan is not None
+    # 库内非 exports/ 仍按服务现有规则拒绝
+    with pytest.raises(PaperNestError):
+        run_export(
+            ctx,
+            ExportKind.FOLDER,
+            _folder_req(str(ctx.library.root / "notes" / "x")),
+            dest_policy=DestPolicy.ABSOLUTE,
+        )
+
+
+def test_dest_policy_exports_only_default_name(ctx: ServiceContext) -> None:
+    res = run_export(ctx, ExportKind.FOLDER, _folder_req(None), dest_policy=DestPolicy.EXPORTS_ONLY)
+    assert res.folder_plan is not None and not res.applied
+    d = res.folder_plan.dest
+    assert d.parent == (ctx.library.root / "exports").resolve()
+    assert re.fullmatch(r"folder-\d{8}-\d{6}", d.name)
+
+
+def test_dest_policy_exports_only_inside_ok(ctx: ServiceContext) -> None:
+    d = ctx.library.root / "exports" / "mine"
+    res = run_export(
+        ctx, ExportKind.FOLDER, _folder_req(str(d)), dest_policy=DestPolicy.EXPORTS_ONLY
+    )
+    assert res.folder_plan is not None and res.folder_plan.dest == d.resolve()
+
+
+def test_dest_policy_exports_only_rejects(ctx: ServiceContext, tmp_path: Path) -> None:
+    ex = ctx.library.root / "exports"
+    bad = [
+        str(tmp_path / "elsewhere"),  # exports 外的绝对路径
+        str(ex / ".." / "notes"),  # .. 越界
+        str(ex.parent),  # 库根
+        "relative",  # 相对路径
+        "C:foo",  # 盘符相对
+    ]
+    for dest in bad:
+        with pytest.raises(PaperNestError) as e:
+            run_export(
+                ctx, ExportKind.FOLDER, _folder_req(dest), dest_policy=DestPolicy.EXPORTS_ONLY
+            )
+        assert e.value.code == ErrorCode.INVALID_ARGUMENT, dest
+        assert str(ex.resolve()) in e.value.message, dest

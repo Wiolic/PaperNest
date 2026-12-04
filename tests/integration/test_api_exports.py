@@ -55,3 +55,11 @@ def test_download_literal_dotdot_path(client: TestClient) -> None:
     # 客户端不规范化时（如 curl --path-as-is）
     resp = client.get("/api/v1/exports/../papernest.toml")
     assert resp.status_code in (404, 401)  # 被规范化到别的路由或被拒，都不是 200
+
+
+def test_export_folder_rejects_relative_dest(client: TestClient) -> None:
+    sel = {"citekeys": ["2024-ACSNano-Quantum-Dot-Array"]}
+    for dest in ("out", "../out", "C:out"):
+        resp = client.post("/api/v1/exports/folder", json={"selection": sel, "dest": dest})
+        assert resp.status_code == 422, dest
+        assert resp.json()["error"]["code"] == "invalid_argument"

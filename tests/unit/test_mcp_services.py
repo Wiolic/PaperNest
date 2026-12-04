@@ -141,12 +141,19 @@ def test_mcp_export_tool(small_lib_path: Path, tmp_path: Path) -> None:
         out = env.ok("export", kind="bib", tags=["膜"], year_from=2022, name="m")
         assert out["applied"] is True and out["paths"] == ["exports/m.bib"]
         assert (small_lib_path / "exports" / "m.bib").is_file()
-        dest = tmp_path / "out"
+        outside = tmp_path / "out"
+        err = env.err("export", kind="folder", citekeys=[CK], dest=str(outside))
+        assert err["code"] == "invalid_argument" and "exports" in err["message"]
+        dest = small_lib_path / "exports" / "pick"
         out = env.ok("export", kind="folder", citekeys=[CK], dest=str(dest))
         assert out["applied"] is False and out["folder_plan"]["items"] and not dest.exists()
         out = env.ok("export", kind="folder", citekeys=[CK], dest=str(dest), apply=True)
         assert out["applied"] is True and (dest / f"{CK}.md").is_file()
-        assert env.err("export", kind="folder", citekeys=[CK])["code"] == "invalid_argument"
+        # dest 缺省：落在 exports/folder-<时间戳>
+        out = env.ok("export", kind="folder", citekeys=[CK])
+        assert out["applied"] is False and "/exports/folder-" in out["folder_plan"]["dest"].replace(
+            "\\", "/"
+        )
         assert (
             env.err("export", kind="bib", citekeys=["2099-No-Such"])["code"] == "invalid_argument"
         )
@@ -178,7 +185,7 @@ def test_mcp_maintenance_tools(small_lib_path: Path) -> None:
 
         # 超过 5 篇无 confirm：报错且不改库
         cks = note_citekeys(small_lib_path)[:6]
-        assert env.err("paper_delete", citekeys=cks, apply=True)["code"] == "invalid_argument"
+        assert env.err("paper_delete", citekeys=cks, apply=True)["code"] == "confirmation_required"
         assert library_digest(small_lib_path) == before
         assert env.err("paper_delete", citekeys=["2099-No-Such"])["code"] == "citekey_not_found"
 

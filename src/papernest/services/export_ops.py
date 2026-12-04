@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -22,6 +23,14 @@ class ExportKind(StrEnum):
     INDEX = "index"
     KEYWORDS = "keywords"
     XLSX = "xlsx"
+
+
+class DestPolicy(StrEnum):
+    """folder 导出的 dest 规则；由入口层选择，服务层执行。"""
+
+    ANY = "any"  # CLI：相对路径按 cwd
+    ABSOLUTE = "absolute"  # REST：必须是绝对路径
+    EXPORTS_ONLY = "exports_only"  # MCP：缺省用 exports/folder-<时间戳>，给了必须在 exports/ 内
 
 
 class ExportRequest(BaseModel):
@@ -46,12 +55,52 @@ def _display(ctx: ServiceContext, path: Path) -> str:
         return str(path.resolve())
 
 
-def run_export(ctx: ServiceContext, kind: ExportKind, req: ExportRequest) -> ExportResult:
+def _is_absolute_any(dest: str) -> bool:
+    """Windows 与 POSIX 口径都判；`C:foo`（盘符相对）与 `\foo`（无盘符根）都不算绝对。"""
+    win = PureWindowsPath(dest)
+    return win.is_absolute() or PurePosixPath(dest).is_absolute()
+
+
+def _resolve_dest(ctx: ServiceContext, dest: str | None, policy: DestPolicy) -> Path:
+    if policy is DestPolicy.EXPORTS_ONLY:
+        ex = exports.exports_dir(ctx).resolve()
+        if not dest:
+            return ex / f"folder-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        if not _is_absolute_any(dest) or "\x00" in dest:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT,
+                f"dest 必须是绝对路径，且位于该库的 exports 目录内：{ex}",
+                {"dest": dest, "exports": str(ex)},
+            )
+        d = Path(dest).resolve()
+        if d != ex and ex not in d.parents:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT,
+                f"dest 必须位于该库的 exports 目录内：{ex}",
+                {"dest": dest, "exports": str(ex)},
+            )
+        return d
+    if not dest:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "导出文件夹需要指定 dest")
+    if policy is DestPolicy.ABSOLUTE and (not _is_absolute_any(dest) or "\x00" in dest):
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            "dest 必须是绝对路径（例如 D:/exports/batch1）",
+            {"dest": dest},
+        )
+    return Path(dest)
+
+
+def run_export(
+    ctx: ServiceContext,
+    kind: ExportKind,
+    req: ExportRequest,
+    *,
+    dest_policy: DestPolicy = DestPolicy.ANY,
+) -> ExportResult:
     sel = req.selection
     if kind is ExportKind.FOLDER:
-        if not req.dest:
-            raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "导出文件夹需要指定 dest")
-        plan = exports.plan_export_folder(ctx, sel, Path(req.dest))
+        plan = exports.plan_export_folder(ctx, sel, _resolve_dest(ctx, req.dest, dest_policy))
         if not req.apply:
             return ExportResult(kind=kind, applied=False, folder_plan=plan)
         written = exports.apply_export_folder(ctx, plan)
