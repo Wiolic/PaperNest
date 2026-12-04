@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -152,6 +152,63 @@ def _local_doi_match(ctx: ServiceContext, page1: str) -> str | None:
     return None
 
 
+def _usable_si(si: Sequence[SiRef]) -> list[SiRef]:
+    """能读文字的 SI（旧版 .doc 不支持，直接排除）。"""
+    return [s for s in si if s.path.suffix.lower() != ".doc"]
+
+
+def extraction_cache_key(sha: str, si: Sequence[SiRef] = ()) -> str:
+    """抽取缓存键：无 SI 时是主文 sha；有 SI 时是 sha256("<主文 sha>|<SI sha 字典序以 | 连接>")。
+
+    不含 .doc SI（读不出文字，不影响输入），这样键只取决于实际可能附上的内容。
+    """
+    shas = sorted(s.sha256 for s in _usable_si(si))
+    if not shas:
+        return sha
+    return hashlib.sha256(f"{sha}|{'|'.join(shas)}".encode()).hexdigest()
+
+
+def _si_log(ctx: ServiceContext, job_id: str | None, name: str | None, msg: str) -> None:
+    if job_id:
+        prefix = f"[{name}] " if name else ""
+        ctx.state.job_log(job_id, scrub_text(f"{prefix}{msg}"))
+
+
+def _load_si_texts(
+    ctx: ServiceContext,
+    si: Sequence[SiRef],
+    budget: int,
+    job_id: str | None,
+    name: str | None,
+) -> list[tuple[str, str, int]]:
+    """读各 SI 的文字，按 `budget`（SI 合计字符上限）依次截断；读不了的跳过并写 job_log。"""
+    out: list[tuple[str, str, int]] = []
+    left = budget
+    for s in si:
+        if s.path.suffix.lower() == ".doc":
+            _si_log(ctx, job_id, name, f"SI {s.path.name} 是旧版 .doc，不支持读取文字，已跳过")
+            continue
+        if left <= 0:
+            _si_log(ctx, job_id, name, f"SI {s.path.name} 因字符预算用尽未附上")
+            continue
+        try:
+            with _PDF_LOCK:
+                pdf = ctx.require_pdf_text().extract(s.path)
+        except PaperNestError as e:
+            if e.code in _CREDENTIAL_CODES:
+                raise
+            _si_log(ctx, job_id, name, f"SI {s.path.name} 读取文字失败，已跳过：{e.message}")
+            continue
+        si_text = pdf.text()
+        if not si_text.strip():
+            _si_log(ctx, job_id, name, f"SI {s.path.name} 没有可读文字（可能是扫描件），已跳过")
+            continue
+        shown = si_text[:left]
+        left -= len(shown)
+        out.append((s.path.name, shown, len(si_text)))
+    return out
+
+
 def extract_with_cache(
     ctx: ServiceContext,
     sha: str,
@@ -160,33 +217,39 @@ def extract_with_cache(
     section_ids: list[str],
     job_id: str | None,
     name: str | None = None,
+    si: Sequence[SiRef] = (),
 ) -> ingest_extract.IngestExtraction:
+    """P01 抽取。`si` 是抽取前已强配对的 SI，其文字附在主文之后（规格 07 第 0.1 节）。"""
     cfg = ctx.library.config
     model = cfg.llm.model_summarize
     schema = ingest_extract.schema_for(section_ids)
-    cached = ctx.state.extract_cache_get(sha, ingest_extract.PROMPT_VERSION, model)
+    key = extraction_cache_key(sha, si)
+    cached = ctx.state.extract_cache_get(key, ingest_extract.PROMPT_VERSION, model)
     if cached is not None:
         try:
             return schema.model_validate(cached)
         except ValueError:
             pass  # 缓存格式过期，重新抽取
     excerpt = text[: cfg.llm.max_fulltext_chars]
+    # 主文先占预算；主文已占满则不附 SI
+    si_budget = min(cfg.llm.max_si_chars, cfg.llm.max_fulltext_chars - len(excerpt))
+    si_texts = _load_si_texts(ctx, si, si_budget, job_id, name) if si_budget > 0 else []
+    if si and not si_texts and si_budget <= 0:
+        _si_log(ctx, job_id, name, "主文已占满字符预算，未附 SI")
 
     def on_event(msg: str) -> None:
-        if job_id:
-            prefix = f"[{name}] " if name else ""
-            ctx.state.job_log(job_id, scrub_text(f"{prefix}LLM {msg}"))
+        _si_log(ctx, job_id, name, f"LLM {msg}")
 
     result = ctx.require_llm().complete_json(
         "summarize",
         system,
-        ingest_extract.render_user(excerpt, len(text)),
+        ingest_extract.render_user(excerpt, len(text), si_texts),
         schema,
         job_id=job_id,
         on_event=on_event,
     )
     ctx.state.extract_cache_put(
-        sha, ingest_extract.PROMPT_VERSION, model, result.model_dump(mode="json")
+        key, ingest_extract.PROMPT_VERSION, model, result.model_dump(mode="json")
     )
     return result
 
@@ -215,8 +278,14 @@ def prepare_main(
         if match is not None:
             return Prepared(item=item, kind="duplicate_local", match=match)
     model = cfg.llm.model_summarize
-    ref = {"sha256": item.sha256, "prompt_version": ingest_extract.PROMPT_VERSION, "model": model}
-    ex = extract_with_cache(ctx, item.sha256, text, system, section_ids, job_id, name=item.name)
+    ref = {
+        "sha256": extraction_cache_key(item.sha256, item.si),
+        "prompt_version": ingest_extract.PROMPT_VERSION,
+        "model": model,
+    }
+    ex = extract_with_cache(
+        ctx, item.sha256, text, system, section_ids, job_id, name=item.name, si=item.si
+    )
     if not ex.is_journal_article and skip_non_journal:
         return Prepared(item=item, kind="non_journal", text=text, extraction=ex, extract_ref=ref)
     resolved = resolve_metadata(ctx, ex, Path(item.name).stem)

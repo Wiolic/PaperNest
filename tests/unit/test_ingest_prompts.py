@@ -52,7 +52,7 @@ def ctx_ids() -> dict[str, Any]:
 
 
 def test_prompt_versions_exist() -> None:
-    assert P.PROMPT_VERSION == "ingest_extract/3"
+    assert P.PROMPT_VERSION == "ingest_extract/4"
     assert S.PROMPT_VERSION == "si_identify/1"
 
 

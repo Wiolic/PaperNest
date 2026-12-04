@@ -22,7 +22,7 @@ from papernest.core.models import SectionCfg, is_valid_doi, normalize_doi
 from papernest.core.textsim import is_missing_title
 
 # prompt 文字改动必须递增：它是抽取缓存键的一部分
-PROMPT_VERSION = "ingest_extract/3"
+PROMPT_VERSION = "ingest_extract/4"
 
 NO_PROFILE_NOTE = "未配置课题背景"
 
@@ -90,6 +90,7 @@ def render_system(
             "不要编造正文里没有的文献信息。"
             f'只有提供的文字里根本没有参考文献列表、也读不出任何线索时，才原样写："{_MISSING_REFS}"。'
         )
+    caveats_ref = f"{ref(CAVEATS_ID)}一节" if CAVEATS_ID in by_id else "关于局限与质疑的小节"
     rules_text = "\n".join(section_rules)
     if rules_text:
         rules_text += "\n"
@@ -150,6 +151,8 @@ in situ 与 operando 是不同的实验条件，不要合并。\
 - 具体数值（泛函、+U 值、k 点、过电位、电流密度、稳定性时长等）只写文中明确出现的，并带原文单位；\
 文中没有给出的数值，就写"{_MISSING_VALUE}"，绝不臆测。
 - 关键数值要把测试条件和数值写在同一句里，不要把不同条件下的结果混在一起。
+- 用户消息可能在正文之后附有"补充材料"（SI）。方法要点与关键数据可以引用补充材料，\
+引用处标"（SI）"；补充材料与正文矛盾时以正文为准，并在{caveats_ref}指出这处矛盾。
 {rules_text}- 其余各节同样只根据给定文字写，信息不足就明说。
 
 # 标签词表（名称：说明）
@@ -160,8 +163,11 @@ in situ 与 operando 是不同的实验条件，不要合并。\
 """
 
 
-def render_user(text: str, total_chars: int) -> str:
-    """user 消息。`text` 是已截断的全文；`total_chars` 是截断前的原长。"""
+def render_user(text: str, total_chars: int, si: list[tuple[str, str, int]] | None = None) -> str:
+    """user 消息。`text` 是已截断的全文；`total_chars` 是截断前的原长。
+
+    `si` 是 `(文件名, 已截断文字, 原长)` 列表，附在主文之后。
+    """
     if total_chars > len(text):
         head = (
             f"以下为全文的前 {len(text)} 个字符（全文共 {total_chars} 个字符），"
@@ -169,7 +175,13 @@ def render_user(text: str, total_chars: int) -> str:
         )
     else:
         head = "以下是论文的全文文字。\n\n"
-    return head + text
+    out = head + text
+    for i, (name, si_text, si_total) in enumerate(si or [], start=1):
+        provided = (
+            "全部提供" if si_total <= len(si_text) else f"提供前 {len(si_text)} 字符，其余未提供"
+        )
+        out += f"\n\n===== 补充材料 {i}：{name}（共 {si_total} 字符，{provided}）=====\n{si_text}"
+    return out
 
 
 _STRING_FIELDS = (

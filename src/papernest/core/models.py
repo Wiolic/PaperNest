@@ -301,6 +301,8 @@ class LlmCfg(_Model):
     max_concurrency: int = 4
     timeout_seconds: int = 120
     max_fulltext_chars: int = 200000
+    # 入库时附带的 SI 文字上限；与主文合计仍受 max_fulltext_chars 限制
+    max_si_chars: int = Field(default=60000, ge=0)
 
 
 class IngestCfg(_Model):
