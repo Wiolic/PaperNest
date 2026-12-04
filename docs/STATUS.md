@@ -20,6 +20,7 @@
 - **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。
 - **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。下一步是第四段（第 2 节引文献 + 第 3 节主题综述）。
 - **阶段 8 规格已写好**（2026-12-05，架构档，并行分支 `claude/stage8-discovery-spec-6ddc58`，待合并到 main）：`docs/specs/08-discovery.md`，DATA_MODEL 第 1、2、5、8、10 节与 ARCHITECTURE 第 5、7 节已同步改（标"阶段 8"），见下方"阶段 8 规格（并行分支 stage8-spec）"。阶段 8 执行排在阶段 7 之后或与其第三、四段并行，三入口段须等阶段 7 第五段合并后再做。
+- **阶段 8 第一段已完成**（2026-12-05，架构档指挥 Sonnet 子代理，并行分支 `stage8-seg1`，待合并到 main）：数据与配置（discovery.yaml、分类器、新配置键、state v4、OpenAlex 扩展），见下方"阶段 8 第一段（并行分支 stage8-seg1）"。下一步是阶段 8 第二段（查新服务）。
 
 ## 待用户决定
 
@@ -60,6 +61,55 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 8 第一段（并行分支 stage8-seg1，架构档指挥执行子代理，2026-12-05）
+
+在 worktree `D:\Dev\papertrail-wt-s8`、分支 `stage8-seg1`（从 `1068c28` 切出）上做，与主目录的阶段 7 第五段并行；不碰 `interfaces/` 源码与阶段 7 的服务。三个 Sonnet 子代理分别做 vocab/配置、state、OpenAlex，回放数据由 Haiku 写（全部虚构，`10.5555/` 前缀）。全量 1153 过，ruff check、ruff format --check、pyright 全过。
+
+完成（对应规格 08 第 12 节第 1 段）：
+
+- `core/vocab.py`：`CategoryRule`/`DiscoveryField`/`DiscoveryConfig`（`extra="forbid"`）、`DEFAULT_CATEGORIES`（规格 2.1 的四条 Ir/Ru 正则）、`parse_discovery`/`load_discovery`/`save_discovery`/`render_discovery`、纯函数 `classify`。回归用例 `test_classify_category_no_substring_false_positive` 在 `tests/unit/test_discovery_config.py`。
+- `core/models.py`：`DiscoveryCfg`（`LibraryConfig.discovery`），`AcquireCfg` 加 7 个新键；旧 toml 照常读，不升 format_version。
+- `services/settings.py`（小改）：`discovery` 进 `EDITABLE_SECTIONS`；`show_vocab`/`plan_set_vocab`/`apply_set_vocab` 接受 `discovery`，以 `parse_discovery` 校验，文件缺失显示 `fields: []`。CLI、REST、MCP 原本就把名字透传给服务，所以 `vocab show/set discovery`、`GET/PUT /vocab/discovery`、MCP `vocab_show` 已可用；两处把 `discovery` 当非法名的旧测试（`test_api_routes.py::test_vocab_errors`、`test_mcp_server.py` 第 121 行）改用 `bogus`。
+- `core/state.py`：`SCHEMA_VERSION` 3 → 4；新表 `discovery_runs`、`discovery_hits`、`acquire_log` 与索引；`wanted` 新列（新库建表即含，旧库 `_upgrade` 按 `PRAGMA table_info` 补缺列，幂等）。行模型 `WantedItem`/`DiscoveryRun`/`DiscoveryHit`/`AcquireLogRow`；方法 `wanted_add/get/find/list/update/claim/release`、`discovery_run_create/get/list/update`、`discovery_hits_put/list`、`discovery_hit_update`、`discovery_first_seen`、`acquire_log_add`、`acquire_count`、`acquire_last_at`。`_not_yet` 占位已删。占用者已死的 `downloading` 在读出时视为 `wanted`。
+- `adapters/base.py`、`adapters/openalex.py`：`WorkMeta` 加 `openalex_id`、`publication_date`、`is_oa`、`oa_url`（先 `best_oa_location.pdf_url` 再 `open_access.oa_url`）、`landing_url`；`iter_works` 加 `search_scope`（默认 `title_abstract`，用 `title_and_abstract.search` filter，逗号换空格）与 `work_types`；新增 `count_works`（`per-page=1`，缓存 1 小时）；超过 50 个 source id 报 `invalid_argument`。回放 `tests/fixtures/http/openalex_discovery.json`（两页游标、无 DOI、paratext、同 DOI 两个 W id、sources 命中与不中）。
+- 小库补 `vocab/discovery.yaml`（虚构领域 `虚构催化剂`）；`tests/fixtures/library_small/text/.gitkeep` 修掉阶段 8 规格段记下的"新 worktree 少 text 目录"问题。
+- `docs/specs/08-discovery.md`：代码块按 `ruff format` 排版（CI 的 `ruff format --check .` 会扫 md，规格提交后一直不过）；2.1 节 `load_discovery(root)` 改为 `load_discovery(vocab_dir)`。
+
+未做：
+
+- CLI `vocab show/set` 的帮助文字仍写"tags | journals | characterization"，要加 `discovery`。它在 `interfaces/cli/commands/vocab.py`，留到合并后（第二段或第五段顺手改）。
+- `PATCH /config/library` 的白名单：服务层 `EDITABLE_SECTIONS` 已加 `discovery`；若 REST 层另有白名单，合并后核对。
+
+已由架构档裁定（执行中记下的问题）：
+
+1. `load_discovery`/`save_discovery` 参数是 `<库>/vocab` 目录，与 `Vocab.load` 一致；规格 2.1 已改字。
+2. `source_overrides` 是 `discovery.yaml` 顶层键（与规格示例一致），不在领域内；为空时写回省略。
+3. `categories` 可省略，默认 `DEFAULT_CATEGORIES`（DATA_MODEL：除 name/queries/journals 外都可省）；`pattern` 简写写回时保留原写法。
+4. `backfill_years ≥ 1`。
+5. `journals` 列表经 `Vocab.journal_key` 解析放到查新服务（第二段）里做，模型只存原文。
+6. `iter_works` 默认范围改成 `title_abstract` 后，旧测试 `test_openalex_iter_works_paginates_and_checks_cancel` 改传 `search_scope="all"`，旧回放不动。空检索式（或只剩逗号）不加任何检索条件。
+7. `wanted_claim` 只占 `wanted` 与占用者已死的 `downloading`，不占 `failed`（`failed` 要先 `reset`）。
+8. `wanted_add` 只规范化 DOI，不按 DOI 去重，由服务层先 `wanted_find`。
+9. `acquire_count`/`acquire_last_at` 按 state 里其他时间戳的口径比较本地时间 ISO 串；闸门传本地 naive `datetime`，"今日"取本地日零点。
+
+待架构档决定：
+
+- 找不到 wanted / run / hit 时报 `invalid_argument`（HTTP 422），因为 `ErrorCode` 没有通用的 not_found（只有 `citekey_not_found`）。是否加一个 `not_found`（404），在第五段 REST 之前定；改时 ARCHITECTURE 第 7 节错误码表同步。
+
+合并冲突点（预计）：
+
+- `docs/STATUS.md`：两边都在"当前状态"末尾与"## 记录"下加了内容，保留两边，按时间排。
+- `core/state.py`：本分支 `SCHEMA_VERSION = 4`。若主线阶段 7 也升了版本，取较大者再 +1，`_upgrade` 把两边的补列合在一起（都按"缺什么补什么"写，可直接并列），并核对 `test_state*.py` 里对版本号的断言。
+- `core/models.py`：本分支在 `AcquireCfg` 后加 `DiscoveryCfg`、`LibraryConfig` 末尾加 `discovery` 字段；若主线也给 `LibraryConfig` 加了节，两行并存即可。
+- `services/settings.py`：`EDITABLE_SECTIONS` 与 vocab 名单两处小改；主线若改过同一行，手工合。
+- `tests/integration/test_api_routes.py`、`tests/integration/test_mcp_server.py`：各改一行（见上）；主线这两个文件有大改，合并时只要保证这一行的改动留下。
+- `docs/specs/08-discovery.md`：本分支重排了第 7.1 节代码块；主线若没动该文件则无冲突。
+
+踩的坑：
+
+- 三个子代理在同一 worktree 并行改互不相交的文件可行，但各自只能跑相关测试；全量必须等都收工后由架构档跑一次。
+- 在 Windows 控制台里看测试断言输出的中文会乱码（GBK 显示 UTF-8），文件本身是 UTF-8，不必处理。
 
 ### 阶段 7 第三段（架构档指挥执行子代理，2026-12-05）
 
