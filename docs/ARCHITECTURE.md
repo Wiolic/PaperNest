@@ -109,7 +109,7 @@ papernest/                      仓库根
 | 400 | `credentials_missing` |
 | 401 | `unauthorized`（阶段 6 新增：会话令牌缺失或不符） |
 | 404 | `library_not_found`、`citekey_not_found`、`job_not_found`、`review_not_found`、`source_missing` |
-| 409 | `citekey_exists`、`library_exists`、`file_exists`、`vocab_conflict`、`library_format_too_new`、`review_closed`、`cancelled` |
+| 409 | `citekey_exists`、`library_exists`、`file_exists`、`vocab_conflict`、`library_format_too_new`、`review_closed`、`cancelled`、`confirmation_required`（阶段 7 新增：数量或调用次数超过阈值、未带确认） |
 | 422 | `note_invalid`、`citekey_invalid`、`config_invalid`、`invalid_argument` |
 | 421 | `bad_host`（阶段 6 新增：`Host` 头不是本机地址） |
 | 423 | `locked` |

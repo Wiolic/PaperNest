@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     EXTERNAL_SERVICE = "external_service"
     NOT_SUPPORTED = "not_supported"
     INVALID_ARGUMENT = "invalid_argument"
+    CONFIRMATION_REQUIRED = "confirmation_required"
     CREDENTIALS_MISSING = "credentials_missing"
     CREDENTIALS_INVALID = "credentials_invalid"
     JOB_NOT_FOUND = "job_not_found"

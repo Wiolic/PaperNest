@@ -51,6 +51,7 @@ _STATUS: dict[str, int] = {
     ErrorCode.LIBRARY_FORMAT_TOO_NEW: 409,
     ErrorCode.REVIEW_CLOSED: 409,
     ErrorCode.CANCELLED: 409,
+    ErrorCode.CONFIRMATION_REQUIRED: 409,
     ErrorCode.NOTE_INVALID: 422,
     ErrorCode.CITEKEY_INVALID: 422,
     ErrorCode.CONFIG_INVALID: 422,
