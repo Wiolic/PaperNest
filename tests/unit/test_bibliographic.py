@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import httpx
 import pytest
@@ -151,6 +152,7 @@ def test_openalex_iter_works_paginates_and_checks_cancel() -> None:
             source_ids=["S42", "S43"],
             from_date=date(2024, 1, 1),
             to_date=date(2024, 12, 31),
+            search_scope="all",
             job=job,
         )
     )
@@ -179,3 +181,90 @@ def test_unpaywall_requires_email() -> None:
     with pytest.raises(PaperNestError) as ei:
         api.lookup("10.5555/oa.2024.1")
     assert ei.value.code == ErrorCode.CREDENTIALS_MISSING
+
+
+# ---- 阶段 8：查新用的 iter_works / count_works / 新字段 ----
+
+_A = {
+    "search": "iridium oxygen evolution acidic",
+    "source_ids": ["S100", "S200"],
+    "from_date": date(2022, 1, 1),
+    "to_date": None,
+    "work_types": ["article", "review"],
+}
+_B = {
+    "search": "ruthenium oxide",
+    "source_ids": ["S100"],
+    "from_date": date(2023, 6, 1),
+    "to_date": date(2024, 12, 31),
+    "search_scope": "all",
+}
+_C = {
+    "search": "acidic, OER catalyst",
+    "source_ids": ["S200"],
+    "from_date": date(2025, 1, 1),
+    "to_date": None,
+    "work_types": ["article"],
+}
+
+
+def test_discovery_two_pages_unfiltered_and_new_fields() -> None:
+    api = OpenAlexApi(client(load_replay("openalex_discovery")))
+    works = list(api.iter_works(**_A))  # type: ignore[arg-type]
+    assert [w.openalex_id for w in works] == ["W1001", "W1002", "W1003", "W1004", "W1005"]
+    assert works[1].doi is None  # 适配器不过滤，由服务层处理
+    assert works[2].work_type == "paratext"
+    assert works[3].doi == works[4].doi == "10.5555/disc.2023.010"
+    w1, w4 = works[0], works[3]
+    assert w1.oa_url == "https://example.org/pdf/w1001.pdf"
+    assert w4.oa_url == "https://example.org/oa/w1004"
+    assert w1.publication_date == date(2024, 3, 15)
+    assert w1.is_oa is True and works[1].is_oa is False
+    assert w1.landing_url == "https://example.org/w1001"
+
+
+def test_discovery_scope_all_with_to_date() -> None:
+    api = OpenAlexApi(client(load_replay("openalex_discovery")))
+    works = list(api.iter_works(**_B))  # type: ignore[arg-type]
+    assert len(works) == 1
+
+
+def test_discovery_query_commas_removed() -> None:
+    api = OpenAlexApi(client(load_replay("openalex_discovery")))
+    assert list(api.iter_works(**_C)) == []  # type: ignore[arg-type]
+
+
+def test_count_works_and_cached(tmp_path: Path) -> None:
+    tr = load_replay("openalex_discovery")
+    http = HttpClient(
+        cache_dir=tmp_path,
+        transport=tr,
+        min_interval={"api.openalex.org": 0},
+        sleep=lambda s: None,
+    )
+    api = OpenAlexApi(http)
+    assert api.count_works(**_A) == 5  # type: ignore[arg-type]
+    assert api.count_works(**_A) == 5  # type: ignore[arg-type]
+    assert len(tr.requests) == 1
+    assert api.count_works(**_B) == 1  # type: ignore[arg-type]
+    assert len(tr.requests) == 2
+    assert "cursor" not in tr.requests[0].url.params
+
+
+def test_too_many_source_ids_rejected() -> None:
+    api = OpenAlexApi(client(load_replay("openalex_discovery")))
+    ids = [f"S{i}" for i in range(51)]
+    with pytest.raises(PaperNestError) as ei:
+        list(api.iter_works(search=None, source_ids=ids, from_date=None, to_date=None))
+    assert ei.value.code == ErrorCode.INVALID_ARGUMENT
+    with pytest.raises(PaperNestError):
+        api.count_works(search=None, source_ids=ids, from_date=None, to_date=None)
+
+
+def test_discovery_find_source() -> None:
+    api = OpenAlexApi(client(load_replay("openalex_discovery")))
+    s100 = api.find_source("Journal of Imaginary Catalysis")
+    s200 = api.find_source("Fictional Energy Letters")
+    assert s100 is not None and s100.id == "S100"
+    assert s200 is not None and s200.id == "S200"
+    assert api.find_source("Nonexistent Journal") is None

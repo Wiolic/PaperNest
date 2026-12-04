@@ -73,6 +73,12 @@ class WorkMeta(_Frozen):
     issn: list[str] = []
     abstract: str | None = None
     url: str | None = None
+    # 以下仅 OpenAlex 转换填写（阶段 8 查新用）
+    openalex_id: str | None = None
+    publication_date: date | None = None
+    is_oa: bool | None = None
+    oa_url: str | None = None
+    landing_url: str | None = None
 
 
 class TitleMatch(_Frozen):
@@ -138,5 +144,18 @@ class OpenAlexClient(Protocol):
         source_ids: list[str],
         from_date: date | None,
         to_date: date | None,
+        search_scope: Literal["title_abstract", "all"] = "title_abstract",
+        work_types: list[str] | None = None,
         job: JobHandleLike | None = None,
     ) -> Iterator[WorkMeta]: ...
+
+    def count_works(
+        self,
+        *,
+        search: str | None,
+        source_ids: list[str],
+        from_date: date | None,
+        to_date: date | None,
+        search_scope: Literal["title_abstract", "all"] = "title_abstract",
+        work_types: list[str] | None = None,
+    ) -> int: ...

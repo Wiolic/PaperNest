@@ -1,6 +1,7 @@
 """state.db：不可重建的运行状态（DATA_MODEL 第 8 节）。
 
-已实现建表与 ledger（含占用）、watermark、review、job_*、extract_cache、usage；wanted_* 只留接口。
+已实现建表与 ledger（含占用）、watermark、review、job_*、extract_cache、usage、
+wanted（含占用）、discovery_runs/hits、acquire_log（阶段 8）。
 SQLite 事务保证每次写入"要么旧版要么新版"（LEGACY：test_state_write_is_atomic）。
 """
 
@@ -15,14 +16,15 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
-from typing import Any, Literal, NoReturn, get_args
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
+from papernest.core.models import normalize_doi
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -45,7 +47,29 @@ CREATE TABLE IF NOT EXISTS extract_cache(
     PRIMARY KEY (sha256, prompt_version, model));
 CREATE TABLE IF NOT EXISTS wanted(
     id TEXT PRIMARY KEY, doi TEXT, title TEXT, journal TEXT, year INTEGER, category TEXT,
-    source_field TEXT, status TEXT, detail TEXT, created_at TEXT, updated_at TEXT);
+    source_field TEXT, status TEXT, detail TEXT, created_at TEXT, updated_at TEXT,
+    openalex_id TEXT, authors_json TEXT, landing_url TEXT, oa_url TEXT, source_run TEXT,
+    attempts INTEGER DEFAULT 0, last_attempt_at TEXT, failure_reason TEXT, inbox_path TEXT,
+    sha256 TEXT, citekey TEXT);
+CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted(status);
+CREATE INDEX IF NOT EXISTS idx_wanted_doi ON wanted(doi);
+CREATE TABLE IF NOT EXISTS discovery_runs(
+    id TEXT PRIMARY KEY, field TEXT, mode TEXT, from_date TEXT, to_date TEXT,
+    params_json TEXT, job_id TEXT, status TEXT, progress_json TEXT, counts_json TEXT,
+    warnings_json TEXT, started_at TEXT, finished_at TEXT);
+CREATE TABLE IF NOT EXISTS discovery_hits(
+    run_id TEXT, key TEXT, doi TEXT, openalex_id TEXT, title TEXT, authors_json TEXT,
+    journal TEXT, year INTEGER, publication_date TEXT, category TEXT, status TEXT,
+    matched_citekey TEXT, matched_by TEXT, similarity REAL, wanted_id TEXT,
+    first_seen_run TEXT, queries_json TEXT, is_oa INTEGER, oa_url TEXT, landing_url TEXT,
+    abstract TEXT, PRIMARY KEY (run_id, key));
+CREATE INDEX IF NOT EXISTS idx_hits_run_status ON discovery_hits(run_id, status);
+CREATE INDEX IF NOT EXISTS idx_hits_key ON discovery_hits(key);
+CREATE TABLE IF NOT EXISTS acquire_log(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, job_id TEXT, wanted_id TEXT, route TEXT,
+    host TEXT, method TEXT, outcome TEXT, http_status INTEGER, bytes INTEGER, detail TEXT);
+CREATE INDEX IF NOT EXISTS idx_acquire_at ON acquire_log(at);
+CREATE INDEX IF NOT EXISTS idx_acquire_route ON acquire_log(route, host, at);
 CREATE TABLE IF NOT EXISTS llm_usage(
     at TEXT, job_id TEXT, tier TEXT, model TEXT,
     prompt_tokens INTEGER, completion_tokens INTEGER);
@@ -53,6 +77,21 @@ CREATE TABLE IF NOT EXISTS task_marks(
     task TEXT, citekey TEXT, input_hash TEXT, outcome TEXT, detail TEXT, at TEXT,
     PRIMARY KEY (task, citekey));
 """
+
+# v4（阶段 8）给 wanted 表补的列；新库的 CREATE TABLE 里已含
+_WANTED_NEW_COLUMNS = {
+    "openalex_id": "TEXT",
+    "authors_json": "TEXT",
+    "landing_url": "TEXT",
+    "oa_url": "TEXT",
+    "source_run": "TEXT",
+    "attempts": "INTEGER DEFAULT 0",
+    "last_attempt_at": "TEXT",
+    "failure_reason": "TEXT",
+    "inbox_path": "TEXT",
+    "sha256": "TEXT",
+    "citekey": "TEXT",
+}
 
 LedgerOutcome = Literal[
     "ingested",
@@ -75,6 +114,25 @@ TaskName = Literal["performance", "regenerate"]
 TaskOutcome = Literal["done", "empty", "error"]
 ReviewStatus = Literal["open", "resolved", "dismissed"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled", "interrupted"]
+WantedStatus = Literal["wanted", "downloading", "downloaded", "ingested", "failed", "dismissed"]
+HitStatus = Literal["new", "in_library", "in_inbox", "excluded", "wanted", "dismissed"]
+RunStatus = Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
+DiscoveryMode = Literal["backfill", "incremental"]
+AcquireRoute = Literal["oa", "institutional"]
+AcquireMethod = Literal["direct", "meta", "template", "click", "user"]
+AcquireOutcome = Literal[
+    "ok",
+    "not_pdf",
+    "too_large",
+    "not_found",
+    "login_required",
+    "no_access",
+    "challenge",
+    "no_pdf_link",
+    "timeout",
+    "network",
+    "mismatch",
+]
 
 # 心跳超过这个时间没刷新的 queued/running 任务视为已中断（DATA_MODEL 第 8 节）
 STALE_AFTER = timedelta(seconds=60)
@@ -101,6 +159,25 @@ _JOB_FIELDS = frozenset(
 
 _LEDGER_OUTCOMES = frozenset(get_args(LedgerOutcome))
 _REVIEW_KINDS = frozenset(get_args(ReviewKind))
+_WANTED_STATUSES = frozenset(get_args(WantedStatus))
+_HIT_STATUSES = frozenset(get_args(HitStatus))
+_RUN_STATUSES = frozenset(get_args(RunStatus))
+_ROUTES = frozenset(get_args(AcquireRoute))
+_METHODS = frozenset(get_args(AcquireMethod))
+_OUTCOMES = frozenset(get_args(AcquireOutcome))
+# 可经 wanted_update 修改的列（JSON 列用解析后的名字）
+_WANTED_FIELDS = frozenset(
+    {
+        "doi", "title", "journal", "year", "category", "source_field", "status", "detail",
+        "openalex_id", "authors", "landing_url", "oa_url", "source_run", "attempts",
+        "last_attempt_at", "failure_reason", "inbox_path", "sha256", "citekey",
+    }
+)  # fmt: skip
+_RUN_FIELDS = frozenset(
+    {"status", "progress", "counts", "warnings", "finished_at", "job_id", "params"}
+)
+_RUN_JSON = {"progress", "counts", "warnings", "params"}
+_HIT_FIELDS = frozenset({"status", "wanted_id", "matched_citekey", "matched_by", "similarity"})
 _TASK_NAMES = frozenset(get_args(TaskName))
 _TASK_OUTCOMES = frozenset(get_args(TaskOutcome))
 
@@ -184,18 +261,91 @@ class TaskMark(_Model):
     at: str
 
 
+class WantedItem(_Model):
+    id: str
+    doi: str | None = None
+    title: str | None = None
+    journal: str | None = None
+    year: int | None = None
+    category: str | None = None
+    source_field: str | None = None
+    status: WantedStatus = "wanted"
+    detail: str | None = None
+    created_at: str
+    updated_at: str
+    openalex_id: str | None = None
+    authors: list[str] = []
+    landing_url: str | None = None
+    oa_url: str | None = None
+    source_run: str | None = None
+    attempts: int = 0
+    last_attempt_at: str | None = None
+    failure_reason: str | None = None
+    inbox_path: str | None = None
+    sha256: str | None = None
+    citekey: str | None = None
+
+
+class DiscoveryRun(_Model):
+    id: str
+    field: str
+    mode: DiscoveryMode
+    from_date: str | None = None
+    to_date: str | None = None
+    params: dict[str, Any] = {}
+    job_id: str | None = None
+    status: RunStatus = "running"
+    progress: list[Any] = []
+    counts: dict[str, Any] = {}
+    warnings: list[str] = []
+    started_at: str
+    finished_at: str | None = None
+
+
+class DiscoveryHit(_Model):
+    run_id: str
+    key: str
+    doi: str | None = None
+    openalex_id: str | None = None
+    title: str | None = None
+    authors: list[str] = []
+    journal: str | None = None
+    year: int | None = None
+    publication_date: str | None = None
+    category: str | None = None
+    status: HitStatus = "new"
+    matched_citekey: str | None = None
+    matched_by: str | None = None
+    similarity: float | None = None
+    wanted_id: str | None = None
+    first_seen_run: str | None = None
+    queries: list[str] = []
+    is_oa: bool | None = None
+    oa_url: str | None = None
+    landing_url: str | None = None
+    abstract: str | None = None
+
+
+class AcquireLogRow(_Model):
+    id: int
+    at: str
+    job_id: str | None = None
+    wanted_id: str | None = None
+    route: AcquireRoute
+    host: str | None = None
+    method: AcquireMethod
+    outcome: AcquireOutcome
+    http_status: int | None = None
+    bytes: int | None = None
+    detail: str | None = None
+
+
 def _now() -> str:
     return datetime.now().replace(microsecond=0).isoformat()
 
 
 def _bad(message: str, **details: Any) -> PaperNestError:
     return PaperNestError(ErrorCode.INVALID_ARGUMENT, message, details)
-
-
-def _not_yet(name: str, stage: int) -> NoReturn:
-    raise PaperNestError(
-        ErrorCode.NOT_SUPPORTED, f"{name} 尚未实现（阶段 {stage}）", {"function": name}
-    )
 
 
 class State:
@@ -248,16 +398,23 @@ class State:
             return conn
 
     @staticmethod
+    def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+        """补缺的列；幂等，并容忍另一个连接刚好先补了。"""
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in columns.items():
+            if name in have:
+                continue
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+            except sqlite3.OperationalError:
+                if name not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                    raise
+
+    @staticmethod
     def _upgrade(conn: sqlite3.Connection) -> None:
         """旧版 state.db 的纯增量升级（新表已由 _SCHEMA 补建，这里补列并记版本）。"""
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
-        if "heartbeat_at" not in cols:
-            try:
-                conn.execute("ALTER TABLE jobs ADD COLUMN heartbeat_at TEXT")
-            except sqlite3.OperationalError:
-                # 另一个连接刚好先补了
-                if "heartbeat_at" not in {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}:
-                    raise
+        State._add_columns(conn, "jobs", {"heartbeat_at": "TEXT"})
+        State._add_columns(conn, "wanted", _WANTED_NEW_COLUMNS)
         conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
 
     def close(self) -> None:
@@ -860,16 +1017,470 @@ class State:
                     marked.append(r["id"])
         return marked
 
-    # ---- 留待后续阶段的接口 ----
+    # ---- wanted（待下载清单；阶段 8） ----
 
-    def wanted_add(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("wanted_add", 8)
+    @staticmethod
+    def _wanted_from_row(conn: sqlite3.Connection, row: sqlite3.Row) -> WantedItem:
+        status: str = row["status"]
+        detail: str | None = row["detail"]
+        if status == "downloading" and not State._job_alive(conn, detail):
+            # 占用它的任务已不在运行：视为 wanted（同 ledger 的 in_progress）
+            status, detail = "wanted", None
+        return WantedItem(
+            id=row["id"],
+            doi=row["doi"],
+            title=row["title"],
+            journal=row["journal"],
+            year=row["year"],
+            category=row["category"],
+            source_field=row["source_field"],
+            status=status,  # type: ignore[arg-type]
+            detail=detail,
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            openalex_id=row["openalex_id"],
+            authors=json.loads(row["authors_json"] or "[]"),
+            landing_url=row["landing_url"],
+            oa_url=row["oa_url"],
+            source_run=row["source_run"],
+            attempts=row["attempts"] or 0,
+            last_attempt_at=row["last_attempt_at"],
+            failure_reason=row["failure_reason"],
+            inbox_path=row["inbox_path"],
+            sha256=row["sha256"],
+            citekey=row["citekey"],
+        )
 
-    def wanted_list(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("wanted_list", 8)
+    def wanted_add(
+        self,
+        *,
+        id: str | None = None,
+        doi: str | None = None,
+        title: str | None = None,
+        journal: str | None = None,
+        year: int | None = None,
+        category: str | None = None,
+        source_field: str | None = None,
+        status: WantedStatus = "wanted",
+        detail: str | None = None,
+        openalex_id: str | None = None,
+        authors: list[str] | None = None,
+        landing_url: str | None = None,
+        oa_url: str | None = None,
+        source_run: str | None = None,
+    ) -> WantedItem:
+        if status not in _WANTED_STATUSES:
+            raise _bad(f"未知的待下载状态：{status!r}", status=status)
+        now = _now()
+        wid = id or "w-" + uuid.uuid4().hex[:12]
+        with self._tx() as conn:
+            if conn.execute("SELECT 1 FROM wanted WHERE id=?", (wid,)).fetchone():
+                raise _bad(f"待下载条目已存在：{wid}", id=wid)
+            conn.execute(
+                "INSERT INTO wanted(id, doi, title, journal, year, category, source_field, "
+                "status, detail, created_at, updated_at, openalex_id, authors_json, landing_url, "
+                "oa_url, source_run, attempts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                (
+                    wid,
+                    normalize_doi(doi),
+                    title,
+                    journal,
+                    year,
+                    category,
+                    source_field,
+                    status,
+                    detail,
+                    now,
+                    now,
+                    openalex_id,
+                    json.dumps(authors or [], ensure_ascii=False),
+                    landing_url,
+                    oa_url,
+                    source_run,
+                ),
+            )
+            row = conn.execute("SELECT * FROM wanted WHERE id=?", (wid,)).fetchone()
+            return self._wanted_from_row(conn, row)
 
-    def wanted_update(self, *args: Any, **kwargs: Any) -> NoReturn:
-        _not_yet("wanted_update", 8)
+    def wanted_get(self, wanted_id: str) -> WantedItem | None:
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute("SELECT * FROM wanted WHERE id=?", (wanted_id,)).fetchone()
+            return None if row is None else self._wanted_from_row(conn, row)
+
+    def wanted_find(self, doi: str | None = None) -> list[WantedItem]:
+        """按（归一化后的）DOI 找条目，用于避免重复加入。"""
+        norm = normalize_doi(doi)
+        if norm is None:
+            return []
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute(
+                "SELECT * FROM wanted WHERE doi=? ORDER BY created_at, id", (norm,)
+            ).fetchall()
+            return [self._wanted_from_row(conn, r) for r in rows]
+
+    def wanted_list(self, status: list[WantedStatus] | None = None) -> list[WantedItem]:
+        """按创建时间排序；status 过滤用的是"有效状态"（失效占用的 downloading 算 wanted）。"""
+        if status is not None:
+            unknown = sorted(set(status) - _WANTED_STATUSES)
+            if unknown:
+                raise _bad(f"未知的待下载状态：{', '.join(unknown)}", status=unknown)
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute("SELECT * FROM wanted ORDER BY created_at, id").fetchall()
+            items = [self._wanted_from_row(conn, r) for r in rows]
+        if status is not None:
+            wanted = set(status)
+            items = [i for i in items if i.status in wanted]
+        return items
+
+    def wanted_update(self, wanted_id: str, **fields: Any) -> WantedItem:
+        unknown = sorted(set(fields) - _WANTED_FIELDS)
+        if unknown:
+            raise _bad(f"待下载条目不允许修改这些字段：{', '.join(unknown)}", fields=unknown)
+        if "status" in fields and fields["status"] not in _WANTED_STATUSES:
+            raise _bad(f"未知的待下载状态：{fields['status']!r}", status=fields["status"])
+        with self._tx() as conn:
+            if conn.execute("SELECT 1 FROM wanted WHERE id=?", (wanted_id,)).fetchone() is None:
+                raise _bad(f"找不到待下载条目：{wanted_id}", id=wanted_id)
+            cols: list[str] = ["updated_at=?"]
+            args: list[Any] = [_now()]
+            for name, value in fields.items():
+                if name == "authors":
+                    cols.append("authors_json=?")
+                    args.append(json.dumps(value or [], ensure_ascii=False))
+                elif name == "doi":
+                    cols.append("doi=?")
+                    args.append(normalize_doi(value))
+                else:
+                    cols.append(f"{name}=?")
+                    args.append(value)
+            args.append(wanted_id)
+            conn.execute(f"UPDATE wanted SET {', '.join(cols)} WHERE id=?", args)
+            row = conn.execute("SELECT * FROM wanted WHERE id=?", (wanted_id,)).fetchone()
+            return self._wanted_from_row(conn, row)
+
+    def wanted_claim(self, ids: list[str], job_id: str) -> list[str]:
+        """原子占用：只有 wanted、或占用者已失效的 downloading 才能被占用；返回占到的 id。"""
+        claimed: list[str] = []
+        with self._tx() as conn:
+            for wid in ids:
+                row = conn.execute(
+                    "SELECT status, detail FROM wanted WHERE id=?", (wid,)
+                ).fetchone()
+                if row is None:
+                    continue
+                if row["status"] == "downloading":
+                    if self._job_alive(conn, row["detail"]):
+                        continue
+                elif row["status"] != "wanted":
+                    continue
+                conn.execute(
+                    "UPDATE wanted SET status='downloading', detail=?, updated_at=? WHERE id=?",
+                    (job_id, _now(), wid),
+                )
+                claimed.append(wid)
+        return claimed
+
+    def wanted_release(self, job_id: str) -> int:
+        """任务收尾：仍被它占用的条目放回 wanted；返回放回的条数。"""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE wanted SET status='wanted', detail=NULL, updated_at=? "
+                "WHERE status='downloading' AND detail=?",
+                (_now(), job_id),
+            )
+            return cur.rowcount
+
+    # ---- discovery_runs / discovery_hits ----
+
+    @staticmethod
+    def _run_from_row(row: sqlite3.Row) -> DiscoveryRun:
+        return DiscoveryRun(
+            id=row["id"],
+            field=row["field"],
+            mode=row["mode"],
+            from_date=row["from_date"],
+            to_date=row["to_date"],
+            params=json.loads(row["params_json"] or "{}"),
+            job_id=row["job_id"],
+            status=row["status"],
+            progress=json.loads(row["progress_json"] or "[]"),
+            counts=json.loads(row["counts_json"] or "{}"),
+            warnings=json.loads(row["warnings_json"] or "[]"),
+            started_at=row["started_at"],
+            finished_at=row["finished_at"],
+        )
+
+    def discovery_run_create(
+        self,
+        field: str,
+        mode: DiscoveryMode,
+        from_date: str | None,
+        to_date: str | None,
+        params: dict[str, Any],
+        job_id: str | None = None,
+    ) -> DiscoveryRun:
+        if mode not in ("backfill", "incremental"):
+            raise _bad(f"未知的查新模式：{mode!r}", mode=mode)
+        rid = "r-" + uuid.uuid4().hex[:12]
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO discovery_runs(id, field, mode, from_date, to_date, params_json, "
+                "job_id, status, progress_json, counts_json, warnings_json, started_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    rid,
+                    field,
+                    mode,
+                    from_date,
+                    to_date,
+                    json.dumps(params, ensure_ascii=False, default=str),
+                    job_id,
+                    "running",
+                    "[]",
+                    "{}",
+                    "[]",
+                    _now(),
+                ),
+            )
+            row = conn.execute("SELECT * FROM discovery_runs WHERE id=?", (rid,)).fetchone()
+        return self._run_from_row(row)
+
+    def discovery_run_get(self, run_id: str) -> DiscoveryRun | None:
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT * FROM discovery_runs WHERE id=?", (run_id,))
+                .fetchone()
+            )
+        return None if row is None else self._run_from_row(row)
+
+    def discovery_run_list(self, field: str | None = None, limit: int = 20) -> list[DiscoveryRun]:
+        """最新的在前。"""
+        sql = "SELECT * FROM discovery_runs"
+        args: list[Any] = []
+        if field is not None:
+            sql += " WHERE field=?"
+            args.append(field)
+        sql += " ORDER BY started_at DESC, rowid DESC LIMIT ?"
+        args.append(limit)
+        with self._lock:
+            rows = self._connect().execute(sql, args).fetchall()
+        return [self._run_from_row(r) for r in rows]
+
+    def discovery_run_update(self, run_id: str, **fields: Any) -> DiscoveryRun:
+        unknown = sorted(set(fields) - _RUN_FIELDS)
+        if unknown:
+            raise _bad(f"查新运行不允许修改这些字段：{', '.join(unknown)}", fields=unknown)
+        if "status" in fields and fields["status"] not in _RUN_STATUSES:
+            raise _bad(f"未知的运行状态：{fields['status']!r}", status=fields["status"])
+        with self._tx() as conn:
+            if (
+                conn.execute("SELECT 1 FROM discovery_runs WHERE id=?", (run_id,)).fetchone()
+                is None
+            ):
+                raise _bad(f"找不到查新运行：{run_id}", id=run_id)
+            cols: list[str] = []
+            args: list[Any] = []
+            for name, value in fields.items():
+                if name in _RUN_JSON:
+                    cols.append(f"{name}_json=?")
+                    args.append(json.dumps(value, ensure_ascii=False, default=str))
+                else:
+                    cols.append(f"{name}=?")
+                    args.append(value)
+            if cols:
+                args.append(run_id)
+                conn.execute(f"UPDATE discovery_runs SET {', '.join(cols)} WHERE id=?", args)
+            row = conn.execute("SELECT * FROM discovery_runs WHERE id=?", (run_id,)).fetchone()
+        return self._run_from_row(row)
+
+    @staticmethod
+    def _hit_from_row(row: sqlite3.Row) -> DiscoveryHit:
+        return DiscoveryHit(
+            run_id=row["run_id"],
+            key=row["key"],
+            doi=row["doi"],
+            openalex_id=row["openalex_id"],
+            title=row["title"],
+            authors=json.loads(row["authors_json"] or "[]"),
+            journal=row["journal"],
+            year=row["year"],
+            publication_date=row["publication_date"],
+            category=row["category"],
+            status=row["status"],
+            matched_citekey=row["matched_citekey"],
+            matched_by=row["matched_by"],
+            similarity=row["similarity"],
+            wanted_id=row["wanted_id"],
+            first_seen_run=row["first_seen_run"],
+            queries=json.loads(row["queries_json"] or "[]"),
+            is_oa=None if row["is_oa"] is None else bool(row["is_oa"]),
+            oa_url=row["oa_url"],
+            landing_url=row["landing_url"],
+            abstract=row["abstract"],
+        )
+
+    def discovery_hits_put(self, run_id: str, hits: list[DiscoveryHit]) -> None:
+        """批量写入（同 (run_id, key) 覆盖），一个事务；hit.run_id 以参数 run_id 为准。"""
+        for h in hits:
+            if h.status not in _HIT_STATUSES:
+                raise _bad(f"未知的候选状态：{h.status!r}", status=h.status)
+        with self._tx() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO discovery_hits(run_id, key, doi, openalex_id, title, "
+                "authors_json, journal, year, publication_date, category, status, matched_citekey, "
+                "matched_by, similarity, wanted_id, first_seen_run, queries_json, is_oa, oa_url, "
+                "landing_url, abstract) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        run_id,
+                        h.key,
+                        h.doi,
+                        h.openalex_id,
+                        h.title,
+                        json.dumps(h.authors, ensure_ascii=False),
+                        h.journal,
+                        h.year,
+                        h.publication_date,
+                        h.category,
+                        h.status,
+                        h.matched_citekey,
+                        h.matched_by,
+                        h.similarity,
+                        h.wanted_id,
+                        h.first_seen_run,
+                        json.dumps(h.queries, ensure_ascii=False),
+                        None if h.is_oa is None else int(h.is_oa),
+                        h.oa_url,
+                        h.landing_url,
+                        h.abstract,
+                    )
+                    for h in hits
+                ],
+            )
+
+    def discovery_hits_list(
+        self,
+        run_id: str,
+        status: HitStatus | None = None,
+        category: str | None = None,
+    ) -> list[DiscoveryHit]:
+        sql = "SELECT * FROM discovery_hits WHERE run_id=?"
+        args: list[Any] = [run_id]
+        if status is not None:
+            sql += " AND status=?"
+            args.append(status)
+        if category is not None:
+            sql += " AND category=?"
+            args.append(category)
+        with self._lock:
+            rows = self._connect().execute(sql + " ORDER BY rowid", args).fetchall()
+        return [self._hit_from_row(r) for r in rows]
+
+    def discovery_hit_update(self, run_id: str, key: str, **fields: Any) -> DiscoveryHit:
+        unknown = sorted(set(fields) - _HIT_FIELDS)
+        if unknown:
+            raise _bad(f"候选不允许修改这些字段：{', '.join(unknown)}", fields=unknown)
+        if "status" in fields and fields["status"] not in _HIT_STATUSES:
+            raise _bad(f"未知的候选状态：{fields['status']!r}", status=fields["status"])
+        with self._tx() as conn:
+            if (
+                conn.execute(
+                    "SELECT 1 FROM discovery_hits WHERE run_id=? AND key=?", (run_id, key)
+                ).fetchone()
+                is None
+            ):
+                raise _bad(f"找不到候选：{run_id} / {key}", run_id=run_id, key=key)
+            if fields:
+                cols = ", ".join(f"{n}=?" for n in fields)
+                conn.execute(
+                    f"UPDATE discovery_hits SET {cols} WHERE run_id=? AND key=?",
+                    [*fields.values(), run_id, key],
+                )
+            row = conn.execute(
+                "SELECT * FROM discovery_hits WHERE run_id=? AND key=?", (run_id, key)
+            ).fetchone()
+        return self._hit_from_row(row)
+
+    def discovery_first_seen(self, field: str, key: str) -> str | None:
+        """该领域里最早包含此 key 的运行 id（按 started_at）；从未出现返回 None。"""
+        with self._lock:
+            row = (
+                self._connect()
+                .execute(
+                    "SELECT h.run_id FROM discovery_hits h JOIN discovery_runs r "
+                    "ON r.id = h.run_id WHERE r.field=? AND h.key=? "
+                    "ORDER BY r.started_at, r.rowid LIMIT 1",
+                    (field, key),
+                )
+                .fetchone()
+            )
+        return None if row is None else row["run_id"]
+
+    # ---- acquire_log（下载审计） ----
+
+    def acquire_log_add(
+        self,
+        *,
+        route: AcquireRoute,
+        method: AcquireMethod,
+        outcome: AcquireOutcome,
+        job_id: str | None = None,
+        wanted_id: str | None = None,
+        host: str | None = None,
+        http_status: int | None = None,
+        bytes: int | None = None,
+        detail: str | None = None,
+        at: datetime | None = None,
+    ) -> AcquireLogRow:
+        if route not in _ROUTES:
+            raise _bad(f"未知的下载路线：{route!r}", route=route)
+        if method not in _METHODS:
+            raise _bad(f"未知的下载方式：{method!r}", method=method)
+        if outcome not in _OUTCOMES:
+            raise _bad(f"未知的下载结果：{outcome!r}", outcome=outcome)
+        stamp = (at or datetime.now()).replace(microsecond=0).isoformat()
+        with self._tx() as conn:
+            cur = conn.execute(
+                "INSERT INTO acquire_log(at, job_id, wanted_id, route, host, method, outcome, "
+                "http_status, bytes, detail) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    stamp,
+                    job_id,
+                    wanted_id,
+                    route,
+                    host,
+                    method,
+                    outcome,
+                    http_status,
+                    bytes,
+                    detail,
+                ),
+            )
+            row = conn.execute("SELECT * FROM acquire_log WHERE id=?", (cur.lastrowid,)).fetchone()
+        return AcquireLogRow.model_validate(dict(row))
+
+    def acquire_count(self, route: AcquireRoute, since: datetime, host: str | None = None) -> int:
+        sql = "SELECT COUNT(*) FROM acquire_log WHERE route=? AND at>=?"
+        args: list[Any] = [route, since.replace(microsecond=0).isoformat()]
+        if host is not None:
+            sql += " AND host=?"
+            args.append(host)
+        with self._lock:
+            return int(self._connect().execute(sql, args).fetchone()[0])
+
+    def acquire_last_at(self, route: AcquireRoute) -> datetime | None:
+        """该路线最近一次请求的时间（节奏间隔判断用）。"""
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT MAX(at) FROM acquire_log WHERE route=?", (route,))
+                .fetchone()
+            )
+        return None if row[0] is None else datetime.fromisoformat(row[0])
 
     def usage_add(
         self,

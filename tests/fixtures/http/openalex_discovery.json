@@ -1,0 +1,472 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/sources",
+   "params": {
+    "search": "Journal of Imaginary Catalysis"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "results": [
+     {
+      "id": "https://openalex.org/S100",
+      "display_name": "Journal of Imaginary Catalysis",
+      "issn_l": "1111-0001",
+      "alternate_titles": [
+       "J. Imag. Catal."
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/sources",
+   "params": {
+    "search": "Fictional Energy Letters"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "results": [
+     {
+      "id": "https://openalex.org/S200",
+      "display_name": "Fictional Energy Letters",
+      "issn_l": "2222-0002"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/sources",
+   "params": {
+    "search": "Nonexistent Journal"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "results": []
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/works",
+   "params": {
+    "per-page": "200",
+    "cursor": "*",
+    "filter": "primary_location.source.id:S100|S200,from_publication_date:2022-01-01,title_and_abstract.search:iridium oxygen evolution acidic,type:article|review"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "meta": {
+     "count": 5,
+     "next_cursor": "CURSOR2"
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W1001",
+      "doi": "https://doi.org/10.5555/disc.2024.001",
+      "title": "IrO2 nanosheets for acidic oxygen evolution",
+      "display_name": "IrO2 nanosheets for acidic oxygen evolution",
+      "publication_year": 2024,
+      "publication_date": "2024-03-15",
+      "type": "article",
+      "authorships": [
+       {
+        "author": {
+         "display_name": "Mira Calder"
+        }
+       },
+       {
+        "author": {
+         "display_name": "Tobin Vance"
+        }
+       }
+      ],
+      "primary_location": {
+       "landing_page_url": "https://example.org/w1001",
+       "source": {
+        "id": "https://openalex.org/S100",
+        "display_name": "Journal of Imaginary Catalysis",
+        "issn": [
+         "1111-0001"
+        ]
+       }
+      },
+      "open_access": {
+       "is_oa": true,
+       "oa_url": "https://example.org/oa/w1001"
+      },
+      "best_oa_location": {
+       "pdf_url": "https://example.org/pdf/w1001.pdf"
+      },
+      "biblio": {
+       "volume": "12",
+       "issue": "3",
+       "first_page": "101",
+       "last_page": "112"
+      },
+      "abstract_inverted_index": {
+       "Iridium": [
+        0
+       ],
+       "oxide": [
+        1
+       ],
+       "anodes": [
+        2
+       ]
+      }
+     },
+     {
+      "id": "https://openalex.org/W1002",
+      "doi": null,
+      "title": "Ruthenium-doped iridium oxide under proton exchange membrane conditions",
+      "display_name": "Ruthenium-doped iridium oxide under proton exchange membrane conditions",
+      "publication_year": 2023,
+      "publication_date": "2023-11-02",
+      "type": "article",
+      "authorships": [
+       {
+        "author": {
+         "display_name": "Lena Orrin"
+        }
+       }
+      ],
+      "primary_location": {
+       "landing_page_url": "https://example.org/w1002",
+       "source": {
+        "id": "https://openalex.org/S200",
+        "display_name": "Fictional Energy Letters",
+        "issn": [
+         "2222-0002"
+        ]
+       }
+      },
+      "open_access": {
+       "is_oa": false,
+       "oa_url": null
+      },
+      "best_oa_location": null,
+      "biblio": {
+       "volume": "4",
+       "issue": "1",
+       "first_page": "5",
+       "last_page": "9"
+      },
+      "abstract_inverted_index": {
+       "Membrane": [
+        0
+       ],
+       "tests": [
+        1
+       ]
+      }
+     },
+     {
+      "id": "https://openalex.org/W1003",
+      "doi": "https://doi.org/10.5555/disc.2024.003",
+      "title": "Masthead",
+      "display_name": "Masthead",
+      "publication_year": 2024,
+      "publication_date": "2024-01-01",
+      "type": "paratext",
+      "authorships": [
+       {
+        "author": {
+         "display_name": "Ada Quill"
+        }
+       }
+      ],
+      "primary_location": {
+       "landing_page_url": "https://example.org/w1003",
+       "source": {
+        "id": "https://openalex.org/S100",
+        "display_name": "Journal of Imaginary Catalysis",
+        "issn": [
+         "1111-0001"
+        ]
+       }
+      },
+      "open_access": {
+       "is_oa": false,
+       "oa_url": null
+      },
+      "best_oa_location": null,
+      "biblio": {
+       "volume": "12",
+       "issue": "1",
+       "first_page": "1",
+       "last_page": "2"
+      },
+      "abstract_inverted_index": null
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/works",
+   "params": {
+    "per-page": "200",
+    "cursor": "CURSOR2",
+    "filter": "primary_location.source.id:S100|S200,from_publication_date:2022-01-01,title_and_abstract.search:iridium oxygen evolution acidic,type:article|review"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "meta": {
+     "count": 5,
+     "next_cursor": null
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W1004",
+      "doi": "https://doi.org/10.5555/disc.2023.010",
+      "title": "Iron-free cobalt spinel anodes for acidic electrolysis",
+      "display_name": "Iron-free cobalt spinel anodes for acidic electrolysis",
+      "publication_year": 2023,
+      "publication_date": "2023-05-20",
+      "type": "review",
+      "authorships": [
+       {
+        "author": {
+         "display_name": "Sorin Halden"
+        }
+       },
+       {
+        "author": {
+         "display_name": "Pia Mern"
+        }
+       },
+       {
+        "author": {
+         "display_name": "Owen Teague"
+        }
+       }
+      ],
+      "primary_location": {
+       "landing_page_url": "https://example.org/w1004",
+       "source": {
+        "id": "https://openalex.org/S100",
+        "display_name": "Journal of Imaginary Catalysis",
+        "issn": [
+         "1111-0001"
+        ]
+       }
+      },
+      "open_access": {
+       "is_oa": true,
+       "oa_url": "https://example.org/oa/w1004"
+      },
+      "best_oa_location": null,
+      "biblio": {
+       "volume": "11",
+       "issue": "4",
+       "first_page": "200",
+       "last_page": "215"
+      },
+      "abstract_inverted_index": {
+       "Cobalt": [
+        0
+       ],
+       "spinels": [
+        1
+       ]
+      }
+     },
+     {
+      "id": "https://openalex.org/W1005",
+      "doi": "https://doi.org/10.5555/DISC.2023.010",
+      "title": "Iron-free cobalt spinel anodes for acidic electrolysis",
+      "display_name": "Iron-free cobalt spinel anodes for acidic electrolysis",
+      "publication_year": 2023,
+      "publication_date": "2023-05-20",
+      "type": "review",
+      "authorships": [
+       {
+        "author": {
+         "display_name": "Sorin Halden"
+        }
+       }
+      ],
+      "primary_location": {
+       "landing_page_url": "https://example.org/w1005",
+       "source": {
+        "id": "https://openalex.org/S100",
+        "display_name": "Journal of Imaginary Catalysis",
+        "issn": [
+         "1111-0001"
+        ]
+       }
+      },
+      "open_access": {
+       "is_oa": false,
+       "oa_url": null
+      },
+      "best_oa_location": null,
+      "biblio": {
+       "volume": "11",
+       "issue": "4",
+       "first_page": "200",
+       "last_page": "215"
+      },
+      "abstract_inverted_index": null
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/works",
+   "params": {
+    "per-page": "1",
+    "filter": "primary_location.source.id:S100|S200,from_publication_date:2022-01-01,title_and_abstract.search:iridium oxygen evolution acidic,type:article|review"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "meta": {
+     "count": 5,
+     "next_cursor": null
+    },
+    "results": []
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/works",
+   "params": {
+    "per-page": "200",
+    "cursor": "*",
+    "filter": "primary_location.source.id:S100,from_publication_date:2023-06-01,to_publication_date:2024-12-31",
+    "search": "ruthenium oxide"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "meta": {
+     "count": 1,
+     "next_cursor": null
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W2001",
+      "doi": "https://doi.org/10.5555/disc.2024.201",
+      "title": "Ruddlesden-Popper ruthenium oxide perovskites",
+      "display_name": "Ruddlesden-Popper ruthenium oxide perovskites",
+      "publication_year": 2024,
+      "publication_date": "2024-02-29",
+      "type": "article",
+      "authorships": [
+       {
+        "author": {
+         "display_name": "Ines Dorr"
+        }
+       },
+       {
+        "author": {
+         "display_name": "Kai Fenwick"
+        }
+       }
+      ],
+      "primary_location": {
+       "landing_page_url": "https://example.org/w2001",
+       "source": {
+        "id": "https://openalex.org/S100",
+        "display_name": "Journal of Imaginary Catalysis",
+        "issn": [
+         "1111-0001"
+        ]
+       }
+      },
+      "open_access": {
+       "is_oa": false,
+       "oa_url": null
+      },
+      "best_oa_location": null,
+      "biblio": {
+       "volume": "13",
+       "issue": "2",
+       "first_page": "44",
+       "last_page": "58"
+      },
+      "abstract_inverted_index": {
+       "Perovskite": [
+        0
+       ],
+       "layers": [
+        1
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/works",
+   "params": {
+    "per-page": "1",
+    "filter": "primary_location.source.id:S100,from_publication_date:2023-06-01,to_publication_date:2024-12-31",
+    "search": "ruthenium oxide"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "meta": {
+     "count": 1,
+     "next_cursor": null
+    },
+    "results": []
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.openalex.org/works",
+   "params": {
+    "per-page": "200",
+    "cursor": "*",
+    "filter": "primary_location.source.id:S200,from_publication_date:2025-01-01,title_and_abstract.search:acidic OER catalyst,type:article"
+   }
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "meta": {
+     "count": 0,
+     "next_cursor": null
+    },
+    "results": []
+   }
+  }
+ }
+]

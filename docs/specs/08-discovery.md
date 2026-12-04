@@ -62,7 +62,7 @@ source_overrides:                    # 可选：期刊名 → OpenAlex source id
   "Some Journal Full Name": S0000000000    # 示例值；真实 id 在 OpenAlex 网站上查
 ```
 
-- 模型 `DiscoveryConfig` / `DiscoveryField` / `CategoryRule` 放 `core/vocab.py`（全部 `extra="forbid"`），读写函数 `load_discovery(root) -> DiscoveryConfig`、`save_discovery(root, cfg)`（经 `atomic_write`，确定性输出）。**不并入 `Vocab` 对象**：`Vocab.save()` 照旧不碰它（现有注释保留）。`core/vocab.py` 顶部注释改为"discovery.yaml 由独立的 load/save 处理"。
+- 模型 `DiscoveryConfig` / `DiscoveryField` / `CategoryRule` 放 `core/vocab.py`（全部 `extra="forbid"`），读写函数 `load_discovery(vocab_dir) -> DiscoveryConfig`、`save_discovery(vocab_dir, cfg)`（参数是 `<库>/vocab` 目录，与 `Vocab.load` 一致；第一段实现时裁定）（经 `atomic_write`，确定性输出）。**不并入 `Vocab` 对象**：`Vocab.save()` 照旧不碰它（现有注释保留）。`core/vocab.py` 顶部注释改为"discovery.yaml 由独立的 load/save 处理"。
 - `pattern` 与 `patterns` 二选一（都给或都不给报 `config_invalid`）；`pattern` 是只有一条的简写。每条正则 `re.compile` 校验、长度 ≤ 300；`name` 不得是 `Unclear`。
 - `fields[].name` 去首尾空白后唯一（大小写敏感）；`queries` 至少 1 条、每条 ≤ 200 字符，逗号替换为空格（OpenAlex filter 值里逗号是分隔符）。
 - `journals` 是列表时每项经 `Vocab.journal_key` 解析；解析不到的**不报错**，原文保留，作为 OpenAlex 期刊名直接去匹配（用户可能关注词表外的期刊）。

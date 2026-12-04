@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from papernest.core.state import SCHEMA_VERSION, State, task_input_hash
 
 
 @pytest.fixture
-def state(tmp_path: Path) -> State:
+def state(tmp_path: Path) -> Iterator[State]:
     lib = Library.create(tmp_path / "lib", "t")
     s = State(lib)
     yield s
@@ -154,20 +155,6 @@ def test_concurrent_writes_no_lost_update(tmp_path: Path) -> None:
     assert len(wm.history) == 79
     for s in states:
         s.close()
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda s: s.wanted_add(),
-        lambda s: s.wanted_list(),
-        lambda s: s.wanted_update(),
-    ],
-)
-def test_reserved_interfaces_not_supported(state: State, call) -> None:  # type: ignore[no-untyped-def]
-    with pytest.raises(PaperNestError) as ei:
-        call(state)
-    assert ei.value.code == ErrorCode.NOT_SUPPORTED
 
 
 def test_usage_add_and_summary(state: State) -> None:

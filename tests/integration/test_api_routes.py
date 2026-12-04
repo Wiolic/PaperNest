@@ -341,7 +341,7 @@ def test_vocab(client: TestClient, small_lib_path: Path) -> None:
 
 
 def test_vocab_errors(client: TestClient) -> None:
-    assert client.get("/api/v1/vocab/discovery").status_code == 422
+    assert client.get("/api/v1/vocab/bogus").status_code == 422
     bad = client.put("/api/v1/vocab/tags", json={"text": "tags: [unclosed", "apply": True})
     assert bad.status_code == 422 and _err(bad)["code"] == "config_invalid"
     unknown = client.put("/api/v1/vocab/tags", json={"text": "bogus: 1\n"})
