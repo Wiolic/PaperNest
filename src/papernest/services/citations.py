@@ -1,0 +1,377 @@
+"""引文献（规格 07 第 2 节，P06、P07）。
+
+流程：拆论点（P07）→ 在笔记全文索引里按字面短语检索候选 → 与选择器求交集并截断 →
+每 10 篇一批让 P06 判断 → 每条论点内按 support → contradict → unclear 排序。
+不对用户文字或 LLM 输出执行正则（`keyword_regex` 只被当作 `|` 分隔的字面短语）。
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.index import PaperRow
+from papernest.core.note_io import read_note
+from papernest.prompts import cite_judge as P6
+from papernest.prompts import cite_segment as P7
+from papernest.services.context import ServiceContext
+from papernest.services.jobs import JobHandle, JobKind, register
+from papernest.services.papers import PaperSelection, select_papers
+
+CHUNK_CHARS = 6000
+BATCH_SIZE = P6.BATCH_SIZE
+MAX_TEXT_CHARS = 200_000  # 防止误传整本书：超过即拒绝，而不是悄悄花掉几十次调用
+FTS_COLUMNS = ("title", "keywords", "body")  # 见 notes_fts：没有单独的 system / key_results 列
+MISSING_REASON = "模型未给出判断"
+_CREDENTIAL_CODES = frozenset({ErrorCode.CREDENTIALS_MISSING, ErrorCode.CREDENTIALS_INVALID})
+_VERDICT_ORDER = {"support": 0, "contradict": 1, "unclear": 2}
+
+Verdict = Literal["support", "contradict", "unclear"]
+
+
+# ---- 参数与结果 ----
+
+
+class CiteParams(BaseModel):
+    text: str
+    mode: Literal["sentence", "paragraph"] = "sentence"
+    keywords: list[str] = Field(default_factory=list)
+    selection: PaperSelection = Field(default_factory=PaperSelection)
+    max_candidates: int = Field(default=30, ge=1, le=200)
+
+
+class Judged(BaseModel):
+    citekey: str
+    title: str
+    journal: str | None
+    year: int | None
+    verdict: Verdict
+    reason: str
+    contradicts_clause: str | None = None
+    rank: int = 0  # 检索排名，从 1 起（1 = 最相关）
+
+
+class ClaimResult(BaseModel):
+    text: str
+    needs_citation: bool
+    reason_if_not: str | None = None
+    keywords: list[str] = Field(default_factory=list)
+    judged: list[Judged] = Field(default_factory=list)
+    skipped_candidates: int = 0  # 检索到（且在选择范围内）但超过上限未送判的篇数
+
+
+class CiteResult(BaseModel):
+    claims: list[ClaimResult]
+    llm_calls: int = 0  # 含重试与修正轮
+
+
+class CitePlan(BaseModel):
+    chunks: int
+    segment_calls: int  # 拆论点的调用次数（句子模式且给了关键词时为 0）
+    claims_known: int | None  # 论点数；需要 P07 才能知道时为 None
+    judge_batches_per_claim: int  # 每条论点最多的判断批数
+    estimated_calls_max: int  # 论点数未知时按每块 5 条估
+    selected_papers: int
+    model: str
+
+
+# ---- 切块与关键词 ----
+
+
+def split_chunks(text: str, limit: int = CHUNK_CHARS) -> list[str]:
+    """按段落（空行）贪心打包成不超过 `limit` 字符的块；单个段落超长时在句末标点处硬切。"""
+    text = text.replace("\r\n", "\n").strip()
+    if len(text) <= limit:
+        return [text] if text else []
+    pieces: list[str] = []
+    for para in re.split(r"\n\s*\n", text):
+        para = para.strip()
+        while len(para) > limit:
+            cut = max(para.rfind(c, 0, limit) for c in "。！？.!?;；\n")
+            cut = cut + 1 if cut > limit // 2 else limit
+            pieces.append(para[:cut].strip())
+            para = para[cut:].strip()
+        if para:
+            pieces.append(para)
+    chunks: list[str] = []
+    cur = ""
+    for p in pieces:
+        if cur and len(cur) + 2 + len(p) > limit:
+            chunks.append(cur)
+            cur = p
+        else:
+            cur = f"{cur}\n\n{p}" if cur else p
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _clean_keywords(keywords: list[str]) -> list[str]:
+    """用户给的关键词是字面短语：只去首尾空白、去空、去重。"""
+    seen: set[str] = set()
+    out: list[str] = []
+    for k in keywords:
+        k = re.sub(r"\s+", " ", k).strip()
+        if k and re.search(r"\w", k) and k.casefold() not in seen:
+            seen.add(k.casefold())
+            out.append(k)
+    return out[: P7.MAX_PHRASES]
+
+
+# ---- 计划 ----
+
+
+def _validate(params: CiteParams) -> str:
+    text = params.text.strip()
+    if not text:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "要引用的文字不能为空")
+    if len(text) > MAX_TEXT_CHARS:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"文字过长（{len(text)} 字符，上限 {MAX_TEXT_CHARS}）",
+            {"length": len(text)},
+        )
+    return text
+
+
+def plan_cite(ctx: ServiceContext, params: CiteParams) -> CitePlan:
+    """预计调用次数，不调 LLM。选择器与文字在这里就校验。"""
+    text = _validate(params)
+    selected = select_papers(ctx, params.selection)
+    chunks = split_chunks(text)
+    batches = math.ceil(params.max_candidates / BATCH_SIZE)
+    skip_p7 = params.mode == "sentence" and bool(_clean_keywords(params.keywords))
+    seg = 0 if skip_p7 else len(chunks)
+    if params.mode == "sentence":
+        known: int | None = 1
+        claims_max = 1
+    else:
+        known = None
+        claims_max = 5 * len(chunks)
+    return CitePlan(
+        chunks=len(chunks),
+        segment_calls=seg,
+        claims_known=known,
+        judge_batches_per_claim=batches,
+        estimated_calls_max=seg + claims_max * batches,
+        selected_papers=len(selected),
+        model=ctx.library.config.llm.model_summarize,
+    )
+
+
+# ---- 执行 ----
+
+
+class _Claim(BaseModel):
+    text: str
+    needs_citation: bool
+    reason_if_not: str | None
+    phrases: list[str]
+
+
+def _segment(
+    ctx: ServiceContext, params: CiteParams, text: str, job: JobHandle, calls: list[int]
+) -> list[_Claim]:
+    llm = ctx.require_llm()
+    system = P7.render_system()
+    chunks = split_chunks(text)
+
+    def on_event(msg: str) -> None:
+        calls[0] += 1
+        job.log(f"P07 {msg}")
+
+    claims: list[_Claim] = []
+    union: list[str] = []
+    first_reason: str | None = None
+    for i, chunk in enumerate(chunks, start=1):
+        job.check_cancelled()
+        calls[0] += 1
+        out = llm.complete_json(
+            "summarize",
+            system,
+            P7.render_user(chunk, params.mode, (i, len(chunks))),
+            P7.SegmentResult,
+            job_id=job.job_id,
+            on_event=on_event,
+        )
+        for c in out.claims:
+            phrases = P7.regex_to_phrases(c.keyword_regex) if c.needs_citation else []
+            if params.mode == "sentence":
+                union += phrases
+                if not c.needs_citation:
+                    first_reason = first_reason or c.reason_if_not
+            else:
+                if c.needs_citation and not phrases:
+                    job.log(f"[P07] 论点的关键词无可用短语，未检索：{c.text[:40]}")
+                claims.append(
+                    _Claim(
+                        text=c.text,
+                        needs_citation=c.needs_citation,
+                        reason_if_not=c.reason_if_not,
+                        phrases=phrases,
+                    )
+                )
+    if params.mode == "sentence":
+        phrases = _clean_keywords(union)
+        if phrases:
+            return [_Claim(text=text, needs_citation=True, reason_if_not=None, phrases=phrases)]
+        return [
+            _Claim(
+                text=text,
+                needs_citation=False,
+                reason_if_not=first_reason or "未能生成可用的检索关键词",
+                phrases=[],
+            )
+        ]
+    return claims
+
+
+def _candidate_view(ctx: ServiceContext, row: PaperRow) -> P6.Candidate:
+    cfg = ctx.library.config.note.sections
+    path = ctx.library.note_path(row.citekey)
+    method = results = ""
+    if path.is_file():
+        note = read_note(path, cfg)
+        method, results = note.section("method_points"), note.section("key_results")
+    return P6.Candidate(
+        citekey=row.citekey,
+        year=row.year,
+        journal=row.journal,
+        title=row.title,
+        system=row.system,
+        method_points=method,
+        key_results=results,
+    )
+
+
+def _judge_claim(
+    ctx: ServiceContext,
+    claim: _Claim,
+    selected: dict[str, PaperRow],
+    max_candidates: int,
+    job: JobHandle,
+    calls: list[int],
+) -> ClaimResult:
+    result = ClaimResult(text=claim.text, needs_citation=claim.needs_citation)
+    if not claim.needs_citation:
+        result.reason_if_not = claim.reason_if_not or "未说明原因"
+        return result
+    result.keywords = claim.phrases
+    if not claim.phrases:
+        return result
+    hits = [ck for ck, _ in ctx.index.phrase_hits(claim.phrases, FTS_COLUMNS) if ck in selected]
+    result.skipped_candidates = max(0, len(hits) - max_candidates)
+    ranked = hits[:max_candidates]
+    if not ranked:
+        return result
+
+    llm = ctx.require_llm()
+    system = P6.render_system()
+    sec = {s.id: s.heading for s in ctx.library.config.note.sections}
+    headings = (sec.get("method_points", "方法要点"), sec.get("key_results", "关键图表与数据"))
+
+    def on_event(msg: str) -> None:
+        calls[0] += 1
+        job.log(f"P06 {msg}")
+
+    judged: dict[str, Judged] = {}
+    for start in range(0, len(ranked), BATCH_SIZE):
+        job.check_cancelled()
+        batch = ranked[start : start + BATCH_SIZE]
+        cands = [_candidate_view(ctx, selected[ck]) for ck in batch]
+        got: dict[str, P6.JudgeItem] = {}
+        try:
+            calls[0] += 1
+            out = llm.complete_json(
+                "summarize",
+                system,
+                P6.render_user(claim.text, cands, headings),
+                P6.schema_for(batch),
+                job_id=job.job_id,
+                on_event=on_event,
+            )
+        except PaperNestError as e:
+            if e.code in _CREDENTIAL_CODES or e.code == ErrorCode.CANCELLED:
+                raise
+            job.log(f"[P06] 一批判断失败，该批补 unclear：{e.message[:200]}")
+            fail = f"判断失败：{e.message[:100]}"
+        else:
+            fail = MISSING_REASON
+            for item in out.judgments:
+                got.setdefault(item.citekey, item)  # 重复条目取第一条
+        missing: list[str] = []
+        for offset, ck in enumerate(batch):
+            row = selected[ck]
+            item = got.get(ck)
+            if item is None:
+                missing.append(ck)
+            judged[ck] = Judged(
+                citekey=ck,
+                title=row.title,
+                journal=row.journal,
+                year=row.year,
+                verdict=item.verdict if item else "unclear",
+                reason=item.reason if item else fail,
+                contradicts_clause=item.contradicts_clause if item else None,
+                rank=start + offset + 1,
+            )
+        if missing and fail == MISSING_REASON:
+            job.log(f"[P06] 模型漏判 {len(missing)} 篇，已补 unclear：{', '.join(missing)}")
+    result.judged = sorted(judged.values(), key=lambda j: (_VERDICT_ORDER[j.verdict], j.rank))
+    return result
+
+
+def run_cite(ctx: ServiceContext, params: CiteParams, job: JobHandle) -> CiteResult:
+    ctx.require_llm()  # 没有密钥：在任何处理之前就失败
+    text = _validate(params)
+    selected = {r.citekey: r for r in select_papers(ctx, params.selection)}
+    calls = [0]
+    user_kw = _clean_keywords(params.keywords)
+    if params.mode == "paragraph" and user_kw:
+        job.log("整段模式忽略 keywords，由 P07 为每条论点生成关键词")
+    if params.mode == "sentence" and user_kw:
+        claims = [_Claim(text=text, needs_citation=True, reason_if_not=None, phrases=user_kw)]
+    else:
+        claims = _segment(ctx, params, text, job, calls)
+    total = len(claims)
+    job.progress(0, total, "")
+    results: list[ClaimResult] = []
+    for i, claim in enumerate(claims):
+        job.progress(i, total, claim.text[:30])
+        results.append(_judge_claim(ctx, claim, selected, params.max_candidates, job, calls))
+    job.progress(total, total, "")
+    return CiteResult(claims=results, llm_calls=calls[0])
+
+
+register(JobKind(name="cite", params_model=CiteParams, fn=run_cite, resumable=False))
+
+
+# ---- 文本输出（规格 07 第 2.4 节，旧格式） ----
+
+
+def format_cite_text(result: CiteResult) -> str:
+    """CLI 非 JSON 输出：每条论点一段；不需引用的写"无需引用：<原因>"。"""
+    blocks: list[str] = []
+    for i, c in enumerate(result.claims, start=1):
+        lines = [f"论点 {i}：{c.text}"]
+        if not c.needs_citation:
+            lines.append(f"无需引用：{c.reason_if_not or '未说明原因'}")
+        else:
+            if c.keywords:
+                lines.append(f"关键词：{' | '.join(c.keywords)}")
+            if not c.judged:
+                lines.append("（没有检索到候选文献）")
+            for j in c.judged:
+                venue = f"{j.journal or '未知期刊'}, {j.year if j.year is not None else '年份未知'}"
+                line = f"{j.citekey} — 《{j.title}》({venue}) [{j.verdict}]: {j.reason}"
+                if j.contradicts_clause:
+                    line += f"（矛盾分句：{j.contradicts_clause}）"
+                lines.append(line)
+            if c.skipped_candidates:
+                lines.append(f"（另有 {c.skipped_candidates} 篇候选超过上限，未送判）")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)

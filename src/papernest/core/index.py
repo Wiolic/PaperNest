@@ -740,6 +740,32 @@ class Index:
                 f"{where} GROUP BY method ORDER BY c DESC, method"
             )
 
+    def phrase_hits(
+        self, phrases: Sequence[str], columns: Sequence[str] = ("title", "keywords", "body")
+    ) -> list[tuple[str, float]]:
+        """字面短语（任一命中）在 notes_fts 指定列上的检索，返回 (citekey, bm25)，最相关在前。
+
+        每个短语作为 FTS5 的双引号短语（内部双引号转义），不解释任何查询语法；
+        列名只接受 FTS 表里真实存在的可检索列，避免拼进查询的字符串来自外部。
+        """
+        allowed = {"title", "authors", "keywords", "body"}
+        cols = [c for c in columns if c in allowed]
+        quoted = []
+        for ph in phrases:
+            t = _fts_text(ph).replace('"', '""').strip()
+            if t:
+                quoted.append(f'"{t}"')
+        if not quoted or not cols:
+            return []
+        query = "{" + " ".join(cols) + "} : (" + " OR ".join(quoted) + ")"
+        with self._lock:
+            rows = self._connect().execute(
+                "SELECT citekey, bm25(notes_fts) AS score FROM notes_fts "
+                "WHERE notes_fts MATCH ? ORDER BY score, citekey",
+                (query,),
+            )
+            return [(r[0], float(r[1])) for r in rows]
+
     def find_by_doi(self, doi: str) -> list[str]:
         norm = normalize_doi(doi)
         if not norm:
