@@ -71,6 +71,9 @@ _CHILD_TABLES = (
     "sections",
 )
 _PERF_COLS = tuple(PerformanceRow.model_fields)
+_PERF_NUMERIC = frozenset(
+    c for c, f in PerformanceRow.model_fields.items() if "float" in str(f.annotation)
+)
 _CJK_RE = re.compile(r"([㐀-䶿一-鿿぀-ヿ가-힯])")
 _PAPERS_MAIN_RE = re.compile(r"^([A-Za-z0-9-]+)\.[a-z0-9]+$")
 _PAPERS_SI_RE = re.compile(r"^([A-Za-z0-9-]+)_SI\d*\.[a-z0-9]+$")
@@ -759,13 +762,55 @@ class Index:
             )
             return [IndexError_(citekey=r[0], error=r[1]) for r in rows]
 
-    def performance_rows(self, citekey: str | None = None) -> list[PerformanceRow]:
+    def performance_rows(
+        self,
+        citekey: str | None = None,
+        *,
+        citekeys: Sequence[str] | None = None,
+        test_types: Sequence[str] | None = None,
+        reaction: str | None = None,
+        electrolyte_contains: str | None = None,
+        ranges: dict[str, tuple[float | None, float | None]] | None = None,
+    ) -> list[PerformanceRow]:
+        """性能行；各过滤条件取交集。
+
+        `reaction` 忽略大小写整串相等，`electrolyte_contains` 忽略大小写子串；
+        `ranges` 的键必须是数值列，值为 (下限, 上限)，None 表示不限，两端含边界，
+        数值为 null 的行不满足任何范围条件。排序是 row_id 的字符串序，
+        调用方需要按 `<ck>#n` 的数值序时自行排序。
+        """
+        where: list[str] = []
+        args: list[Any] = []
+        if citekey is not None:
+            where.append("citekey=?")
+            args.append(citekey)
+        if citekeys is not None:
+            where.append(f"citekey IN ({','.join('?' * len(citekeys))})")
+            args.extend(citekeys)
+        if test_types:
+            where.append(f"test_type IN ({','.join('?' * len(test_types))})")
+            args.extend(test_types)
+        if reaction:
+            where.append("lower(reaction)=lower(?)")
+            args.append(reaction)
+        if electrolyte_contains:
+            where.append("instr(lower(electrolyte), lower(?)) > 0")
+            args.append(electrolyte_contains)
+        for col, (lo, hi) in (ranges or {}).items():
+            if col not in _PERF_NUMERIC:  # 列名进 SQL，只接受白名单
+                raise PaperNestError(
+                    ErrorCode.INVALID_ARGUMENT, f"不是数值列：{col}", {"column": col}
+                )
+            if lo is not None:
+                where.append(f"{col} >= ?")
+                args.append(lo)
+            if hi is not None:
+                where.append(f"{col} <= ?")
+                args.append(hi)
+        sql = "SELECT * FROM performance"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY row_id"
         with self._lock:
-            conn = self._connect()
-            if citekey is None:
-                rows = conn.execute("SELECT * FROM performance ORDER BY row_id").fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM performance WHERE citekey=? ORDER BY row_id", (citekey,)
-                ).fetchall()
+            rows = self._connect().execute(sql, args).fetchall()
             return [PerformanceRow.model_validate(dict(r)) for r in rows]
