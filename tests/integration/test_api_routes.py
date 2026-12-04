@@ -406,6 +406,8 @@ def test_all_routes_have_response_model(client: TestClient) -> None:
         if path == "/api/v1/health" or path.endswith("/files/{name}") or path.endswith("/events"):
             continue  # health 无需模型；文件下载与事件流不是 JSON
         for method, op in ops.items():
+            if method == "get" and path == "/api/v1/exports/{path}":
+                continue  # 导出文件下载
             ok = next(code for code in op["responses"] if code.startswith("2"))
             content = op["responses"][ok].get("content", {})
             assert content["application/json"]["schema"], (method, path)

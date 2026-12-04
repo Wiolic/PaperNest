@@ -37,6 +37,18 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         [("POST", "/api/v1/papers/enrich/plan"), ("POST", "/api/v1/papers/enrich/apply")],
         ["paper_enrich"],
     ),
+    (
+        "export",
+        ("export", "bib"),
+        [("POST", "/api/v1/exports/{kind}"), ("GET", "/api/v1/exports/{path}")],
+        ["export"],
+    ),
+    ("export.ris", ("export", "ris"), [], []),
+    ("export.folder", ("export", "folder"), [], []),
+    ("export.readable", ("export", "readable"), [], []),
+    ("export.index", ("export", "index"), [], []),
+    ("export.keywords", ("export", "keywords"), [], []),
+    ("export.xlsx", ("export", "xlsx"), [], []),
     ("index.rebuild", ("index", "rebuild"), [("POST", "/api/v1/index/rebuild")], ["index_rebuild"]),
     ("doctor.check", ("doctor",), [("GET", "/api/v1/doctor")], ["doctor"]),
     (

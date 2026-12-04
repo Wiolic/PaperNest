@@ -131,3 +131,29 @@ def test_read_note_text(ctx: ServiceContext) -> None:
     with pytest.raises(PaperNestError) as e:
         papers.read_note_text(ctx, "2099-No-Such-Paper")
     assert _code(e) == "citekey_not_found"
+
+
+def test_mcp_export_tool(small_lib_path: Path, tmp_path: Path) -> None:
+    from tests.helpers.mcp_env import make_env
+
+    env = make_env(small_lib_path)
+    try:
+        out = env.ok("export", kind="bib", tags=["膜"], year_from=2022, name="m")
+        assert out["applied"] is True and out["paths"] == ["exports/m.bib"]
+        assert (small_lib_path / "exports" / "m.bib").is_file()
+        dest = tmp_path / "out"
+        out = env.ok("export", kind="folder", citekeys=[CK], dest=str(dest))
+        assert out["applied"] is False and out["folder_plan"]["items"] and not dest.exists()
+        out = env.ok("export", kind="folder", citekeys=[CK], dest=str(dest), apply=True)
+        assert out["applied"] is True and (dest / f"{CK}.md").is_file()
+        assert env.err("export", kind="folder", citekeys=[CK])["code"] == "invalid_argument"
+        assert (
+            env.err("export", kind="bib", citekeys=["2099-No-Such"])["code"] == "invalid_argument"
+        )
+        assert (
+            env.err("export", kind="bib", year_from=2025, year_to=2020)["code"]
+            == "invalid_argument"
+        )
+    finally:
+        env.runner.shutdown(wait=False)
+        env.ctx.close()
