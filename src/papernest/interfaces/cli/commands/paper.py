@@ -1,4 +1,4 @@
-"""paper list / show / search / open / enrich。"""
+"""paper list / show / search / open / enrich / delete / rename / merge。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from papernest.adapters.opener import open_path
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import SearchQuery, SearchResult
 from papernest.core.models import PaperType, Status
+from papernest.interfaces.cli.commands import _maintenance as mrender
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
 from papernest.services import enrich as enrich_service
+from papernest.services import maintenance_ops as ops
 from papernest.services import papers
 from papernest.services.jobs import ConsoleJob
 
@@ -192,6 +194,83 @@ def paper_enrich(
             if result is not None:
                 payload["result"] = result.model_dump(mode="json")
             _emit(payload, as_json, render)
+
+
+ApplyOpt = Annotated[bool, typer.Option("--apply", help="真正执行；缺省只输出预览")]
+YesOpt = Annotated[bool, typer.Option("--yes", help="确认超过 5 项的批量操作（需与 --apply 同用）")]
+
+
+@paper_app.command("delete")
+def paper_delete(
+    ctx: typer.Context,
+    citekeys: Annotated[list[str], typer.Argument(help="要删除的 citekey")],
+    apply: ApplyOpt = False,
+    yes: YesOpt = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """删除文献（文件进回收区，可恢复；缺省只预览，--apply 才执行）。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        req = ops.DeleteRequest(citekeys=citekeys, confirm=yes)
+        plan = ops.plan_delete_request(sc, req)
+        if apply and plan.needs_confirmation and not yes:
+            if not as_json:  # 预览照常打印，再报错
+                typer.echo("\n".join(mrender.delete_lines(plan)))
+            raise mrender.need_yes_error("一次删除的文献")
+        result = ops.apply_delete_request(sc, req) if apply else None
+        mrender.emit_op(
+            plan,
+            result,
+            as_json,
+            mrender.delete_lines(plan),
+            mrender.delete_result_lines(result) if result else [],
+        )
+
+
+@paper_app.command("rename")
+def paper_rename(
+    ctx: typer.Context,
+    old: Annotated[str, typer.Argument(help="原 citekey")],
+    new: Annotated[str, typer.Argument(help="新 citekey")],
+    apply: ApplyOpt = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """改 citekey，并同步文件名、引用、台账与性能数据（缺省只预览）。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        req = ops.RenameRequest(old=old, new=new)
+        plan = ops.plan_rename_request(sc, req)
+        result = ops.apply_rename_request(sc, req) if apply else None
+        mrender.emit_op(
+            plan,
+            result,
+            as_json,
+            mrender.rename_lines(plan),
+            mrender.rename_result_lines(result) if result else [],
+        )
+
+
+@paper_app.command("merge")
+def paper_merge(
+    ctx: typer.Context,
+    winner: Annotated[str, typer.Argument(help="保留的 citekey")],
+    loser: Annotated[str, typer.Argument(help="被合并掉的 citekey")],
+    apply: ApplyOpt = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """把重复的 LOSER 合并进 WINNER（缺省只预览）。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        req = ops.MergeRequest(winner=winner, loser=loser)
+        plan = ops.plan_merge_request(sc, req)
+        result = ops.apply_merge_request(sc, req) if apply else None
+        mrender.emit_op(
+            plan,
+            result,
+            as_json,
+            mrender.merge_lines(plan),
+            mrender.merge_result_lines(result) if result else [],
+        )
 
 
 def register(app: typer.Typer) -> None:

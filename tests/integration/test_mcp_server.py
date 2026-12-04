@@ -19,8 +19,9 @@ CK = "2024-ACSNano-Quantum-Dot-Array"
 # 规格 06 第 2 节表格的 MCP 列
 SPEC_TOOLS = {
     "library_info", "library_init", "paper_list", "paper_show", "paper_search", "paper_enrich",
-    "index_rebuild", "doctor", "ingest", "inbox_add", "inbox_list", "review_list", "review_show",
-    "review_resolve", "job_list", "job_show", "job_cancel", "job_resume", "job_wait",
+    "export", "paper_delete", "paper_rename", "paper_merge", "trash_list", "index_rebuild",
+    "doctor", "ingest", "inbox_add", "inbox_list", "review_list",
+    "review_show", "review_resolve", "job_list", "job_show", "job_cancel", "job_resume", "job_wait",
     "config_library_show", "profile_show", "vocab_show", "usage",
 }  # fmt: skip
 

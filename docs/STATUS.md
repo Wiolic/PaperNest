@@ -20,6 +20,7 @@
 - **阶段 7 第二段已完成**（2026-12-04，同一会话续做）：第 7 节维护全部（`commit_files` 扩展、删除、改名、换期刊缩写、合并、表征归一、清理 inbox、回收区），只到服务层，见下方"阶段 7 第二段"。
 - **阶段 7 第三段已完成**（2026-12-05，架构档指挥 Sonnet 子代理）：第 5 节性能数据、第 4 节重生成，只到服务层；P05 已审读通过；表征方法收编统一，入库也收编。见下方"阶段 7 第三段"。
 - **阶段 7 第四段已完成**（2026-12-05，同一会话续做）：第 2 节引文献、第 3 节主题综述（含 docx），只到服务层；P06、P07、P08 已审读通过（四个 prompt 模块全部审完）。见下方"阶段 7 第四段"。下一步是第五段（第 8 节三入口补齐 + 对照测试）。
+- **阶段 7 第五段前半已完成（并行分支 `stage7-interfaces`，未合并）**（2026-12-05）：选择器 CLI 选项组、导出与维护的三入口；cite、topic、regenerate、perf 四行留给合并后补，见下方"阶段 7 第五段前半"。
 
 ## 待用户决定
 
@@ -59,6 +60,40 @@
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 
 ## 记录
+
+### 阶段 7 第五段前半（并行分支 stage7-interfaces，架构档指挥执行子代理，2026-12-05）
+
+在 worktree `D:\Dev\papertrail-wt-iface`、分支 `stage7-interfaces`（从 `534b7e7` 切出）做，与主目录的第三段并行。只做规格 07 第 8 节里服务已有的部分，两个 Sonnet 子代理顺序做，架构档审 diff、跑检查、逐项提交：
+
+- `0b58530` CLI 选择器选项组：`interfaces/cli/commands/_selection.py`，`--citekey/--tag/--journal`（可多次）、`--top-journals`、`--title-regex`、`--keyword-regex`、`--year-from/--year-to`、`--status`，`build_selection()` 转 `PaperSelection`。
+- `45b63a6` 导出三入口：`services/export_ops.py`（`ExportKind`、`ExportRequest`、`ExportResult`、`run_export`、`resolve_export_file`）；CLI `export bib/ris/folder/readable/index/keywords/xlsx`（folder 默认预览）；REST `POST /exports/{kind}`、`GET /exports/{path}`（attachment）；MCP `export`。
+- `5907f7a` 维护三入口：`services/maintenance_ops.py`（7 个请求模型与 `plan_*_request/apply_*_request`，apply 先 plan 再交给服务的 apply 复核）；CLI `paper delete/rename/merge`、`vocab rename-journal-abbr/normalize-characterization`、`inbox clear`、`trash list/restore`；REST `POST /maintenance/<op>/plan|apply`（op：delete、rename、merge、rename-journal-abbr、normalize-characterization、clear-inbox、restore）与 `GET /maintenance/trash`；MCP `paper_delete`、`paper_rename`、`paper_merge`、`trash_list`。删除、清理 inbox 超过 5 项：CLI `--apply` 不带 `--yes` 退出码 1 且不执行；API/MCP 不带 `confirm=true` 由服务报 `invalid_argument`（422）。
+- `test_interface_parity.py` 加了导出 7 行、维护 8 行，反向断言不变。`test_api_regression.py` 的路由白名单、`test_mcp_stdio.py` 的工具数（23→28）、`test_mcp_server.py` 的 `SPEC_TOOLS`、`test_api_routes.py` 的"有 response_model"豁免（文件下载）同步更新。
+- 本节提交（见 git log）另修一个既有测试：`test_index.py::test_search_fulltext_opt_in` 在新 worktree 里失败，因为 `tests/fixtures/library_small/` 的空目录（`text/`、`inbox/`、`exports/`、`topics/`）不进 git，只在主目录里碰巧存在。测试里先 `mkdir`。新克隆和 CI 也会踩这个坑。
+- cite、topic（digest/draft/list/show/check/save/docx）、regenerate、perf 四行**没做**：服务还没有（或正在主目录第三段写），合并后由第五段后半补，届时同样要动上面那几张硬编码的表。
+- pytest 全量通过（见本节提交前的全量结果），ruff、format、pyright 无报错。
+
+待架构档决定：
+
+1. **MCP `export(kind="folder")` 可写到库外任意目录**（`apply=true` 时，遵守服务的"库外或 exports/ 下"规则）。agent 能往用户磁盘任意位置写文件，是否把 MCP 限制为只能写 `exports/` 下？目前未限制。
+2. **相对 `dest`** 按进程当前目录解析；对 API/MCP 来说是服务进程的 cwd，用户难以预期。建议 API/MCP 要求绝对路径，CLI 保留相对路径。
+3. **确认不足的错误码**：现用 `invalid_argument`（422）。是否新增 `confirmation_required`，方便前端弹确认框而不是解析消息？
+4. **REST 维护路由按 op 写成具体路径**（`/maintenance/delete/plan` 等 14 条），而不是一个 `{op}` 路径参数加松散 body，好让 OpenAPI 每个 op 有确定的请求、响应模型。规格写的 `{op}` 理解为占位。
+5. **下载出错一律 `source_missing`（404）**：不存在、是目录、越界、绝对路径、盘符都一样，不泄露库外信息。
+6. 选择器只给一端年份时补成 `(年, 9999)` 或 `(0, 年)`。
+7. MCP `trash_list` 返回 `{"items": [...]}`（`to_json` 对顶层列表的既有包装）。
+8. `tools_maintenance.py` 复制了 `tools_write.py` 的 `_preview/_done` 两个三行助手，没有抽公共模块，以免动已有文件。
+9. 样例库空目录不进 git：是否给 `library_small` 加占位文件，或改为在 `small_lib_path` fixture 里建好标准目录（后者更稳，`.gitkeep` 会出现在 inbox 列表与文件树哈希里）。
+
+合并时要注意的冲突点：
+
+- 本分支没碰主目录第三段在改的文件（`services/ingest*.py`、`services/maintenance.py`、`services/performance.py`、`services/regenerate.py`、`core/index.py`、`core/vocab.py`、`prompts/`、`test_ingest_service.py`、`test_vocab.py`）。
+- `services/maintenance_ops.py` 与 `interfaces/cli/commands/_maintenance.py` import 了 `maintenance.py` 的全部 Plan/Result 模型、`CONFIRM_THRESHOLD`、`TrashEntry`；第三段若改了这些名字或字段，合并后 pyright 会报。
+- `tests/unit/test_index.py` 只加两行，若第三段也改这个文件可能有文本冲突。
+- `docs/STATUS.md` 一定冲突（两边都在"当前状态"加行、在"记录"顶部加节）：两边都保留，按时间排序。
+- 第五段后半加 regenerate、perf 等入口时，要同时改 `test_interface_parity.py`、`test_api_regression.py` 白名单、`test_mcp_stdio.py` 工具数、`test_mcp_server.py` `SPEC_TOOLS`、`mcp/server.py` `TOOL_NAMES`。
+
+踩的坑：用户给的 worktree 路径事先不存在，由本会话 `git worktree add -b stage7-interfaces ../papertrail-wt-iface 534b7e7` 新建；子代理这次全部写 LF。
 
 ### 阶段 7 第四段（架构档指挥执行子代理，2026-12-05）
 

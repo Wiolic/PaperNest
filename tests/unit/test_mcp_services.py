@@ -131,3 +131,67 @@ def test_read_note_text(ctx: ServiceContext) -> None:
     with pytest.raises(PaperNestError) as e:
         papers.read_note_text(ctx, "2099-No-Such-Paper")
     assert _code(e) == "citekey_not_found"
+
+
+def test_mcp_export_tool(small_lib_path: Path, tmp_path: Path) -> None:
+    from tests.helpers.mcp_env import make_env
+
+    env = make_env(small_lib_path)
+    try:
+        out = env.ok("export", kind="bib", tags=["膜"], year_from=2022, name="m")
+        assert out["applied"] is True and out["paths"] == ["exports/m.bib"]
+        assert (small_lib_path / "exports" / "m.bib").is_file()
+        dest = tmp_path / "out"
+        out = env.ok("export", kind="folder", citekeys=[CK], dest=str(dest))
+        assert out["applied"] is False and out["folder_plan"]["items"] and not dest.exists()
+        out = env.ok("export", kind="folder", citekeys=[CK], dest=str(dest), apply=True)
+        assert out["applied"] is True and (dest / f"{CK}.md").is_file()
+        assert env.err("export", kind="folder", citekeys=[CK])["code"] == "invalid_argument"
+        assert (
+            env.err("export", kind="bib", citekeys=["2099-No-Such"])["code"] == "invalid_argument"
+        )
+        assert (
+            env.err("export", kind="bib", year_from=2025, year_to=2020)["code"]
+            == "invalid_argument"
+        )
+    finally:
+        env.runner.shutdown(wait=False)
+        env.ctx.close()
+
+
+def test_mcp_maintenance_tools(small_lib_path: Path) -> None:
+    from tests.helpers.maint import NEW, OTHER, X2, X, note_citekeys
+    from tests.helpers.mcp_env import library_digest, make_env
+
+    env = make_env(small_lib_path)
+    try:
+        before = library_digest(small_lib_path)
+        # 预览不改库
+        out = env.ok("paper_delete", citekeys=[OTHER])
+        assert out["applied"] is False and out["preview"]["citekeys"] == [OTHER]
+        out = env.ok("paper_rename", old=X, new=NEW)
+        assert out["applied"] is False and out["preview"]["renames"][0]["new"] == NEW
+        out = env.ok("paper_merge", winner=X, loser=X2)
+        assert out["applied"] is False and out["preview"]["loser"] == X2
+        assert env.ok("trash_list") == {"items": []}
+        assert library_digest(small_lib_path) == before
+
+        # 超过 5 篇无 confirm：报错且不改库
+        cks = note_citekeys(small_lib_path)[:6]
+        assert env.err("paper_delete", citekeys=cks, apply=True)["code"] == "invalid_argument"
+        assert library_digest(small_lib_path) == before
+        assert env.err("paper_delete", citekeys=["2099-No-Such"])["code"] == "citekey_not_found"
+
+        # apply
+        out = env.ok("paper_rename", old=X, new=NEW, apply=True)
+        assert out["applied"] is True and out["result"]["renamed"] == [{"old": X, "new": NEW}]
+        out = env.ok("paper_merge", winner=NEW, loser=X2, apply=True)
+        assert out["applied"] is True and out["result"]["trash_id"]
+        out = env.ok("paper_delete", citekeys=[OTHER], apply=True)
+        assert out["applied"] is True and out["result"]["deleted"] == [OTHER]
+        trash = env.ok("trash_list")["items"]
+        assert len(trash) == 2
+        assert not (small_lib_path / "notes" / f"{OTHER}.md").exists()
+    finally:
+        env.runner.shutdown(wait=False)
+        env.ctx.close()

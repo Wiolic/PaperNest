@@ -8,6 +8,7 @@ from papernest.interfaces.cli.commands import (
     config,
     debug,
     doctor,
+    export,
     index,
     ingest,
     job,
@@ -16,6 +17,7 @@ from papernest.interfaces.cli.commands import (
     migrate,
     paper,
     serve,
+    trash,
     usage,
     vocab,
 )
@@ -27,6 +29,7 @@ def register(app: typer.Typer) -> None:
         paper,
         index,
         doctor,
+        export,
         migrate,
         config,
         debug,
@@ -34,6 +37,7 @@ def register(app: typer.Typer) -> None:
         ingest,
         job,
         vocab,
+        trash,
         serve,
         mcp,
     ):

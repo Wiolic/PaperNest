@@ -12,7 +12,9 @@ import typer
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import JobRecord, ReviewItem
+from papernest.interfaces.cli.commands import _maintenance as mrender
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.services import maintenance_ops as ops
 from papernest.services import review as review_service
 from papernest.services.ingest import (
     IngestParams,
@@ -168,6 +170,34 @@ def inbox_list(ctx: typer.Context, library: LibraryOpt = None, as_json: JsonOpt 
             return "\n".join(f"{f.path}  {f.size} 字节  {f.modified}" for f in files)
 
         _emit([f.model_dump(mode="json") for f in files], as_json, render)
+
+
+@inbox_app.command("clear")
+def inbox_clear(
+    ctx: typer.Context,
+    apply: Annotated[bool, typer.Option("--apply", help="真正执行；缺省只输出预览")] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="确认超过 5 个文件的清理（需与 --apply 同用）")
+    ] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """清空 inbox（文件进回收区，可恢复；缺省只预览，--apply 才执行）。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        req = ops.ClearInboxRequest(confirm=yes)
+        plan = ops.plan_clear_inbox_request(sc, req)
+        if apply and plan.needs_confirmation and not yes:
+            if not as_json:
+                typer.echo("\n".join(mrender.clear_inbox_lines(plan)))
+            raise mrender.need_yes_error("一次清理的 inbox 文件")
+        result = ops.apply_clear_inbox_request(sc, req) if apply else None
+        mrender.emit_op(
+            plan,
+            result,
+            as_json,
+            mrender.clear_inbox_lines(plan),
+            mrender.clear_inbox_result_lines(result) if result else [],
+        )
 
 
 # ---- review ----

@@ -19,9 +19,11 @@ from papernest.interfaces.api import deps, security
 from papernest.interfaces.api.routers import (
     config,
     doctor,
+    exports,
     ingest,
     jobs,
     library,
+    maintenance,
     papers,
     reviews,
     usage,
@@ -180,12 +182,14 @@ def create_app(
 
     for module in (
         library,
+        maintenance,
         papers,
         index_router,
         ingest,
         reviews,
         jobs,
         doctor,
+        exports,
         usage,
         config,
         vocab,

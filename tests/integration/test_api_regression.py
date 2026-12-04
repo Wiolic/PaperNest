@@ -46,6 +46,24 @@ ALLOWED: set[tuple[str, str]] = {
     ("GET", "/api/v1/vocab/{}"),
     ("PUT", "/api/v1/vocab/{}"),
     ("GET", "/api/v1/usage"),
+    # 阶段 7：导出与维护
+    ("POST", "/api/v1/exports/{}"),
+    ("GET", "/api/v1/exports/{}"),
+    ("GET", "/api/v1/maintenance/trash"),
+    ("POST", "/api/v1/maintenance/delete/plan"),
+    ("POST", "/api/v1/maintenance/delete/apply"),
+    ("POST", "/api/v1/maintenance/rename/plan"),
+    ("POST", "/api/v1/maintenance/rename/apply"),
+    ("POST", "/api/v1/maintenance/merge/plan"),
+    ("POST", "/api/v1/maintenance/merge/apply"),
+    ("POST", "/api/v1/maintenance/rename-journal-abbr/plan"),
+    ("POST", "/api/v1/maintenance/rename-journal-abbr/apply"),
+    ("POST", "/api/v1/maintenance/normalize-characterization/plan"),
+    ("POST", "/api/v1/maintenance/normalize-characterization/apply"),
+    ("POST", "/api/v1/maintenance/clear-inbox/plan"),
+    ("POST", "/api/v1/maintenance/clear-inbox/apply"),
+    ("POST", "/api/v1/maintenance/restore/plan"),
+    ("POST", "/api/v1/maintenance/restore/apply"),
 }
 FORBIDDEN_WORDS = ("exec", "shell", "command", "run")
 IGNORED_METHODS = {"HEAD", "OPTIONS"}
