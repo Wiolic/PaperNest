@@ -16,7 +16,8 @@
 - **阶段 7 第五段前半**（2026-12-05，分支 `stage7-interfaces`，已合并到 main）：选择器 CLI 选项组、导出与维护三入口，见"阶段 7 第五段前半"。
 - **阶段 8 第一段**（2026-12-05，分支 `stage8-seg1`，已合并到 main）：discovery.yaml、分类器、新配置键、state v4、OpenAlex 扩展，见"阶段 8 第一段"。
 - **阶段 7 第五段后半**（2026-12-05）：合并两个分支，裁决前半 9 条，cite、topic、regenerate、perf 三入口补齐，规格 07 第 8 节表格全部完成，见"阶段 7 第五段后半"。
-- **下一步**：合并 `stage8-seg1` 后做阶段 7 第六段（第 11 节真实对比，用户在场）。
+- **阶段 7 第六段**（2026-12-05，用户在场）：合并 `stage8-seg1`；第 11 节六项真实对比，2、4、5、6 通过，3（引文献）不可用、1（性能数据）缺样品列，阶段 7 **未完成**，见"阶段 7 第六段"。
+- **下一步**：阶段 7 第七段（修 cite 检索与判定、性能数据加样品列，再复跑第 1、3 项）；阶段 8 第二段（查新服务）可并行。
 
 ## 待用户决定
 
@@ -48,8 +49,8 @@
 
 阶段 7 待定（第一段留下）：
 
-- **RIS/BibTeX 结构化姓名**：`Paper` 没有结构化姓名字段，RIS 的 `AU` 原样输出整串、不猜姓。是否给 `Paper` 加字段（Crossref 来源时填），留到第 11 节第 5 项 EndNote 实测后再定。
-- **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。
+- **RIS/BibTeX 结构化姓名**：`Paper` 没有结构化姓名字段，RIS 的 `AU` 原样输出整串、不猜姓。是否给 `Paper` 加字段（Crossref 来源时填），留到第 11 节第 5 项 EndNote 实测后再定。 **已裁决**（第六段 EndNote 实测）：不加结构化字段；RIS 的 `AU` 改写成"姓, 名"，启发式取末词为姓，见"阶段 7 第六段"。
+- **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
 
@@ -60,6 +61,39 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 7 第六段（架构档，用户在场，2026-12-05）
+
+**合并**：`3b5fe70` 合并 `stage8-seg1`。只有 STATUS 冲突（两边保留，按时间排）。规格 08 第 7.1 节代码块还原成未经 ruff format 的原样（main 已排除 `docs/`），保留 2.1 节 `load_discovery(vocab_dir)` 改字；删掉 `library_small/text/.gitkeep`（空目录由 `copy_small_library` 补，按第五段前半第 9 条裁决）。合并后 1395 passed、1 skipped，ruff、format、pyright 无报错。`5afb67c` 补上阶段 8 第一段留下的"未做"：CLI `vocab show/set` 与 MCP `vocab_show` 的说明加 `discovery`。REST 没有另外的配置白名单，服务层 `EDITABLE_SECTIONS` 就是唯一一处。
+
+阶段 8 第一段待架构档决定的一条已裁决：**新增 `ErrorCode.NOT_FOUND`（`not_found`，HTTP 404）**，用于 wanted、run、hit 等非 citekey 对象找不到；`citekey_not_found` 保持不变。阶段 8 第二段实现时改 `core/state.py` 的相应报错，并同步 ARCHITECTURE 第 7 节状态表。
+
+**真实对比**（规格 07 第 11 节）：评估库 `D:\Dev\papernest-eval\lib`（整库复制，不含 `.papernest/`），总结档按用户要求改为 flash。报告 `D:\Dev\papernest-eval\reports\stage7_seg6_report.md`。LLM 实际：抽取档 8 次，总结档 28 次（topic 1、cite 24、regenerate 3）。
+
+| 项 | 结论 | 数字 |
+|---|---|---|
+| 1 性能数据 | 数值可信；**缺样品列** | 8 篇抽 78 行；抽查约 45 个数值全部见于原文，无编造；错列 1 处；纠正旧数据 2 处；约 30 行是对照样品，多数看不出是哪个样品 |
+| 2 主题综述 | 通过 | 40 篇送入，引用 39 篇，库里缺 0；抽查 26 个数值全部见于笔记；docx 78 段 |
+| 3 引文献 | **不可用** | 21 条论点，203 次送判：support 14、unclear 189；用户真实引用里在库的 10 篇，0 篇判 support（8 篇未进候选，2 篇判 unclear）；调用 24 次，预估 16 次 |
+| 4 重生成 | 通过 | 3 篇 0 出错；Nb2C 方法要点新增 6 项计算参数，全部逐字见于 SI |
+| 5 导出 | 通过（RIS 姓名改后复测） | bib 406/406 条，DOI 对上 394 条，author/title/doi 394/394 一致；EndNote 导入 5 条，字段正确，但作者姓名被颠倒 |
+| 6 维护 | 通过 | 删除、改名、合并、恢复后 doctor 0 错误，警告与基线相同 |
+
+架构档裁决（按实测）：
+
+1. **cite 段落模式调用估算偏低**，不是偏高：按每块 5 条估，实际一块拆出 21 条。改为按句数估论点上限（`count_sentences`），超过 20 照常要确认。
+2. **RIS 加 `VL/IS/SP/EP`**，字段非空才写。目前真实库 406 篇卷期页全空（`paper enrich` 没在真实库跑过），加了暂时不见效果。
+3. **RIS `AU` 写成"姓, 名"**：EndNote 把 `Junhua Wang` 当成姓 Junhua（GB/T 7714 输出成 "JUNHUA W"）。启发式取末词为姓，前置小写前缀（van、de 等）并入姓，Jr./III 单列；已含逗号的原样。`Chaya Ben Yehuda` 会成 `Yehuda, Chaya Ben`，接受。
+4. **`Paper` 不加结构化姓名**：真实库作者全是"名 姓"显示串，结构化只能靠 Crossref 重拉或同一个启发式；启发式解决不了的情形出现了再议。
+5. **阶段 7 不标完成**。第七段要做：
+   - cite 检索：P07 同时给中英文关键词（笔记正文是中文）；`phrase_hits` 从整串精确短语放宽为按词匹配，按命中短语数加 bm25 排序。
+   - cite 判定：P06 改成"候选支持论点的核心主张即判 support"，不要求体系、材料牌号逐项吻合；分歧写进 reason。
+   - 性能数据：`performance.csv` 加 `sample` 列（DATA_MODEL 改动，旧行留空），P05 要求每行写样品名并标出是否本文主催化剂；修 1 处错列问题的提示词。
+   - 复跑第 1 项（同一 8 篇）与第 3 项（同一段文字），用户判断可用后标完成。
+
+本段代码改动（Sonnet 子代理，架构档审 diff）：`8558e3e` cite 按句数估论点（`count_sentences`；用户那段文字数出 21 句，正好等于实际论点数，预估上限变成 64，会触发确认）；RIS 提交见 git log（`core/names.py` 的 `ris_author`，`render_ris_entry` 写 VL/IS/SP/EP）。改后用户在 EndNote 重新导入 5 条：作者列为 `Wang, Junhua`、`Turner, John A.`，GB/T 7714 输出 `WANG J, ZHAO Y, SETZLER B P`，**第 5 项 RIS 通过**；`Chaya Ben Yehuda` 显示为 `C. B. Yehuda`，属已接受的启发式局限。全量 1398 passed、1 skipped，ruff、format、pyright 无报错。
+
+踩的坑：后台跑 cite 时命令接了 `| tail`，完整结果只能从 `job show --json` 取；`cite` 没有预览步骤，预估不到 20 就直接跑，预估偏低时用户来不及确认。
 
 ### 阶段 7 第五段后半（架构档指挥执行子代理，2026-12-05）
 
