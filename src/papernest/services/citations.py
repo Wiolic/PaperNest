@@ -296,7 +296,7 @@ def _judge_claim(
     result.keywords = claim.phrases
     if not claim.phrases:
         return result
-    hits = [ck for ck, _ in ctx.index.phrase_hits(claim.phrases, FTS_COLUMNS) if ck in selected]
+    hits = [ck for ck, _, _ in ctx.index.phrase_hits(claim.phrases, FTS_COLUMNS) if ck in selected]
     result.skipped_candidates = max(0, len(hits) - max_candidates)
     ranked = hits[:max_candidates]
     if not ranked:

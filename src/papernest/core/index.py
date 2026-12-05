@@ -755,29 +755,46 @@ class Index:
 
     def phrase_hits(
         self, phrases: Sequence[str], columns: Sequence[str] = ("title", "keywords", "body")
-    ) -> list[tuple[str, float]]:
-        """字面短语（任一命中）在 notes_fts 指定列上的检索，返回 (citekey, bm25)，最相关在前。
+    ) -> list[tuple[str, int, float]]:
+        """按词匹配的短语检索，返回 (citekey, 命中短语数, bm25)。
 
-        每个短语作为 FTS5 的双引号短语（内部双引号转义），不解释任何查询语法；
-        列名只接受 FTS 表里真实存在的可检索列，避免拼进查询的字符串来自外部。
+        每个短语切词（汉字按单字）后，各词作为独立的双引号词项 AND 连接：词全部出现在
+        检索列内即算命中该短语，不要求相邻与顺序（整串短语匹配实测漏检严重）。短语之间 OR。
+        短语忽略大小写去重后计数；排序为命中数降序、bm25 升序、citekey。
+        不解释任何查询语法（词项内双引号转义）；列名只接受 FTS 表里真实存在的可检索列，
+        避免拼进查询的字符串来自外部。
         """
         allowed = {"title", "authors", "keywords", "body"}
         cols = [c for c in columns if c in allowed]
-        quoted = []
+        groups: list[str] = []
+        seen: set[str] = set()
         for ph in phrases:
-            t = _fts_text(ph).replace('"', '""').strip()
-            if t:
-                quoted.append(f'"{t}"')
-        if not quoted or not cols:
+            # 按空白切词，每个词再按字拆成词项内的短语：连续汉字须相邻出现，
+            # 否则单字 AND 在中文长笔记里几乎处处命中
+            words = [t for w in ph.split() if (t := _fts_text(w).replace('"', '""').strip())]
+            if not words or ph.strip().casefold() in seen:
+                continue
+            seen.add(ph.strip().casefold())
+            groups.append("(" + " AND ".join(f'"{w}"' for w in words) + ")")
+        if not groups or not cols:
             return []
-        query = "{" + " ".join(cols) + "} : (" + " OR ".join(quoted) + ")"
+        prefix = "{" + " ".join(cols) + "} : "
+        sql = "SELECT citekey, bm25(notes_fts) AS score FROM notes_fts WHERE notes_fts MATCH ?"
         with self._lock:
-            rows = self._connect().execute(
-                "SELECT citekey, bm25(notes_fts) AS score FROM notes_fts "
-                "WHERE notes_fts MATCH ? ORDER BY score, citekey",
-                (query,),
-            )
-            return [(r[0], float(r[1])) for r in rows]
+            conn = self._connect()
+            counts: dict[str, int] = {}
+            for g in groups:
+                for r in conn.execute(
+                    "SELECT citekey FROM notes_fts WHERE notes_fts MATCH ?", (prefix + g,)
+                ):
+                    counts[r[0]] = counts.get(r[0], 0) + 1
+            scores = {
+                r[0]: float(r[1])
+                for r in conn.execute(sql, (prefix + "(" + " OR ".join(groups) + ")",))
+            }
+        out = [(ck, n, scores.get(ck, 0.0)) for ck, n in counts.items()]
+        out.sort(key=lambda t: (-t[1], t[2], t[0]))
+        return out
 
     def find_by_doi(self, doi: str) -> list[str]:
         norm = normalize_doi(doi)

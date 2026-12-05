@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-PROMPT_VERSION = "cite_segment/1"
+PROMPT_VERSION = "cite_segment/2"
 
 Mode = Literal["sentence", "paragraph"]
 
@@ -26,8 +26,10 @@ def render_system() -> str:
     # - "创新点、纯逻辑推导、过渡句不需要引用"：这类句子硬找文献只会引出无关或牵强的引用，
     #   而且必须在结果里留下原因（R26），不能静默丢弃。
     # - "text 尽量原样摘录"：用户要把结果对回自己的原文，改写后对不上。
-    # - "keyword_regex 英文为主、| 分隔同义词、不写正则语法"：库里的笔记以英文关键词为主；
-    #   服务层按 | 切开后当字面短语检索，写了 .* 之类只会变成检索噪声。
+    # - "keyword_regex 中英文并写、给同义说法与缩写、短语短"：笔记正文是中文而标题与关键词是英文，
+    #   只写英文会漏掉正文命中；检索按词匹配（短语里的词全部出现即命中，不要求相邻），
+    #   所以短语要短（1–4 个词），写整句只会让 AND 条件过严；服务层按 | 切开后当字面短语检索，
+    #   写了 .* 之类只会变成检索噪声。
     # - "只输出 JSON"：服务层按结构解析，不再用正则抠 Markdown（旧系统的毛病）。
     return """你是学术写作助手。用户会给你一段论文正文（或一句话），\
 请把它拆成若干条"独立论点"，判断每条是否需要引用文献，并为需要引用的论点给出检索关键词。
@@ -51,10 +53,12 @@ def render_system() -> str:
 
 # 检索关键词
 - "keyword_regex"（"needs_citation" 为 true 时必填，false 时填空串）：\
-用于在文献笔记里检索的关键词，英文为主，用 | 分隔同义词或近义写法，\
-例如 "OER|oxygen evolution|water oxidation"。
+用于在文献笔记里检索的关键词，用 | 分隔。\
+同一概念要同时给英文与中文写法，并给出常见的同义说法与缩写，\
+例如 "two-dimensional|2D|二维"、"proton conduction|Grotthuss|质子传导"。
 - 每一项都是一个普通的词或短语，不要写任何正则语法（不要用 .* \\s [] () ^ $ 等符号）。
-- 给 3 到 8 项：包含最核心的概念、材料体系或方法名，不要放过于宽泛的词\
+- 给 4 到 12 项，每项 1 到 4 个词，不要写整句。\
+包含最核心的概念、材料体系或方法名，不要放过于宽泛的词\
 （如 "study"、"catalyst" 单独一项）。
 """
 

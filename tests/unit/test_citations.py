@@ -163,9 +163,45 @@ def test_phrase_hits_uses_literal_phrases_and_quotes(lib: Path) -> None:
     assert len(hits) >= 10
     # 限定列：作者列不在检索范围内
     assert ctx.index.phrase_hits(["Hao Chen"], ("title", "keywords", "body")) == []
-    scores = [s for _, s in hits]
+    assert all(n == 1 for _, n, _ in hits)
+    scores = [s for _, _, s in hits]
     assert scores == sorted(scores)
     assert ctx.index.phrase_hits([]) == []
+
+
+def _append(lib: Path, ck: str, text: str) -> None:
+    with (lib / "notes" / f"{ck}.md").open("a", encoding="utf-8", newline="\n") as f:
+        f.write(f"\n{text}\n")
+
+
+def test_phrase_hits_matches_words_not_adjacent(lib: Path) -> None:
+    _append(lib, CK1, "alphaword appears here and far away from betaword.")
+    ctx = ServiceContext.open(lib)
+    ctx.index.sync()
+    hits = ctx.index.phrase_hits(["betaword alphaword"])  # 词序相反、不相邻也命中
+    assert [(ck, n) for ck, n, _ in hits] == [(CK1, 1)]
+    assert ctx.index.phrase_hits(["alphaword nosuchword"]) == []  # 词是 AND
+
+
+def test_phrase_hits_ranks_by_matched_phrase_count_before_bm25(lib: Path) -> None:
+    _append(lib, CK1, "alphaword betaword once.")
+    _append(lib, CK2, "alphaword " * 30)  # 只命中一个短语，但 bm25 更好
+    ctx = ServiceContext.open(lib)
+    ctx.index.sync()
+    only_alpha = dict((ck, sc) for ck, _, sc in ctx.index.phrase_hits(["alphaword"]))
+    assert only_alpha[CK2] < only_alpha[CK1]
+    hits = ctx.index.phrase_hits(["alphaword", "betaword", "ALPHAWORD"])  # 忽略大小写去重
+    assert [(ck, n) for ck, n, _ in hits] == [(CK1, 2), (CK2, 1)]
+
+
+def test_phrase_hits_chinese_run_stays_adjacent(lib: Path) -> None:
+    _append(lib, CK3, "该催化剂具有优异的质子传导能力。")
+    ctx = ServiceContext.open(lib)
+    ctx.index.sync()
+    assert [ck for ck, _, _ in ctx.index.phrase_hits(["传导 质子"])] == [CK3]
+    assert [ck for ck, _, _ in ctx.index.phrase_hits(["质子传导"])] == [CK3]
+    # 连续汉字须相邻：字都在但不相邻不算命中
+    assert ctx.index.phrase_hits(["导传子质"]) == []
 
 
 def test_regex_to_phrases_strips_metacharacters() -> None:
@@ -380,7 +416,9 @@ def test_system_prompts_carry_required_constraints() -> None:
         "纯逻辑推导",
         "过渡句",
         "原样摘录",
-        "英文为主",
+        "英文与中文写法",
+        "同义说法与缩写",
+        "1 到 4 个词",
         "不要写任何正则语法",
     ):
         assert needle in s7
@@ -394,7 +432,8 @@ def test_system_prompts_carry_required_constraints() -> None:
     ):
         assert needle in s6
     assert "只能基于给出的笔记内容" in s6
-    assert P7.PROMPT_VERSION == "cite_segment/1" and P6.PROMPT_VERSION == "cite_judge/1"
+    assert "核心主张" in s6 and "PEMFC" in s6 and "Aquivion" in s6
+    assert P7.PROMPT_VERSION == "cite_segment/2" and P6.PROMPT_VERSION == "cite_judge/2"
 
 
 def test_sentence_mode_uses_p07_keywords_only(lib: Path) -> None:

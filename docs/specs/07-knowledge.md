@@ -93,7 +93,7 @@ def run_cite(ctx, params, job) -> CiteResult         # JobKind "cite"
 
 1. 拆论点：`paragraph` 模式调 P07（总结档）；`sentence` 模式且未给 `keywords` 时也调 P07，把整句当一条论点，只取它的关键词。文字超过 6000 字符先按段落切块，每块一次 P07。
 2. 检索候选：P07 的 `keyword_regex` 按 `|` 切成同义词组，**每项当字面短语**（去掉正则元字符后）组成 FTS5 查询（`"短语1" OR "短语2"`），在 `notes_fts` 上查，字段范围取 title、system、keywords、`key_results` 节正文（旧 `find_citations` 口径）。与 `selection` 求交集，按 bm25 排序取前 `max_candidates`。不对用户文字或 LLM 输出跑正则（`test_citation_candidates_capped_and_regex_validated`）。
-   - **按词匹配**（第七段改，第六段实测整串短语漏检 8/10）：每个短语按 `_fts_text` 切词（汉字按单字），各词作为独立的双引号词项用 AND 连接——短语里的词全部出现在字段范围内即算该短语命中，不要求相邻、不要求顺序。各短语之间仍是 OR。
+   - **按词匹配**（第七段改，第六段实测整串短语漏检 8/10）：每个短语按空白切词，各词作为独立的双引号词项用 AND 连接（词内连续汉字经 `_fts_text` 拆字后仍是一个相邻短语，不拆成单字 AND）——短语里的词全部出现在字段范围内即算该短语命中，不要求相邻、不要求顺序。各短语之间仍是 OR。
    - **排序**：先按命中的短语数降序，同数按 bm25（全部短语 OR 起来的查询）升序，再按 citekey。宽泛短语（如 "water electrolysis"）命中很多篇时，同时命中多个短语的篇排在前面。
    - `Index.phrase_hits` 返回 `(citekey, 命中短语数, bm25)`；短语去重（忽略大小写）后再计数。仍不解释任何查询语法（词项内部双引号转义）。
 3. 判断：候选每 10 篇一批调 P06（总结档），输入每篇的 citekey、年份、期刊、标题、体系、`method_points`、`key_results` 两节。返回模型校验 citekey 在本批候选集里，缺漏的候选补一条 `unclear`（理由"模型未给出判断"）并写 job_log。

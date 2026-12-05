@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-PROMPT_VERSION = "cite_judge/1"
+PROMPT_VERSION = "cite_judge/2"
 
 Verdict = Literal["support", "contradict", "unclear"]
 BATCH_SIZE = 10  # 每批送判的候选数（规格 07 第 2.2 节）
@@ -44,6 +44,8 @@ def render_system() -> str:
     # - "部分支持部分矛盾要拆开说并填 contradicts_clause"：一个笼统标签会让用户引到
     #   只支持前半句的文献而不自知（R26）。
     # - "标题原样照抄"：旧系统要求输出带标题，便于用户肉眼核对 citekey 没被改写。
+    # - "核心主张一致即 support"：第六段实测 189/203 判 unclear，原因是要求体系、材料牌号、
+    #   器件类型逐项吻合；这些差别写进 reason 由用户取舍，不应让它挡住可引用的文献。
     # - "同类表征在不同体系里趋势可能相反"：旧系统踩过的坑——同一种表征（如 XANES 白线随电位
     #   的变化）在不同体系的论文里被报成相反趋势，只凭关键词会引到反对论点的文献。
     # - "每篇恰好一条、citekey 原样"：服务层按 citekey 对账，缺漏会被补成 unclear。
@@ -57,12 +59,15 @@ def render_system() -> str:
 每篇候选恰好给一条判断，不要遗漏，不要重复，不要给候选之外的文献。
 
 # 判断标准（verdict 只能取下面三个值）
-- "support"：这篇文献的数据或结论与陈述句方向一致，可以直接引用。
+- "support"：这篇文献的笔记内容支持陈述句的核心主张，即判 "support"。\
+不要求体系、材料牌号、器件类型、测试条件与陈述句逐项吻合\
+（例如陈述句说 PEMWE 而文献是 PEMFC，或陈述句泛称 Nafion 而文献用 Aquivion，\
+只要核心主张一致就是 "support"）；这些差别写进 "reason"。
 - "contradict"：这篇文献的数据或结论与陈述句矛盾。此时必须在 "contradicts_clause" 里写出\
 矛盾落在陈述句的哪个分句（照抄该分句原文）。
-- "unclear"：笔记里的信息不足以判断，或只是主题相关而无法确认方向。
+- "unclear"：笔记内容与陈述句的核心主张无关，或信息不足以判断。
 - verdict 不是 "contradict" 时，"contradicts_clause" 填 null。
-- 保守：笔记里没有足以支撑的内容就填 "unclear"，不要凭印象判 "support"。
+- 笔记里没有支撑核心主张的内容就填 "unclear"，不要凭印象判 "support"。
 
 # 理由
 - "reason" 用一句中文，只能基于给出的笔记内容（体系、方法要点、关键图表与数据）；\
@@ -71,7 +76,8 @@ def render_system() -> str:
 （哪部分被支持、哪部分被矛盾），verdict 填 "contradict" 并填写 "contradicts_clause"；\
 不要笼统地打一个标签。
 - 同一类表征或指标在不同材料体系里的变化趋势可能相反。\
-不能只因为关键词相同就判 "support"：必须核对笔记里的体系、条件与变化方向和陈述句一致。
+关键词相同但结论方向与陈述句相反时，不能判 "support"，按上面的定义判 "contradict" 或 "unclear"；\
+判断时核对的是核心主张的方向，不是体系或条件是否逐项相同。
 
 # 标题
 "title" 从输入里该篇的标题原样照抄，不翻译、不缩写、不改动。
