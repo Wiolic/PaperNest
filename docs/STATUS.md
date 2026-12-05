@@ -69,7 +69,7 @@
 
 **performance.csv 加两列而非一列**：`sample`（样品名照抄）、`sample_role`（`main`/`control`/空），追加在末尾，旧行留空不回填；读 15 列旧表头兼容，`perf extract` 写回时补成 17 列，迁移与维护按原表头写出。`perf query --role main|control`（REST/MCP 参数 `sample_role`）。三个 prompt 版本号各加 1。
 
-**复跑**（flash，抽取档 7 次、总结档 33 次）。报告 `D:\Dev\papernest-evaleports\stage7_seg7_report.md`。
+**复跑**（flash，抽取档 7 次、总结档 33 次）。报告 `D:\Dev\papernest-eval\reports\stage7_seg7_report.md`。
 
 | 项 | 结论 | 数字 |
 |---|---|---|
