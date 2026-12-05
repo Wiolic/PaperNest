@@ -8,6 +8,7 @@ from papernest.interfaces.cli.commands import (
     cite,
     config,
     debug,
+    discover,
     doctor,
     export,
     index,
@@ -44,6 +45,7 @@ def register(app: typer.Typer) -> None:
         cite,
         topic,
         perf,
+        discover,
         serve,
         mcp,
     ):

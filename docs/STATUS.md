@@ -17,8 +17,9 @@
 - **阶段 8 第一段**（2026-12-05，分支 `stage8-seg1`，已合并到 main）：discovery.yaml、分类器、新配置键、state v4、OpenAlex 扩展，见"阶段 8 第一段"。
 - **阶段 7 第五段后半**（2026-12-05）：合并两个分支，裁决前半 9 条，cite、topic、regenerate、perf 三入口补齐，规格 07 第 8 节表格全部完成，见"阶段 7 第五段后半"。
 - **阶段 7 第六段**（2026-12-05，用户在场）：合并 `stage8-seg1`；第 11 节六项真实对比，2、4、5、6 通过，3（引文献）不可用、1（性能数据）缺样品列，阶段 7 **未完成**，见"阶段 7 第六段"。
+- **阶段 8 第二段**（2026-12-05，分支 `stage8-seg2`，已合并到 main）：查新服务层与 CLI `discover …`，新增 `ErrorCode.NOT_FOUND`，见"阶段 8 第二段"。
 - **阶段 7 第七段**（2026-12-05，用户在场）：cite 检索按词匹配、P07 中英关键词、P06 核心主张判 support；`performance.csv` 加 `sample`/`sample_role`。复跑第 1 项通过；第 3 项在正确论点判 support 4/10（原 0/10），support 偏松，用户判断可用。**阶段 7 已完成**（2026-12-05，用户在场），见"阶段 7 第七段"。
-- **下一步**：合并 `stage8-seg2`（阶段 8 第二段）到 main，再做阶段 8 第三段（清单与 OA 下载）。P06 异体系判 support 偏松留作后续改进，不阻塞。
+- **下一步**：阶段 8 第三段（清单与 OA 下载）。P06 异体系判 support 偏松留作后续改进，不阻塞。
 
 ## 待用户决定
 
@@ -85,6 +86,47 @@
 **阶段 7 完成**：用户判断第 3 项可用。遗留改进（不阻塞）：P06 在泛论句上把异体系文献（PEMFC/AEMFC）判 support；宽泛论点前 30 名仍漏 Turner 2004、Ta-RuO2。
 
 踩的坑：整套 pytest 约 7 分钟，与另一会话（`papertrail-wt-s8b`）的 pytest 同时跑会更慢，子代理误以为要几十分钟而分段跑；`cite --json` 的结果在 `report` 键下，不是 `result`。
+### 阶段 8 第二段（并行分支 stage8-seg2，架构档指挥执行子代理，2026-12-05）
+
+在 worktree `D:\Dev\papertrail-wt-s8b`、分支 `stage8-seg2`（从 main `e03203a` 切出）上做，与主目录的阶段 7 第七段并行；没碰 `services/citations.py`、`services/performance.py`、`prompts/`、`docs/specs/07-knowledge.md`。一个 Sonnet 子代理写服务、CLI 与测试，架构档审 diff、补一处、分步提交。全量 1454 passed、1 skipped，ruff check、ruff format --check、pyright 无报错。
+
+完成（对应规格 08 第 12 节第 2 段）：
+
+- 架构档自做：`ErrorCode.NOT_FOUND`（`not_found`，HTTP 404，映射在 `interfaces/api/app.py`）；`core/state.py` 的 `wanted_update`、`discovery_run_update`、`discovery_hit_update` 找不到对象时改报它（原 `invalid_argument`）；ARCHITECTURE 第 7 节状态表 404 行加 `not_found`。另加 `State.watermark_list()`。
+- `services/discovery.py`：第 4.1 节全部接口，另有 `list_fields`、`get_watermark`；`JobKind("discover", resumable=True)`，已进 `job_kinds.py`。时间窗、水位按 4.2；运行按 4.3（`progress_json` 每个 (检索式, 期刊批) 落盘，续跑靠任务参数的 `resumed_from` 找回原 run 并沿用已解析的期刊；50 个 source id 一批；`max_results_per_query` 截断警告；单页 `external_service` 跳过、过半失败则任务失败）。
+- `services/discovery_dedupe.py`：4.4 节表格自上而下判定；DOI 只经 `normalize_doi`，缺失占位只用 `textsim.is_missing_doi`（`test_missing_doi_placeholders_single_definition`）。
+- `services/discovery_export.py`：4.6 节 xlsx（`candidates` 表、列与宽度按 R39）与 `.summary.txt`。`services/exports.py` 抽出公共 `write_xlsx_table`，`export_xlsx` 改用它。
+- CLI `interfaces/cli/commands/discover.py`：`discover fields|run|runs|show|export|watermark`，`run` 和 `watermark --set` 默认预览、加 `--apply` 执行，支持 `--json`；`job resume` 能渲染 discover 结果。`test_interface_parity.py` 登记 6 行只有 CLI 的 `discover.*`，REST、MCP 留给第五段。
+- 新测试：`test_discovery_run.py`、`test_discovery_dedupe_export.py`、`test_discovery_cli.py`，替身 `tests/helpers/discovery_env.py` 里的 `FakeOpenAlex`（不触网，DOI 前缀 `10.5555/`）。
+
+执行中按保守做法处理，架构档已裁决：
+
+1. `watermarks()` 原来只列 discovery.yaml 里的领域。**已改**：架构档加 `State.watermark_list()`，先列配置里的领域（没扫过的 `last_scanned` 为空），再列 state 里有、配置里没有的（如迁移来的 `PEM催化剂`，在用户写好 discovery.yaml 之前也能看到）。
+2. 推进水位不用 `watermark_put`（它追加的是"被替换的旧水位"，结构与 4.2 的 history 元素不同），改为读出后追加 4.2 的元素，再用 `watermark_import` 整行写回。手工 `apply_set_watermark` 仍走 `watermark_put`。**接受**。
+3. `--mode incremental` 但还没有水位：改按回溯跑，plan 和 run 都给警告。**接受**。
+4. `params.queries` 只接受领域里已定义的检索式（逗号换空格后比较），否则报 `invalid_argument`。**接受**：临时检索式应先写进 discovery.yaml，免得查新记录与配置对不上。
+5. 4.4 第 1 行"无 DOI 时标题相似度"：只要有一边没有 DOI 就比标题；两边都有 DOI 且不同时，不按标题判 dismissed。第 2–5 行标题始终参与。**接受**，与规格字面一致。
+6. 台账行的 DOI 与标题只按当前 `PROMPT_VERSION` 和 `model_summarize` 查抽取缓存。换过模型或提示词版本后，旧缓存查不到，这些行不参与去重（宁可多报 new，不误判）。**暂接受**；若验收时发现漏判，再给 State 加"按 sha 取最新缓存"。
+7. summary 首行 N 是全部命中，M 是 new，K 是 in_library。第二行用中文列出 inbox、已排除、待下载、不要四项的条数。以前出现过的 new 条目，行尾加" | 以前出现过"。**接受**。
+8. `counts.by_category` 只计 `status=new`，与水位 note 示例一致。**接受**。
+9. 去重前先 `ctx.index.sync()`。**接受**。
+10. run 记录还是 running、对应任务已经 interrupted、cancelled 或 failed 时，`get_run`、`list_runs` 读取时同步成任务的状态（"随任务"）。**接受**。
+11. rapidfuzz 的 `score_cutoff` 在 1e-7 量级有精度问题，恰好等于阈值的标题会被漏掉。做法是先放宽 1e-4 取候选，再精确比较；分数口径与 `textsim.title_similarity` 相同（`normalize_title` 后的 `fuzz.ratio`）。**接受**。
+12. 丢弃的条目（类型不在白名单、标题缺失、没有任何标识）只在 warnings 里给总数；`work_types` 为空列表视为不限制。**接受**。
+
+未做：REST 与 MCP（第五段）；第 3、4 段（清单与下载、浏览器适配器）。
+
+合并到 main 时的冲突点（预计）：
+
+- `docs/STATUS.md`：两边都在"当前状态"末尾与"## 记录"下加了内容，保留两边，按时间排。
+- `core/state.py`：本分支改了 `_bad` 后面（新增 `_missing`）、三处"找不到"的 raise，并在 `watermark_put` 前加了 `watermark_list`。主线第七段若没动 state.py 就没有冲突。
+- `core/errors.py`、`interfaces/api/app.py`：各加一行。主线若也加了错误码（如第三段要的 `rate_limited`），两行并存即可。
+- `docs/ARCHITECTURE.md` 第 7 节状态表 404 行：主线若也改了这一行，需手工合。
+- `services/exports.py`：`export_xlsx` 改成调用 `write_xlsx_table`。主线若改了 `export_xlsx` 的列，就把新列搬进新写法。
+- `services/job_kinds.py`、`interfaces/cli/commands/__init__.py`、`interfaces/cli/commands/job.py`（`_render_resumed` 加 discover 分支）、`tests/integration/test_interface_parity.py`（PARITY 表末尾加 6 行）：都是追加。主线第七段若在同一位置追加（例如 perf 的 sample 列改了 `_knowledge.perf_result_lines`），两边都保留。
+- 主目录当时有第七段的未提交改动（`core/index.py`、`core/models.py`、`services/citations.py`、`services/performance.py`、`prompts/`、`interfaces/` 的知识入口等），与本分支改的文件不重叠。
+
+踩的坑：子代理跑全量约 8 分钟，架构档跑约 11 分钟，后台跑时不要同时改文件；worktree 新建后要先 `uv sync --all-extras --dev`。
 
 ### 阶段 7 第六段（架构档，用户在场，2026-12-05）
 

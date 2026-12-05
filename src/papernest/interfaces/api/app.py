@@ -44,6 +44,7 @@ _STATUS: dict[str, int] = {
     ErrorCode.CITEKEY_NOT_FOUND: 404,
     ErrorCode.JOB_NOT_FOUND: 404,
     ErrorCode.REVIEW_NOT_FOUND: 404,
+    ErrorCode.NOT_FOUND: 404,
     ErrorCode.SOURCE_MISSING: 404,
     ErrorCode.CITEKEY_EXISTS: 409,
     ErrorCode.LIBRARY_EXISTS: 409,
