@@ -38,7 +38,7 @@ vocab_app = typer.Typer(help="词表", no_args_is_help=True)
 @vocab_app.command("show")
 def vocab_show(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="tags | journals | characterization")],
+    name: Annotated[str, typer.Argument(help="tags | journals | characterization | discovery")],
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
@@ -51,7 +51,7 @@ def vocab_show(
 @vocab_app.command("set")
 def vocab_set(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="tags | journals | characterization")],
+    name: Annotated[str, typer.Argument(help="tags | journals | characterization | discovery")],
     yaml_file: Annotated[Path, typer.Argument(help="新内容所在的 YAML 文件")],
     apply: Annotated[bool, typer.Option("--apply", help="真正写入；缺省只输出差异")] = False,
     library: LibraryOpt = None,

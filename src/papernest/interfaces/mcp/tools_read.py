@@ -142,7 +142,10 @@ def register(server: MCPServer, ctx: ServiceContext) -> None:
 
     @server.tool(annotations=READ_ONLY)
     def vocab_show(name: str) -> CallToolResult:
-        """查看词表的 YAML 原文；name 取 tags、journals、characterization。只读，MCP 不提供修改。"""
+        """查看词表的 YAML 原文；name 取 tags、journals、characterization、discovery。
+
+        只读，MCP 不提供修改。
+        """
         return run(lambda: settings.show_vocab(ctx, name))
 
     @server.tool(annotations=READ_ONLY)
