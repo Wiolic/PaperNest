@@ -9,8 +9,10 @@ import typer
 from papernest.core.state import JobRecord
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
 from papernest.interfaces.cli.commands._knowledge import perf_result_lines, regen_result_lines
+from papernest.interfaces.cli.commands.discover import result_lines as discover_result_lines
 from papernest.interfaces.cli.commands.ingest import _finish, _render_report
 from papernest.services import jobs
+from papernest.services.discovery import DiscoverResult
 from papernest.services.ingest import IngestReport
 from papernest.services.job_kinds import ensure_registered
 from papernest.services.jobs import run_foreground
@@ -32,6 +34,8 @@ def _render_resumed(kind: str, result: dict[str, object] | None) -> str:
         return "\n".join(regen_result_lines(RegenResult.model_validate(result)))
     if kind == "performance":
         return "\n".join(perf_result_lines(PerfResult.model_validate(result)))
+    if kind == "discover":
+        return "\n".join(discover_result_lines(DiscoverResult.model_validate(result)))
     return "任务已完成；加 --json 查看结果。"
 
 

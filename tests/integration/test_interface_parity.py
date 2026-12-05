@@ -192,6 +192,13 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         ["perf_extract"],
     ),
     ("performance.query", ("perf", "query"), [("GET", "/api/v1/performance")], ["perf_query"]),
+    # 阶段 8 第二段：查新只有 CLI；REST、MCP 留给第五段（规格 08 第 9 节表格）补上
+    ("discover.fields", ("discover", "fields"), [], []),
+    ("discover.run", ("discover", "run"), [], []),
+    ("discover.runs", ("discover", "runs"), [], []),
+    ("discover.show", ("discover", "show"), [], []),
+    ("discover.export", ("discover", "export"), [], []),
+    ("discover.watermark", ("discover", "watermark"), [], []),
 ]
 
 # 不在表里、但合法存在的 REST 路由。
