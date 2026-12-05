@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import PaperRow
+from papernest.core.names import ris_author
 from papernest.core.note_io import dump_note, read_note
 from papernest.services.context import ServiceContext
 from papernest.services.papers import PaperSelection, select_papers
@@ -132,11 +133,19 @@ def _ris_type(entry_type: str) -> str:
 
 def render_ris_entry(r: PaperRow) -> str:
     lines = [f"TY  - {_ris_type(r.entry_type)}"]
-    # 没有结构化姓名：整串原样输出，不按"最后一个词是姓"去猜
-    lines += [f"AU  - {a.strip()}" for a in r.authors if a.strip()]
+    lines += [f"AU  - {ris_author(a)}" for a in r.authors if a.strip()]
     lines.append(f"TI  - {r.title}")
     if r.journal:
         lines.append(f"JO  - {r.journal}")
+    if r.volume:
+        lines.append(f"VL  - {r.volume}")
+    if r.issue:
+        lines.append(f"IS  - {r.issue}")
+    if r.pages:
+        parts = re.split(r"\s*[-–—]+\s*", r.pages.strip(), maxsplit=1)
+        lines.append(f"SP  - {parts[0]}")
+        if len(parts) == 2 and parts[1]:
+            lines.append(f"EP  - {parts[1]}")
     if r.year is not None:
         lines.append(f"PY  - {r.year}")
     if r.doi:

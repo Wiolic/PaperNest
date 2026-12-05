@@ -169,16 +169,48 @@ def test_export_nothing_selected_fails(ctx: ServiceContext) -> None:
 # ---- RIS ----
 
 
-def test_author_names_not_split_by_last_word(ctx: ServiceContext) -> None:
-    authors = ["Ludwig van der Waals", "Ana de la Cruz", "Smith Jr.", "Madonna", "李明"]
-    _add(ctx, "2024-X-Authors", authors=authors, doi="10.1000/ok.1")
+def test_ris_author_cases() -> None:
+    from papernest.core.names import ris_author
+
+    assert ris_author("Junhua Wang") == "Wang, Junhua"
+    assert ris_author("Geoffrey I. N. Waterhouse") == "Waterhouse, Geoffrey I. N."
+    assert ris_author("Jean-Christophe Charlier") == "Charlier, Jean-Christophe"
+    assert ris_author("Chaya Ben Yehuda") == "Yehuda, Chaya Ben"
+    assert ris_author("Wang, Junhua") == "Wang, Junhua"
+    assert ris_author("Ludwig van Beethoven") == "van Beethoven, Ludwig"
+    assert ris_author("Ludwig van der Waals") == "van der Waals, Ludwig"
+    assert ris_author("W. A. Goddard III") == "Goddard, W. A., III"
+    assert ris_author("Smith Jr.") == "Smith Jr."
+    assert ris_author("Madonna") == "Madonna"
+    assert ris_author("李明") == "李明"
+
+
+def test_ris_author_lines_vl_is_sp_ep(ctx: ServiceContext) -> None:
+    _add(ctx, "2024-X-Authors", authors=["Junhua Wang", "Madonna"], doi="10.1000/ok.1")
+    _add(ctx, "2024-X-Pages", volume="12", issue="3", pages="1234–1240")
+    _add(ctx, "2024-X-Single", pages="e5678")
     _add(ctx, "2024-X-NoDoi", doi=None)
-    path = exports.export_ris(ctx, PaperSelection(citekeys=["2024-X-Authors", "2024-X-NoDoi"]))
-    text = _read(path)
-    first, second = text.split("\n\n")
+    path = exports.export_ris(
+        ctx,
+        PaperSelection(
+            citekeys=["2024-X-Authors", "2024-X-Pages", "2024-X-Single", "2024-X-NoDoi"]
+        ),
+    )
+    blocks = {
+        m.group(1): b for b in _read(path).split("\n\n") if (m := re.search(r"citekey: (\S+)", b))
+    }
+    first, pages = blocks["2024-X-Authors"], blocks["2024-X-Pages"]
+    single, second = blocks["2024-X-Single"], blocks["2024-X-NoDoi"]
     assert [ln for ln in first.splitlines() if ln.startswith("AU")] == [
-        f"AU  - {a}" for a in authors
+        "AU  - Wang, Junhua",
+        "AU  - Madonna",
     ]
+    tags = [ln[:2] for ln in pages.splitlines()]
+    assert tags == ["TY", "AU", "AU", "TI", "JO", "VL", "IS", "SP", "EP", "PY", "N1", "ER"]
+    assert "VL  - 12" in pages and "IS  - 3" in pages
+    assert "SP  - 1234" in pages and "EP  - 1240" in pages
+    assert "SP  - e5678" in single and "EP  -" not in single
+    assert "VL  -" not in first and "SP  -" not in first
     assert "TY  - JOUR" in first and "JO  - Nature" in first and "PY  - 2024" in first
     assert "DO  - 10.1000/ok.1" in first and "UR  - https://doi.org/10.1000/ok.1" in first
     assert "N1  - citekey: 2024-X-Authors" in first and first.rstrip().endswith("ER  -")
