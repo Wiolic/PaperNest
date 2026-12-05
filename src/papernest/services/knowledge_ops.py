@@ -139,6 +139,7 @@ def build_perf_query(
     reaction: str | None = None,
     electrolyte: str | None = None,
     ranges: Sequence[str] | Mapping[str, Sequence[float | None]] | None = None,
+    sample_role: str | None = None,
     limit: int | None = None,
 ) -> PerfQuery:
     """把三入口的平铺参数转成 `PerfQuery`。
@@ -166,6 +167,7 @@ def build_perf_query(
                 "reaction": reaction,
                 "electrolyte": electrolyte,
                 "ranges": parsed,
+                "sample_role": sample_role or None,
                 "limit": limit,
             }
         )

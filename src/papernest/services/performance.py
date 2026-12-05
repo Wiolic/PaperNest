@@ -320,6 +320,11 @@ def run_performance(ctx: ServiceContext, params: PerfParams, job: JobHandle) -> 
                     detail=f"{type(e).__name__}: {e}"[:300],
                 )
             else:
+                for n, r in enumerate(out.rows, start=1):
+                    if r.sample_role_raw:
+                        job.log(
+                            f"[{ck}] 第 {n} 行 sample_role 无效（{r.sample_role_raw!r}），已置空"
+                        )
                 rows = [_to_csv_row(r) for r in out.rows]
                 if not rows and ck in have_rows:
                     # 重抽得到 0 行不应抹掉已有数据：保留旧行，记 error 让用户知道
@@ -384,6 +389,7 @@ class PerfQuery(BaseModel):
     electrolyte: str | None = None  # 忽略大小写子串
     # 数值列 → (下限, 上限)，含边界，None 不限；值为 null 的行不满足范围条件
     ranges: dict[str, tuple[float | None, float | None]] = Field(default_factory=dict)
+    sample_role: Literal["main", "control"] | None = None  # None 不过滤；空值行不满足
     limit: int | None = Field(default=None, ge=1)
 
 
@@ -407,6 +413,7 @@ def query_performance(ctx: ServiceContext, filters: PerfQuery) -> list[Performan
         reaction=filters.reaction,
         electrolyte_contains=filters.electrolyte,
         ranges=filters.ranges or None,
+        sample_role=filters.sample_role,
     )
     rows.sort(key=lambda r: (r.citekey, _row_n({"row_id": r.row_id})))
     return rows[: filters.limit] if filters.limit else rows

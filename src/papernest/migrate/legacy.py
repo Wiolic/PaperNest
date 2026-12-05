@@ -25,6 +25,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 from papernest.core.models import (
     CITEKEY_RE,
+    LEGACY_PERFORMANCE_COLUMNS,
     PERFORMANCE_COLUMNS,
     LibraryConfig,
     Note,
@@ -139,6 +140,7 @@ class MigrationPlan:
     copies: list[FileCopy] = field(default_factory=list)
     performance_rows: list[list[str]] = field(default_factory=list)
     has_performance: bool = False
+    performance_header: list[str] = field(default_factory=list)  # 原表头，迁移不改列
     tags: list[TagEntry] = field(default_factory=list)
     journals: list[JournalEntry] = field(default_factory=list)
     prefixes: list[PrefixEntry] = field(default_factory=list)
@@ -520,9 +522,10 @@ def _plan_performance(old: Path, plan: MigrationPlan, note_keys: set[str]) -> No
     except (UnicodeDecodeError, csv.Error) as e:
         plan.blockers.append(Issue("performance_unreadable", f"performance.csv 无法读取：{e}"))
         return
-    if not rows or rows[0] != list(PERFORMANCE_COLUMNS):
+    if not rows or rows[0] not in (list(LEGACY_PERFORMANCE_COLUMNS), list(PERFORMANCE_COLUMNS)):
         plan.blockers.append(Issue("performance_header", "performance.csv 表头与规定的列不一致"))
         return
+    plan.performance_header = rows[0]
     for row in rows[1:]:
         if not row:
             continue
@@ -954,7 +957,7 @@ def apply(plan: MigrationPlan, new: Path, progress: Callable[[str], None] | None
         if plan.has_performance:
             buf = io.StringIO()
             w = csv.writer(buf, lineterminator="\n")
-            w.writerow(PERFORMANCE_COLUMNS)
+            w.writerow(plan.performance_header or LEGACY_PERFORMANCE_COLUMNS)
             w.writerows(plan.performance_rows)
             lib.atomic_write(lib.root / "data" / "performance.csv", buf.getvalue())
 

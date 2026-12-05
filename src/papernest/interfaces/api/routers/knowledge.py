@@ -168,6 +168,7 @@ def performance_query(
         list[str] | None,
         Query(alias="range", description="数值范围 列=下限:上限，两端可空，可重复"),
     ] = None,
+    sample_role: Annotated[str | None, Query(description="main / control")] = None,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> list[PerformanceRow]:
     years = None
@@ -189,6 +190,7 @@ def performance_query(
         reaction=reaction,
         electrolyte=electrolyte,
         ranges=range_,
+        sample_role=sample_role,
         limit=limit,
     )
     return query_performance(ctx, query)

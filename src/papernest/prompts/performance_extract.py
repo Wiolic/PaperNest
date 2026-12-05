@@ -16,7 +16,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # prompt 文字改动必须递增：它进入 task_marks 的输入哈希，递增后已处理的论文会被判为"输入已变"
-PROMPT_VERSION = "performance_extract/1"
+PROMPT_VERSION = "performance_extract/2"
 
 TestType = Literal["half-cell", "MEA", "full-cell", "unknown"]
 
@@ -31,7 +31,13 @@ NUMERIC_COLUMNS: tuple[str, ...] = (
     "stability_duration_h",
 )
 # 自由文本列：缺失一律空串，不用 None，避免 CSV 里 None 与空串混用（旧系统的毛病）
-TEXT_COLUMNS: tuple[str, ...] = ("degradation_rate", "other_metrics", "source_location")
+TEXT_COLUMNS: tuple[str, ...] = (
+    "degradation_rate",
+    "other_metrics",
+    "source_location",
+    "sample",
+)
+SAMPLE_ROLES: tuple[str, ...] = ("main", "control")
 # reaction / electrolyte 缺失填 "unknown"（LEGACY_MAP 第 157 行）
 UNKNOWN_COLUMNS: tuple[str, ...] = ("reaction", "electrolyte")
 
@@ -42,6 +48,9 @@ def render_system() -> str:
     # - "每组独立测试条件一行"：下游按条件筛选与比较，混行就无法绑定数值与条件。
     # - "严禁编造"：这些数字会直接进入对比表与综述，编造比漏抽的代价大得多。
     # - "器件级填 MEA"：旧版同时存在 device 与 MEA，查询时要查两次；统一为 MEA。
+    # - "sample 与 sample_role"：同一篇里主催化剂与对照（商业样品、文献值）的数值混在一起，
+    #   事后看不出哪行是本文的成果（第六段实测 78 行里约 30 行是对照）。
+    # - "载量只填明确给出的催化剂载量"：实测 Ir 溶出量的 "10" 被填进载量列。
     # - "文字范围"：不在这里假设文字不全；是否被截断由 user 消息如实告知。
     return """你是电化学与材料领域的数据抽取助手。用户会给你一篇学术论文的全文文字，\
 请从中抽取"带完整测试条件的性能数据行"。
@@ -74,7 +83,8 @@ JSON 之外不要有任何字符。
 - "reaction"：OER、HER、ORR、PEMWE、AEMWE、PEMFC 等反应或器件类型的缩写；文中没有就填 "unknown"。
 - "electrolyte"：电解液（含浓度，如 "0.5 M H2SO4"）或膜类型；文中没有就填 "unknown"。
 - "temperature_C"：测试温度，单位摄氏度，数字或 null。
-- "catalyst_loading_mg_cm2"：催化剂载量，单位 mg/cm2，数字或 null。
+- "catalyst_loading_mg_cm2"：催化剂载量，单位 mg/cm2，数字或 null。\
+只填原文明确给出的催化剂载量；溶出量、质量活性、负载百分比（wt%）等不是载量，不要填这一列。
 - "current_density_ref_mA_cm2"：过电位或电压所对应的电流密度基准，单位 mA/cm2，数字或 null。
 - "overpotential_mV"：在上述电流密度下的过电位，单位 mV，数字或 null。
 - "cell_voltage_V"：槽电压或电池电压，单位 V，常见于 MEA，数字或 null。
@@ -85,6 +95,11 @@ JSON 之外不要有任何字符。
 - "other_metrics"：不属于以上字段的指标，如法拉第效率、TOF、质量活性、比活性，\
 带单位原样写成一个字符串，没有就填空串。
 - "source_location"：数据出处，如 "Figure 3a"、"Table 1"，没有就填空串。
+- "sample"：该行对应的样品名，原样照抄论文里的写法（如 "IrO2 monolayer"、"commercial IrO2"），\
+每行都必须写，不要翻译或改写。
+- "sample_role"：每行都必须写，只能取 "main" 或 "control"。\
+"main" = 本文提出的主催化剂或其变体；\
+"control" = 对照样品、基准样品、商业样品或文献里别人报道的值。拿不准时填 "control"。
 
 # 数值字段的写法
 数值字段只写一个纯数字（如 80、1.5、0.002），不要写单位、"~"、">"、范围（"10-20"）或多个数字。\
@@ -210,6 +225,10 @@ class PerfRowOut(BaseModel):
     degradation_rate: str = ""
     other_metrics: str = ""
     source_location: str = ""
+    sample: str = ""
+    sample_role: str = ""
+    # 模型给出 main/control 以外的值时，原值留在这里供服务层写 job_log；不进 CSV
+    sample_role_raw: str = Field(default="", exclude=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -229,6 +248,12 @@ class PerfRowOut(BaseModel):
             out[col] = _to_text(out.get(col))
         for col in UNKNOWN_COLUMNS:
             out[col] = _to_text(out.get(col)) or "unknown"
+        role = _to_text(out.get("sample_role"))
+        if role.casefold() in SAMPLE_ROLES:
+            out["sample_role"] = role.casefold()
+        else:
+            out["sample_role"] = ""
+            out["sample_role_raw"] = role
         if leftovers:
             out["other_metrics"] = "; ".join(
                 part for part in (out["other_metrics"], *leftovers) if part

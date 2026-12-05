@@ -248,7 +248,11 @@ PERFORMANCE_COLUMNS: tuple[str, ...] = (
     "degradation_rate",
     "other_metrics",
     "source_location",
+    "sample",
+    "sample_role",
 )
+# 阶段 7 第七段之前的 CSV 只有这些列；读到时 sample 两列按空处理
+LEGACY_PERFORMANCE_COLUMNS: tuple[str, ...] = PERFORMANCE_COLUMNS[:15]
 
 
 class PerformanceRow(_Model):
@@ -267,6 +271,15 @@ class PerformanceRow(_Model):
     degradation_rate: str | None = None
     other_metrics: str | None = None
     source_location: str | None = None
+    sample: str | None = None
+    sample_role: Literal["main", "control"] | None = None
+
+    @field_validator("sample", "sample_role", mode="before")
+    @classmethod
+    def _blank_text_is_none(cls, v: Any) -> Any:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
 
     @field_validator(
         "temperature_C",

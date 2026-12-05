@@ -26,7 +26,7 @@ from papernest.core.models import CITEKEY_RE, Note, PaperType, PerformanceRow, S
 from papernest.core.note_io import read_note
 from papernest.core.vocab import Vocab
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -58,7 +58,8 @@ CREATE TABLE performance(
   row_id TEXT PRIMARY KEY, citekey TEXT, test_type TEXT, reaction TEXT, electrolyte TEXT,
   temperature_C REAL, catalyst_loading_mg_cm2 REAL, current_density_ref_mA_cm2 REAL,
   overpotential_mV REAL, cell_voltage_V REAL, tafel_slope_mV_dec REAL,
-  stability_duration_h REAL, degradation_rate TEXT, other_metrics TEXT, source_location TEXT);
+  stability_duration_h REAL, degradation_rate TEXT, other_metrics TEXT, source_location TEXT,
+  sample TEXT, sample_role TEXT);
 CREATE TABLE index_errors(citekey TEXT PRIMARY KEY, error TEXT, note_size INT, note_mtime REAL,
   note_hash TEXT);
 """
@@ -827,12 +828,14 @@ class Index:
         reaction: str | None = None,
         electrolyte_contains: str | None = None,
         ranges: dict[str, tuple[float | None, float | None]] | None = None,
+        sample_role: str | None = None,
     ) -> list[PerformanceRow]:
         """性能行；各过滤条件取交集。
 
         `reaction` 忽略大小写整串相等，`electrolyte_contains` 忽略大小写子串；
         `ranges` 的键必须是数值列，值为 (下限, 上限)，None 表示不限，两端含边界，
-        数值为 null 的行不满足任何范围条件。排序是 row_id 的字符串序，
+        数值为 null 的行不满足任何范围条件；
+        `sample_role` 给值时只取该值，空值行不满足。排序是 row_id 的字符串序，
         调用方需要按 `<ck>#n` 的数值序时自行排序。
         """
         where: list[str] = []
@@ -852,6 +855,9 @@ class Index:
         if electrolyte_contains:
             where.append("instr(lower(electrolyte), lower(?)) > 0")
             args.append(electrolyte_contains)
+        if sample_role:  # 空值行不满足
+            where.append("sample_role=?")
+            args.append(sample_role)
         for col, (lo, hi) in (ranges or {}).items():
             if col not in _PERF_NUMERIC:  # 列名进 SQL，只接受白名单
                 raise PaperNestError(

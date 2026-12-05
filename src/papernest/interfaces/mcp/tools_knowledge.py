@@ -340,13 +340,15 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
         reaction: str | None = None,
         electrolyte: str | None = None,
         ranges: dict[str, list[float | None]] | None = None,
+        sample_role: Literal["main", "control"] | None = None,
         limit: int = 100,
     ) -> CallToolResult:
         """按条件查性能数据（只读，不调 LLM）。各条件取交集，按 (citekey, 行号) 排序。
 
         reaction 忽略大小写整串相等；electrolyte 忽略大小写子串；ranges 形如
         {"overpotential_mV": [null, 300], "temperature_C": [60, null]}（含边界，null 不限，
-        只能用数值列，值为空的行不满足范围条件）。limit 缺省 100。
+        只能用数值列，值为空的行不满足范围条件）。sample_role 取 main（本文主样品）或 control
+        （对照），不给则不过滤，样品角色为空的旧行不满足该条件。limit 缺省 100。
         """
 
         def body() -> Any:
@@ -367,6 +369,7 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
                 reaction=reaction,
                 electrolyte=electrolyte,
                 ranges=ranges,
+                sample_role=sample_role,
                 limit=limit,
             )
             return query_performance(ctx, query)

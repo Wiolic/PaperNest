@@ -382,3 +382,62 @@ def test_gbk_csv_reports_note_invalid(lib: Path) -> None:
     with pytest.raises(PaperNestError) as ei:
         read_perf_table(ctx.library)
     assert ei.value.code == ErrorCode.NOTE_INVALID
+
+
+def test_legacy_15_column_csv_reads_blank_and_writes_17_columns(lib: Path) -> None:
+    legacy = list(perf.PERFORMANCE_COLUMNS[:15])
+    (lib / "data" / "performance.csv").write_text(
+        ",".join(legacy) + f"\n{CK1},{CK1}#1,MEA,OER,x,,,,,,,,,,\n", encoding="utf-8"
+    )
+    ctx, _ = make(lib, {CK2: {"rows": [row(sample="Ni foam", sample_role="main")]}})
+    fields, rows = read_perf_table(ctx.library)
+    assert fields == legacy
+    assert rows[0].get("sample", "") == ""
+    got = query_performance(ctx, PerfQuery(citekeys=[CK1]))
+    assert got[0].sample is None and got[0].sample_role is None
+    assert query_performance(ctx, PerfQuery(sample_role="main")) == []  # 空值行不满足
+    run_performance(ctx, sel(CK2), NullJob())
+    header = csv_bytes(lib).decode().splitlines()[0].split(",")
+    assert header == list(perf.PERFORMANCE_COLUMNS) and len(header) == 17
+    _, rows = read_perf_table(ctx.library)
+    old = next(r for r in rows if r["citekey"] == CK1)
+    assert old["sample"] == "" and old["sample_role"] == ""
+
+
+def test_sample_role_filter_and_invalid_role_blanked(lib: Path) -> None:
+    ctx, _ = make(
+        lib,
+        {
+            CK1: {
+                "rows": [
+                    row(sample="IrO2 monolayer", sample_role="main"),
+                    row(sample="commercial IrO2", sample_role="control"),
+                    row(sample="mystery", sample_role="baseline"),
+                ]
+            }
+        },
+    )
+
+    class LogJob(NullJob):
+        def __init__(self) -> None:
+            self.lines: list[str] = []
+
+        def log(self, text: str) -> None:
+            self.lines.append(text)
+
+    job = LogJob()
+    run_performance(ctx, sel(CK1), job)
+    assert any("sample_role" in ln and "baseline" in ln for ln in job.lines)
+    q = lambda **kw: query_performance(ctx, PerfQuery(**kw))  # noqa: E731
+    assert [r.sample for r in q(sample_role="main")] == ["IrO2 monolayer"]
+    assert [r.sample for r in q(sample_role="control")] == ["commercial IrO2"]
+    assert len(q()) == 3
+    blank = [r for r in q() if r.sample == "mystery"][0]
+    assert blank.sample_role is None
+    assert csv_bytes(lib).decode().splitlines()[0].endswith(",sample,sample_role")
+
+
+def test_p05_prompt_requires_sample_columns_and_loading_rule() -> None:
+    text = P.render_system()
+    assert '"sample"' in text and '"sample_role"' in text and "control" in text
+    assert "溶出量" in text

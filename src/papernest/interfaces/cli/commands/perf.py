@@ -97,6 +97,9 @@ def perf_query(
             "--range", help="数值范围 列=下限:上限，两端可空，可多次，如 overpotential_mV=:300"
         ),
     ] = None,
+    role: Annotated[
+        str | None, typer.Option("--role", help="样品角色：main（本文主样品）/ control（对照）")
+    ] = None,
     limit: Annotated[int | None, typer.Option("--limit", min=1, help="最多输出多少行")] = None,
     citekey: CitekeyOpt = None,
     tag: TagOpt = None,
@@ -129,6 +132,7 @@ def perf_query(
             reaction=reaction,
             electrolyte=electrolyte,
             ranges=range_,
+            sample_role=role,
             limit=limit,
         )
         rows = query_performance(sc, query)

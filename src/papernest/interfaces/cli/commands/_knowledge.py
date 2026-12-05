@@ -166,5 +166,6 @@ def perf_row_line(r: PerformanceRow) -> str:
         ("稳定性", r.stability_duration_h, " h"),
     ]
     parts = [f"{k}={v:g}{u}" for k, v, u in fields if v is not None]
-    head = f"{r.row_id}  [{r.test_type}]  {r.reaction or '-'}  {r.electrolyte or '-'}"
+    sample = f"{r.sample or '-'}（{r.sample_role}）" if r.sample_role else (r.sample or "-")
+    head = f"{r.row_id}  [{r.test_type}]  {sample}  {r.reaction or '-'}  {r.electrolyte or '-'}"
     return f"{head}  " + "  ".join(parts) if parts else head
