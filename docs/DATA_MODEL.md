@@ -267,18 +267,20 @@ source_overrides: {}         # 可选：期刊名 → OpenAlex source id
 
 ## 6. data/performance.csv
 
-列（与旧系统相同，顺序固定）：
+列（顺序固定；前 15 列与旧系统相同，末两列阶段 7 第七段加）：
 
-`citekey,row_id,test_type,reaction,electrolyte,temperature_C,catalyst_loading_mg_cm2,current_density_ref_mA_cm2,overpotential_mV,cell_voltage_V,tafel_slope_mV_dec,stability_duration_h,degradation_rate,other_metrics,source_location`
+`citekey,row_id,test_type,reaction,electrolyte,temperature_C,catalyst_loading_mg_cm2,current_density_ref_mA_cm2,overpotential_mV,cell_voltage_V,tafel_slope_mV_dec,stability_duration_h,degradation_rate,other_metrics,source_location,sample,sample_role`
 
 - `row_id` = `<citekey>#<n>`。`test_type` ∈ `half-cell` | `MEA` | `full-cell` | `unknown`。
 - 数值列（空单元格 = null）：`temperature_C`、`catalyst_loading_mg_cm2`、`current_density_ref_mA_cm2`、`overpotential_mV`、`cell_voltage_V`、`tafel_slope_mV_dec`、`stability_duration_h`。其余列为自由文本。`degradation_rate` 是文本（带单位或描述，如 `1.0 mV/h`、`0.15 mV/cycle`、`stable operation`），不是数值。
 - 每个 `citekey` 必须存在于 `notes/`（doctor 检查）。
+- `sample`：该行对应的样品名，原样照抄论文写法；`sample_role` ∈ `main`（本文提出的主催化剂或其变体）| `control`（对照、基准、商业样品、文献值）| 空。两列都是自由文本，旧行（阶段 7 第七段之前抽取或迁移来的）留空，不回填。
+- 读到只有前 15 列的旧 CSV 时，两列按空处理；下次写回时补齐表头。
 
 ## 7. index.db（可重建）
 
 ```sql
-meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version（当前 2，不符即删库重建）, built_at
+meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version（当前 3，不符即删库重建）, built_at
 papers(citekey TEXT PRIMARY KEY, title, year INT, journal, journal_norm, doi,
        volume, issue, pages, entry_type, type, methods, system, status, rating INT,
        added TEXT, has_pdf INT, si_count INT, is_top_journal INT,

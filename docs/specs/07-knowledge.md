@@ -93,14 +93,18 @@ def run_cite(ctx, params, job) -> CiteResult         # JobKind "cite"
 
 1. 拆论点：`paragraph` 模式调 P07（总结档）；`sentence` 模式且未给 `keywords` 时也调 P07，把整句当一条论点，只取它的关键词。文字超过 6000 字符先按段落切块，每块一次 P07。
 2. 检索候选：P07 的 `keyword_regex` 按 `|` 切成同义词组，**每项当字面短语**（去掉正则元字符后）组成 FTS5 查询（`"短语1" OR "短语2"`），在 `notes_fts` 上查，字段范围取 title、system、keywords、`key_results` 节正文（旧 `find_citations` 口径）。与 `selection` 求交集，按 bm25 排序取前 `max_candidates`。不对用户文字或 LLM 输出跑正则（`test_citation_candidates_capped_and_regex_validated`）。
+   - **按词匹配**（第七段改，第六段实测整串短语漏检 8/10）：每个短语按 `_fts_text` 切词（汉字按单字），各词作为独立的双引号词项用 AND 连接——短语里的词全部出现在字段范围内即算该短语命中，不要求相邻、不要求顺序。各短语之间仍是 OR。
+   - **排序**：先按命中的短语数降序，同数按 bm25（全部短语 OR 起来的查询）升序，再按 citekey。宽泛短语（如 "water electrolysis"）命中很多篇时，同时命中多个短语的篇排在前面。
+   - `Index.phrase_hits` 返回 `(citekey, 命中短语数, bm25)`；短语去重（忽略大小写）后再计数。仍不解释任何查询语法（词项内部双引号转义）。
 3. 判断：候选每 10 篇一批调 P06（总结档），输入每篇的 citekey、年份、期刊、标题、体系、`method_points`、`key_results` 两节。返回模型校验 citekey 在本批候选集里，缺漏的候选补一条 `unclear`（理由"模型未给出判断"）并写 job_log。
 4. 不需要引用的论点照样出现在结果里，带 `reason_if_not`（R26）。
 5. 输出排序：每条论点内 support → contradict → unclear，同档按检索排名。
 
 ### 2.3 P07 / P06 必须包含的约束
 
-- P07：一段话通常 2–5 条，不过度拆分不遗漏；作者自己的创新点、纯逻辑推导、过渡句不需要引用；`text` 尽量原样摘录；`keyword_regex` 英文为主、`|` 分隔同义词，不要写正则语法。
+- P07：一段话通常 2–5 条，不过度拆分不遗漏；作者自己的创新点、纯逻辑推导、过渡句不需要引用；`text` 尽量原样摘录；`keyword_regex` 用 `|` 分隔，不要写正则语法。**同一概念同时给英文与中文写法**（笔记正文是中文、标题与关键词是英文；第七段改，原为"英文为主"），并给常见同义说法与缩写（如 `two-dimensional|2D|二维`、`proton conduction|Grotthuss|质子传导`）；每条 4–12 个短语，每个短语 1–4 个词，不写整句。
 - P06：三值定义（R26）；理由只能基于给出的笔记内容；部分支持部分矛盾时拆开说并填 `contradicts_clause`；标题从输入原样照抄；同类表征在不同体系里趋势可能相反，不能只凭关键词判 support（R26 的坑）。
+- P06 的 support 口径（第七段改，第六段实测 189/203 判 unclear）：**候选的笔记内容支持论点的核心主张即判 support**，不要求体系、材料牌号、器件类型、测试条件逐项吻合（如论点说 PEMWE、候选是 PEMFC，或论点泛称 Nafion、候选用 Aquivion，只要核心主张一致就是 support）；这些差别写进 `reason`。unclear 只用于笔记内容与核心主张无关或信息不足以判断；"关键词相同但结论方向相反"仍按 R26 判 contradict 或 unclear，不判 support。
 
 ### 2.4 文本输出
 
@@ -176,6 +180,9 @@ def query_performance(ctx, filters: PerfQuery) -> list[PerformanceRow]   # 走 i
 - 写回：一次任务结束（或每 10 篇）在库写锁内读全表 → 删除本批 citekey 的旧行 → 加新行 → 按 (citekey, n) 排序 → `atomic_write` 整个 CSV。删旧与写新在同一次原子写里（`test_performance_rerun_is_idempotent_and_crash_safe`）。`row_id` 按该篇行序 `<ck>#1..n` 重排。
 - 已有行而未给 `force` 的篇跳过；0 行的篇记 `task_marks.outcome=empty`，续跑不重复调用。
 - 读 CSV 遇非 UTF-8 字节报 `note_invalid`（不再 `errors="replace"`），由 doctor 报告位置。
+- **样品列**（第七段加，第六段实测 78 行里约 30 行是对照样品、看不出是哪个）：CSV 末尾加 `sample`、`sample_role` 两列（DATA_MODEL 第 6 节）。P05 每行必须写 `sample`（论文里该样品的名字，原样照抄，如 `IrO2 monolayer`、`commercial IrO2`）与 `sample_role`（`main` = 本文提出的主催化剂或其变体，`control` = 对照、基准、商业样品或文献值）；模型给出其他值时 `sample_role` 置空并写 job_log。旧行两列留空，不回填。
+- `PerfQuery` 加 `sample_role: Literal["main", "control"] | None = None`（None 不过滤；给值时只取该值的行，空值行不满足）。CLI `perf query` 加 `--role main|control`，REST/MCP 同名参数；表格输出加样品列。
+- P05 提示词：载量列只填原文明确给出的催化剂载量（mg cm⁻²），溶出量、质量活性、负载百分比等不填这一列（第六段实测 Ir 溶出的 "10" 被填进载量列）。
 
 ## 6. 导出（services/exports.py，无 LLM）
 
@@ -267,6 +274,11 @@ def query_performance(ctx, filters: PerfQuery) -> list[PerformanceRow]   # 走 i
 6. **维护**：在评估库上各跑一次删除、改名、合并、恢复，`doctor` 无新问题。
 
 合计约 8 次抽取档 + 10 次总结档调用。报告与评估库在仓库外，STATUS 只记结论与数字。
+
+**第七段复跑**（第六段第 1、3 项未过）：评估库与输入不变。
+
+- 第 1 项：同一 8 篇（`perf_pick.txt`）`perf extract --force --apply`。看每行有无 `sample` 与 `sample_role`、对照行是否都标 `control`、`perf query --role main` 是否不再混入对照数值、数值仍无编造、载量列不再误填。
+- 第 3 项：同一段文字 `cite --paragraph`。对照用户原文里在库的 10 篇（`cite/ref_map.json`），记进候选篇数、判 support 篇数，以及 support 总数里明显不成立的篇数（Opus 抽查理由）。用户判断建议是否可用。
 
 ## 12. 切分建议
 
