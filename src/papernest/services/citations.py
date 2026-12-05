@@ -74,7 +74,7 @@ class CitePlan(BaseModel):
     segment_calls: int  # 拆论点的调用次数（句子模式且给了关键词时为 0）
     claims_known: int | None  # 论点数；需要 P07 才能知道时为 None
     judge_batches_per_claim: int  # 每条论点最多的判断批数
-    estimated_calls_max: int  # 论点数未知时按每块 5 条估
+    estimated_calls_max: int  # 论点数未知时按句子数估
     selected_papers: int
     model: str
 
@@ -108,6 +108,38 @@ def split_chunks(text: str, limit: int = CHUNK_CHARS) -> list[str]:
     if cur:
         chunks.append(cur)
     return chunks
+
+
+_CJK_END_RE = re.compile(r"[。！？]")
+_LATIN_END_RE = re.compile(r"([A-Za-z]*)([.!?])(?=\s+[^\W\d_a-z]|\s*$|\s+[一-鿿])")
+# 句点前是这些缩写时不算句末（e.g. / i.e. / et al. / Fig. 等）
+_ABBREVS = frozenset({"e.g", "i.e", "al", "vs", "etc", "fig", "figs", "eq", "ref", "no", "cf"})
+
+
+def count_sentences(text: str) -> int:
+    """估计句子数，用于预估 P07 的论点数（P07 大致按句拆）。
+
+    只求数量级可靠：宁可偏多，让确认门槛更早触发。小数（0.44）后面不是空白，
+    缩写（e.g. / et al.）按词表排除；每个非空行至少算一句。
+    """
+    total = 0
+    for line in text.replace("\r\n", "\n").split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        n = len(_CJK_END_RE.findall(line))
+        for m in _LATIN_END_RE.finditer(line):
+            word = m.group(1).lower()
+            prefix = line[: m.start(2)]
+            if m.group(2) == "." and (
+                word in _ABBREVS or prefix.lower().endswith(("e.g", "i.e", "et al"))
+            ):
+                continue
+            n += 1
+        if line[-1] not in "。！？.!?":
+            n += 1  # 行末没有标点：这一行仍是一句
+        total += max(n, 1)
+    return total
 
 
 def _clean_keywords(keywords: list[str]) -> list[str]:
@@ -151,7 +183,8 @@ def plan_cite(ctx: ServiceContext, params: CiteParams) -> CitePlan:
         claims_max = 1
     else:
         known = None
-        claims_max = 5 * len(chunks)
+        # P07 大致按句拆论点；按每块 5 条估会低估长段落而绕过确认门槛
+        claims_max = max(count_sentences(text), len(chunks))
     return CitePlan(
         chunks=len(chunks),
         segment_calls=seg,

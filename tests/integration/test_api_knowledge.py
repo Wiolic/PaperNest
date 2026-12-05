@@ -71,7 +71,7 @@ def test_cite_returns_202_and_job_result(env: tuple[TestClient, KnowledgeLLM, Pa
 
 def test_cite_over_20_calls_needs_confirm(env: tuple[TestClient, KnowledgeLLM, Path]) -> None:
     client, llm, _ = env
-    body = {"text": "一段文字。", "mode": "paragraph", "max_candidates": 50}
+    body = {"text": "一段文字。" * 5, "mode": "paragraph", "max_candidates": 50}
     resp = client.post(f"{API}/cite", json=body)
     assert resp.status_code == 409
     e = err(resp)

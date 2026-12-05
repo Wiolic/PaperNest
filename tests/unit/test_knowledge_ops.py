@@ -70,7 +70,7 @@ def test_prepare_cite_threshold_and_confirmation(small_lib_path: Path) -> None:
         small = CiteRequest(text="x", keywords=["zebrafish"])  # 句子 + 关键词：1 条论点的判断批数
         assert not plan_cite_request(ctx, small).needs_confirmation
         assert prepare_cite(ctx, small).text == "x"  # 不超阈值，不需要确认
-        big = CiteRequest(text="x", mode="paragraph", max_candidates=50)
+        big = CiteRequest(text="x。" * 5, mode="paragraph", max_candidates=50)
         view = plan_cite_request(ctx, big)
         assert view.needs_confirmation and view.plan.estimated_calls_max > 20
         with pytest.raises(PaperNestError) as ei:

@@ -74,7 +74,7 @@ def test_cite_submits_job_and_returns_claims(env: tuple[McpEnv, KnowledgeLLM]) -
 
 def test_cite_over_20_calls_needs_confirm_true(env: tuple[McpEnv, KnowledgeLLM]) -> None:
     e, llm = env
-    args: dict[str, Any] = {"text": "一段文字。", "mode": "paragraph", "max_candidates": 50}
+    args: dict[str, Any] = {"text": "一段文字。" * 5, "mode": "paragraph", "max_candidates": 50}
     d = e.err("cite", **args)
     assert d["code"] == "confirmation_required"
     assert (

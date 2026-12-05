@@ -90,7 +90,7 @@ def test_cite_text_and_file_are_exclusive(lib: Path, llm: KnowledgeLLM, tmp_path
 
 
 def test_cite_over_20_calls_needs_yes_and_does_not_call_llm(lib: Path, llm: KnowledgeLLM) -> None:
-    args = ("cite", "一段文字。", "--paragraph", "--max-candidates", "50")
+    args = ("cite", "一段文字。" * 5, "--paragraph", "--max-candidates", "50")
     code, out, err = run(lib, *args, "--json")
     assert code == 1
     e = j(out)["error"]

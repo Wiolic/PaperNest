@@ -19,6 +19,7 @@ from papernest.services.citations import (
     CiteResult,
     ClaimResult,
     Judged,
+    count_sentences,
     format_cite_text,
     plan_cite,
     run_cite,
@@ -445,6 +446,23 @@ def test_split_chunks_hard_splits_oversized_paragraph() -> None:
     assert split_chunks("   ") == []
 
 
+def test_count_sentences() -> None:
+    assert count_sentences("") == 0
+    assert count_sentences("没有标点") == 1
+    assert count_sentences("第一句。第二句！第三句？") == 3
+    assert count_sentences("It works. It is good! Really? Yes.") == 4
+    assert count_sentences("The yield was 0.44 at 1.69 V. Next one.") == 2
+    assert count_sentences("Many studies (e.g. Smith et al. 2020) agree. Done.") == 2
+    assert count_sentences("段一没有句号\n\n段二。") == 2
+
+
+def test_plan_cite_paragraph_estimate_uses_sentences(lib: Path) -> None:
+    ctx = make(lib, StubLLM())
+    text = " ".join(f"This is sentence number {i}." for i in range(21))
+    p = plan_cite(ctx, CiteParams(text=text, mode="paragraph", max_candidates=10))
+    assert p.chunks == 1 and p.estimated_calls_max == 1 + 21 * 1
+
+
 # ---- 计划与参数 ----
 
 
@@ -452,7 +470,7 @@ def test_plan_cite_counts_and_validation(lib: Path) -> None:
     ctx = make(lib, StubLLM())
     p = plan_cite(ctx, CiteParams(text="a\n\nb", mode="paragraph", max_candidates=30))
     assert p.chunks == 1 and p.segment_calls == 1 and p.claims_known is None
-    assert p.judge_batches_per_claim == 3 and p.estimated_calls_max == 1 + 5 * 3
+    assert p.judge_batches_per_claim == 3 and p.estimated_calls_max == 1 + 2 * 3
     assert p.selected_papers == 12
     s = plan_cite(ctx, CiteParams(text="一句", max_candidates=10))
     assert s.claims_known == 1 and s.estimated_calls_max == 2
