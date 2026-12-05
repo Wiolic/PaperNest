@@ -348,6 +348,10 @@ def _bad(message: str, **details: Any) -> PaperNestError:
     return PaperNestError(ErrorCode.INVALID_ARGUMENT, message, details)
 
 
+def _missing(message: str, **details: Any) -> PaperNestError:
+    return PaperNestError(ErrorCode.NOT_FOUND, message, details)
+
+
 class State:
     """对 `.papernest/state.db` 的薄封装；连接带 RLock，可被多线程共用。"""
 
@@ -1143,7 +1147,7 @@ class State:
             raise _bad(f"未知的待下载状态：{fields['status']!r}", status=fields["status"])
         with self._tx() as conn:
             if conn.execute("SELECT 1 FROM wanted WHERE id=?", (wanted_id,)).fetchone() is None:
-                raise _bad(f"找不到待下载条目：{wanted_id}", id=wanted_id)
+                raise _missing(f"找不到待下载条目：{wanted_id}", id=wanted_id)
             cols: list[str] = ["updated_at=?"]
             args: list[Any] = [_now()]
             for name, value in fields.items():
@@ -1281,7 +1285,7 @@ class State:
                 conn.execute("SELECT 1 FROM discovery_runs WHERE id=?", (run_id,)).fetchone()
                 is None
             ):
-                raise _bad(f"找不到查新运行：{run_id}", id=run_id)
+                raise _missing(f"找不到查新运行：{run_id}", id=run_id)
             cols: list[str] = []
             args: list[Any] = []
             for name, value in fields.items():
@@ -1393,7 +1397,7 @@ class State:
                 ).fetchone()
                 is None
             ):
-                raise _bad(f"找不到候选：{run_id} / {key}", run_id=run_id, key=key)
+                raise _missing(f"找不到候选：{run_id} / {key}", run_id=run_id, key=key)
             if fields:
                 cols = ", ".join(f"{n}=?" for n in fields)
                 conn.execute(

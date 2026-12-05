@@ -25,6 +25,7 @@ class ErrorCode(StrEnum):
     CREDENTIALS_INVALID = "credentials_invalid"
     JOB_NOT_FOUND = "job_not_found"
     REVIEW_NOT_FOUND = "review_not_found"
+    NOT_FOUND = "not_found"  # 非 citekey 对象（wanted、查新运行、候选等）找不到
     REVIEW_CLOSED = "review_closed"
     SOURCE_MISSING = "source_missing"
     CANCELLED = "cancelled"

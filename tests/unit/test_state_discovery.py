@@ -169,8 +169,9 @@ def test_wanted_update_whitelist_and_errors(state: State) -> None:
     assert ei.value.code == ErrorCode.INVALID_ARGUMENT
     with pytest.raises(PaperNestError):
         state.wanted_update("w-a", status="bogus")
-    with pytest.raises(PaperNestError):
+    with pytest.raises(PaperNestError) as ei:
         state.wanted_update("missing", title="x")
+    assert ei.value.code == ErrorCode.NOT_FOUND
 
 
 def test_wanted_claim_release_and_dead_job_reclaim(state: State) -> None:
@@ -228,8 +229,9 @@ def test_discovery_run_lifecycle(state: State) -> None:
         state.discovery_run_update(r.id, status="bogus")
     with pytest.raises(PaperNestError):
         state.discovery_run_update(r.id, field="x")
-    with pytest.raises(PaperNestError):
+    with pytest.raises(PaperNestError) as ei:
         state.discovery_run_update("none", status="failed")
+    assert ei.value.code == ErrorCode.NOT_FOUND
     with pytest.raises(PaperNestError):
         state.discovery_run_create("f", "bogus", None, None, {})  # type: ignore[arg-type]
 
@@ -285,8 +287,9 @@ def test_hits_put_list_update_roundtrip(state: State) -> None:
         state.discovery_hit_update(r.id, "doi:10.1/a", title="x")
     with pytest.raises(PaperNestError):
         state.discovery_hit_update(r.id, "doi:10.1/a", status="bogus")
-    with pytest.raises(PaperNestError):
+    with pytest.raises(PaperNestError) as ei:
         state.discovery_hit_update(r.id, "nokey", status="new")
+    assert ei.value.code == ErrorCode.NOT_FOUND
 
 
 def test_hits_put_is_atomic_on_bad_status(state: State) -> None:
