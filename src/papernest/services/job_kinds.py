@@ -6,13 +6,13 @@
 
 from __future__ import annotations
 
-from papernest.services import citations, ingest, performance, regenerate, topics
+from papernest.services import citations, discovery, ingest, performance, regenerate, topics
 
 # 与各服务模块里 register(JobKind(name=...)) 的名字一一对应
-JOB_KIND_NAMES = ("ingest", "cite", "topic_draft", "performance", "regenerate")
+JOB_KIND_NAMES = ("ingest", "cite", "topic_draft", "performance", "regenerate", "discover")
 
 # 引用一下，免得格式化工具把"只为副作用而 import"的行当成无用
-_REGISTERING_MODULES = (citations, ingest, performance, regenerate, topics)
+_REGISTERING_MODULES = (citations, discovery, ingest, performance, regenerate, topics)
 
 
 def ensure_registered() -> tuple[str, ...]:

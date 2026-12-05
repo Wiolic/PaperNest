@@ -11,6 +11,7 @@ import io
 import logging
 import re
 import unicodedata
+from collections.abc import Iterable, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -383,41 +384,57 @@ def _display_width(s: str) -> int:
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
-def export_xlsx(ctx: ServiceContext, sel: PaperSelection, name: str | None = None) -> Path:
+def write_xlsx_table(
+    ctx: ServiceContext,
+    path: Path,
+    sheet: str,
+    headers: Sequence[str],
+    rows: Iterable[Sequence[str | int]],
+    widths: Sequence[int] | None = None,
+) -> None:
+    """单表 xlsx 的公共写法：首行表头并冻结，`widths` 缺省按内容自适应；经 atomic_write 落盘。"""
     from openpyxl import Workbook
     from openpyxl.utils import get_column_letter
 
-    rows = _rows_or_fail(ctx, sel)
-    path = _out_path(ctx, name, "library", ".xlsx")
     wb = Workbook()
     ws = wb.active
     assert ws is not None
-    ws.title = "文献"
-    table: list[list[str | int]] = [list(_XLSX_HEADERS)]
-    for r in rows:
-        table.append(
-            [
-                r.citekey,
-                r.title,
-                "; ".join(r.authors),
-                r.journal or "",
-                r.year if r.year is not None else "",
-                r.doi or "",
-                r.type or "",
-                r.system,
-                "; ".join(r.tags),
-                "; ".join(r.keywords),
-                r.status,
-                r.rating if r.rating is not None else "",
-            ]
-        )
+    ws.title = sheet
+    table: list[list[str | int]] = [list(headers), *(list(r) for r in rows)]
     for row in table:
         ws.append(row)
     ws.freeze_panes = "A2"
-    for i in range(len(_XLSX_HEADERS)):
-        width = max(_display_width(str(row[i])) for row in table) + 2
-        ws.column_dimensions[get_column_letter(i + 1)].width = min(width, _XLSX_MAX_WIDTH)
+    for i in range(len(headers)):
+        width = (
+            widths[i]
+            if widths is not None
+            else min(max(_display_width(str(row[i])) for row in table) + 2, _XLSX_MAX_WIDTH)
+        )
+        ws.column_dimensions[get_column_letter(i + 1)].width = width
     buf = io.BytesIO()
     wb.save(buf)
     ctx.library.atomic_write(path, buf.getvalue())
+
+
+def export_xlsx(ctx: ServiceContext, sel: PaperSelection, name: str | None = None) -> Path:
+    rows = _rows_or_fail(ctx, sel)
+    path = _out_path(ctx, name, "library", ".xlsx")
+    table: list[list[str | int]] = [
+        [
+            r.citekey,
+            r.title,
+            "; ".join(r.authors),
+            r.journal or "",
+            r.year if r.year is not None else "",
+            r.doi or "",
+            r.type or "",
+            r.system,
+            "; ".join(r.tags),
+            "; ".join(r.keywords),
+            r.status,
+            r.rating if r.rating is not None else "",
+        ]
+        for r in rows
+    ]
+    write_xlsx_table(ctx, path, "文献", _XLSX_HEADERS, table)
     return path
