@@ -536,6 +536,21 @@ class State:
             history=json.loads(row["history_json"] or "[]"),
         )
 
+    def watermark_list(self) -> list[Watermark]:
+        """全部水位行，按领域名排序（含迁移来、discovery.yaml 里已没有的领域）。"""
+        with self._lock:
+            rows = (
+                self._connect().execute("SELECT * FROM scan_watermarks ORDER BY field").fetchall()
+            )
+        return [
+            Watermark(
+                field=r["field"],
+                last_scanned=r["last_scanned"],
+                history=json.loads(r["history_json"] or "[]"),
+            )
+            for r in rows
+        ]
+
     def watermark_put(self, field: str, last_scanned: str, note: str | None = None) -> Watermark:
         """更新水位，并把上一个水位记进 history（读-改-写在同一事务内，不丢更新）。"""
         with self._tx() as conn:

@@ -239,3 +239,12 @@ def test_task_mark_validates_names(state: State) -> None:
         state.task_mark_put("bogus", "ck", "h", "done")
     with pytest.raises(PaperNestError):
         state.task_mark_put("performance", "ck", "h", "weird")
+
+
+def test_watermark_list_sorted_by_field(state: State) -> None:
+    assert state.watermark_list() == []
+    state.watermark_put("b", "2026-01-01")
+    state.watermark_import("a", "2025-06-01", [{"date": "2025-06-01", "note": "旧"}])
+    got = state.watermark_list()
+    assert [w.field for w in got] == ["a", "b"]
+    assert got[0].history == [{"date": "2025-06-01", "note": "旧"}]
