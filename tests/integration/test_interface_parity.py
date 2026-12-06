@@ -192,22 +192,62 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         ["perf_extract"],
     ),
     ("performance.query", ("perf", "query"), [("GET", "/api/v1/performance")], ["perf_query"]),
-    # 阶段 8 第二段：查新只有 CLI；REST、MCP 留给第五段（规格 08 第 9 节表格）补上
-    ("discover.fields", ("discover", "fields"), [], []),
-    ("discover.run", ("discover", "run"), [], []),
-    ("discover.runs", ("discover", "runs"), [], []),
-    ("discover.show", ("discover", "show"), [], []),
-    ("discover.export", ("discover", "export"), [], []),
-    ("discover.watermark", ("discover", "watermark"), [], []),
-    # 阶段 8 第三、四段：清单与下载只有 CLI（REST、MCP 在第 5 段）
-    ("acquire.add", ("acquire", "add"), [], []),
-    ("acquire.list", ("acquire", "list"), [], []),
-    ("acquire.dismiss", ("acquire", "dismiss"), [], []),
-    ("acquire.reset", ("acquire", "reset"), [], []),
-    ("acquire.run", ("acquire", "run"), [], []),
-    ("acquire.status", ("acquire", "status"), [], []),
-    ("acquire.login", ("acquire", "login"), [], []),
-    ("acquire.logout", ("acquire", "logout"), [], []),
+    # 阶段 8（规格 08 第 9 节）：三入口齐全；login/logout 无 MCP（机构下载要用户在场）
+    (
+        "discover.fields",
+        ("discover", "fields"),
+        [("GET", "/api/v1/discovery/fields")],
+        ["discover_fields"],
+    ),
+    # discovery.yaml 的读写复用上面的 vocab.show 行（GET/PUT /vocab/{name}，name=discovery）
+    ("discover.plan", ("discover", "run"), [("POST", "/api/v1/discovery/plan")], ["discover"]),
+    ("discover.run", ("discover", "run"), [("POST", "/api/v1/discovery/runs")], ["discover"]),
+    (
+        "discover.runs",
+        ("discover", "runs"),
+        [("GET", "/api/v1/discovery/runs"), ("GET", "/api/v1/discovery/runs/{run_id}")],
+        ["discover_runs"],
+    ),
+    (
+        "discover.show",
+        ("discover", "show"),
+        [("GET", "/api/v1/discovery/runs/{run_id}/hits")],
+        ["discover_show"],
+    ),
+    (
+        "discover.export",
+        ("discover", "export"),
+        [("POST", "/api/v1/discovery/runs/{run_id}/export")],
+        ["discover_export"],
+    ),
+    (
+        "discover.watermark",
+        ("discover", "watermark"),
+        [
+            ("GET", "/api/v1/discovery/watermarks"),
+            ("PUT", "/api/v1/discovery/watermarks/{field}"),
+        ],
+        ["discover_watermarks"],
+    ),
+    ("acquire.add", ("acquire", "add"), [("POST", "/api/v1/wanted")], ["wanted_add"]),
+    ("acquire.list", ("acquire", "list"), [("GET", "/api/v1/wanted")], ["wanted_list"]),
+    (
+        "acquire.dismiss",
+        ("acquire", "dismiss"),
+        [("POST", "/api/v1/wanted/dismiss")],
+        ["wanted_dismiss"],
+    ),
+    ("acquire.reset", ("acquire", "reset"), [("POST", "/api/v1/wanted/reset")], ["wanted_reset"]),
+    ("acquire.plan", ("acquire", "run"), [("POST", "/api/v1/acquire/plan")], ["acquire"]),
+    ("acquire.run", ("acquire", "run"), [("POST", "/api/v1/acquire")], ["acquire"]),
+    (
+        "acquire.status",
+        ("acquire", "status"),
+        [("GET", "/api/v1/acquire/status")],
+        ["acquire_status"],
+    ),
+    ("acquire.login", ("acquire", "login"), [("POST", "/api/v1/acquire/login")], []),
+    ("acquire.logout", ("acquire", "logout"), [("DELETE", "/api/v1/acquire/session")], []),
 ]
 
 # 不在表里、但合法存在的 REST 路由。
