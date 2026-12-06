@@ -98,6 +98,7 @@ batch_limit = 20              # 阶段 8：一次排队上限
 per_host_hourly_limit = 10    # 阶段 8：同一出版商主机每小时上限
 challenge_wait_minutes = 5    # 阶段 8：等用户处理人机验证的时长
 max_pdf_mb = 100              # 阶段 8：单个下载文件上限
+watch_dir = ""                # 阶段 8 修订：协助下载监视的目录，空 = <用户主目录>/Downloads
 ```
 
 API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。
@@ -339,7 +340,7 @@ discovery_hits(run_id, key,                             -- 阶段 8；key = "doi
                queries_json, is_oa INT, oa_url, landing_url, abstract,
                PRIMARY KEY (run_id, key))
 acquire_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at,   -- 阶段 8：每次 OA 下载与机构请求一行，日限额据此计
-            job_id, wanted_id, route,                   -- route: oa|institutional
+            job_id, wanted_id, route,                   -- route: oa|institutional|assist（08 第 13 节）
             host, method,                               -- method: direct|meta|template|click|user
             outcome,                                    -- ok|not_pdf|too_large|not_found|login_required|no_access|challenge|no_pdf_link|timeout|network|mismatch
             http_status INT, bytes INT, detail)         -- detail 不含 cookie、令牌、URL 查询串

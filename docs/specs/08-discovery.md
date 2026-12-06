@@ -511,3 +511,68 @@ LLM 用量：2 篇入库约 2–4 次调用。报告只在 STATUS 记结论与�
 6. **★ 验收**：第 11 节。（Opus 主持、Haiku 跑命令，用户在场）
 
 每段结束按 `CLAUDE.md` 收尾；执行中遇到规格没写清的，按最保守做法继续并记进 STATUS"待架构档决定"。
+
+## 13. 验收后修订（2026-12-07，架构档，用户要求）
+
+★ 验收发现：ACS、Wiley 的登录入口与文章页在 Playwright 启动的 Edge 里卡在 Cloudflare 人机验证（学校 VPN 下也一样）；第 7.4 节禁止的规避手段一律不用。Unpaywall 的 `best_oa_location` 常指向出版商（Wiley `pdfdirect` 对普通 HTTP 客户端返回 403），本次查新 76 篇 OA 里 37 篇如此。本节两项修订优先于第 6、7 节的冲突之处；第 7 节的 `EdgeSession` 保留为**实验性**路线（`institutional` 默认仍为 false），不再作为订阅文献的主路线。
+
+### 13.1 OA 多来源
+
+- `adapters/base.py`：新增 `OaLocation(_Frozen)`：`url: str | None`、`pdf_url: str | None`、`host_type: Literal["publisher","repository"] | None`、`version: str | None`。`OaResult` 加 `locations: list[OaLocation] = []`，原有字段（取自 best）不变。
+- `UnpaywallApi.lookup`：`locations` 取自 `oa_locations`，**仓储在前、出版商在后**，组内保持 Unpaywall 原顺序。
+- 候选 PDF 地址（按序去重）：各 location 的 `pdf_url` → 查新时 OpenAlex 给的 `oa_url`（若不在前面）。每篇最多试 4 个。
+- 规划：有任一候选即走 `oa`；`AcquirePlanItem.oa_url` 为第一个候选，新增 `oa_candidates: int`。
+- 执行：逐个下载并按 6.4 校验，**第一个校验通过的即成功**；HTTP 4xx/5xx、`not_pdf`、`mismatch`、`too_large` 都换下一个。每次尝试写一条 `acquire_log`（route `oa`）。全部失败才按原规则处理（可转机构路线时转，否则 `failed`，`failure_reason` 取最后一次的 outcome）。
+
+### 13.2 协助下载（`assist`）：用户自己的浏览器 + 软件接住
+
+用户在自己日常用的浏览器里点下载（已登录、无自动化标记），软件只做三件事：**在用户默认浏览器里打开落地页**、**监视下载目录里新出现的 PDF**、**按 DOI/标题匹配到清单条目并复制进 inbox**。软件不驱动浏览器、不读浏览器的 cookie 与数据、不点击任何东西。
+
+接口（`services/acquire_assist.py`）：
+
+```python
+class AssistParams(_Model):
+    wanted_ids: list[str] = []          # 空 = 全部 status=wanted 且有 DOI，按 created_at 取前 batch_limit 个
+    watch_dir: str | None = None        # 缺省读 [acquire] watch_dir，再缺省 <用户主目录>/Downloads
+    tabs: int = 3                       # 同时打开的落地页数，1–10
+    timeout_minutes: int = 30           # 1–240
+    ingest_after: bool = True
+
+class AssistPlanItem(_Model): wanted_id: str; doi: str; title: str; landing_url: str
+class AssistPlan(_Model): items: list[AssistPlanItem]; skipped: list[str]; watch_dir: str; warnings: list[str]
+class AssistItemResult(_Model): wanted_id: str; status: Literal["caught", "left"]; file: str | None; inbox_path: str | None
+class AssistResult(_Model):
+    items: list[AssistItemResult]; caught: int; left: int
+    unmatched_files: list[str]          # 目录里出现、但对不上清单任何一篇的 PDF（原样不动）
+    ingest_ready: bool; ingest_sources: list[str]; ingest_job_id: str | None = None; ingest_hint: str | None = None
+
+def plan_assist(ctx, params) -> AssistPlan
+def run_assist(ctx, params, job) -> AssistResult      # JobKind "acquire_assist"，不可续跑（要用户在场）
+```
+
+- **选篇**：同 `run_acquire` 的选篇，`wanted`/`failed` 且有 DOI；无 DOI 的进 `skipped`。开始时占用为 `downloading`，结束时没接住的放回原状态，`attempts` 不加。
+- **打开**：`runtime.open_url(url)`（默认实现在 `adapters/desktop.py`：`webbrowser.open(url, new=2)`；测试注入替身）。先开前 `tabs` 篇，两次打开间隔 ≥ 3 秒；每接住一篇再开下一篇。地址用 `https://doi.org/<doi>`。
+- **监视**：每 2 秒扫一次 `watch_dir`（不递归）。只看 `*.pdf`；忽略 `.crdownload`、`.part`、`.tmp` 与修改时间早于任务开始 5 秒以上的文件；同一文件大小连续两次不变才处理；处理过的不再看。目录不存在 → `invalid_argument`。
+- **匹配**：按 6.4 的口径对**所有未接住的条目**判：首两页文字含该 DOI，或与该标题 `partial_ratio ≥ 0.90`。恰好命中一篇 → 接住；命不中或命中多篇 → 记进 `unmatched_files`，不动文件；抽不出字（扫描件）→ 同样记 unmatched，提示"请用 inbox add 手动放入"。大小超过 `max_pdf_mb` 的忽略并记 warning。
+- **接住**：读字节 → `add_to_inbox(subdir="acquired-<YYYYMMDD>", 6.3 文件名)`（复制；**下载目录里的原文件不删**，它在库外，属于用户）→ 条目 `downloaded`，写 `inbox_path`、`sha256` → 写一条 `acquire_log`（route `assist`、method `user`、host 取 `doi.org` 跳转前的 `doi.org`、outcome `ok`、bytes）。`assist` 不计入机构日限额与主机限额（那些只按 route `institutional` 计）。
+- **结束**：全部接住、超时或取消（取消视为正常结束，已接住的保留）。入库同 `run_acquire`：服务层只给 `ingest_ready`/`ingest_sources`；CLI 前台接着入库，REST 由入口层包装提交并回填 `ingest_job_id`（复用 `interfaces/shared.py` 的做法）。
+- **进度**：`job.progress(done=接住数, total=篇数, message="已接住 2/4，等你在浏览器里点下载…")`；每接住一篇 `job.log` 一行。
+
+配置（DATA_MODEL `[acquire]`）：新增 `watch_dir = ""`（空 = `<用户主目录>/Downloads`）。`acquire_log.route` 取值加 `assist`。
+
+三入口：
+
+| 服务 | CLI | REST | MCP | 任务 |
+|---|---|---|---|---|
+| `plan_assist` | `acquire assist [<id> …] [--watch-dir D] [--tabs N] [--timeout M] [--no-ingest]` | `POST /acquire/assist/plan` | 无 | |
+| `run_assist` | 同上加 `--apply`（前台，Ctrl-C 结束并保留已接住的） | `POST /acquire/assist`（202） | 无 | 是 |
+
+MCP 不提供：要用户在场点下载。`acquire run` 的 plan 里 `manual` 条目的 reason 改为"无开放获取：运行 `acquire assist` 在你的浏览器里下载"；`acquire status` 增加一行 `watch_dir` 及其是否存在。
+
+测试（虚构数据，不触网、不开浏览器）：替身 `open_url` 记录打开顺序与节奏；测试在注入的 sleep 钩子里往临时目录写 `minipdf` 生成的 PDF：按 DOI 接住、按标题接住、对不上的进 unmatched 且原文件不动、`.crdownload` 与旧文件被忽略、大小未稳定不处理、超时后未接住的回到 `wanted` 且 `attempts` 不变、`tabs` 滑动窗口、`acquire_log` route=assist 不影响机构日计数、`ingest_ready`。OA：仓储排在出版商前；第一个 403、第二个成功；四个都失败时 `failure_reason` 为最后一个 outcome；每次尝试一条 log。REST/对照测试补行。
+
+### 13.3 验收补验（替代 11.2 第 2–5 步的机构部分）
+
+1. `acquire run`（OA）对清单里 OA 链接在 Wiley 的一篇：应由仓储副本下到（若该篇确无仓储副本，换一篇有 PMC 副本的）。
+2. `acquire assist --apply` 对 2 篇订阅文献：用户默认浏览器打开两页，用户各点一次下载；两篇被接住进 `inbox/acquired-<日期>/`，自动入库，`acquire list` 为 `ingested`，`acquire_log` 两条 route=assist。
+3. 下载目录里放一个无关 PDF：进 `unmatched_files`，原文件不动。
