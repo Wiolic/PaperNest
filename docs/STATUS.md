@@ -19,7 +19,8 @@
 - **阶段 7 第六段**（2026-12-05，用户在场）：合并 `stage8-seg1`；第 11 节六项真实对比，2、4、5、6 通过，3（引文献）不可用、1（性能数据）缺样品列，阶段 7 **未完成**，见"阶段 7 第六段"。
 - **阶段 8 第二段**（2026-12-05，分支 `stage8-seg2`，已合并到 main）：查新服务层与 CLI `discover …`，新增 `ErrorCode.NOT_FOUND`，见"阶段 8 第二段"。
 - **阶段 7 第七段**（2026-12-05，用户在场）：cite 检索按词匹配、P07 中英关键词、P06 核心主张判 support；`performance.csv` 加 `sample`/`sample_role`。复跑第 1 项通过；第 3 项在正确论点判 support 4/10（原 0/10），support 偏松，用户判断可用。**阶段 7 已完成**（2026-12-05，用户在场），见"阶段 7 第七段"。
-- **下一步**：阶段 8 第三段（清单与 OA 下载）。P06 异体系判 support 偏松留作后续改进，不阻塞。
+- **阶段 8 第三段**（2026-12-07）：合并 `stage8-seg2`；待下载清单、OA 下载、闸门与暂停、CLI `acquire …`（除 login/logout），见"阶段 8 第三段"。
+- **下一步**：阶段 8 第四段（浏览器适配器 `adapters/browser.py`、出版商规则、`acquire login/logout/status`，末尾征得用户同意后手工冒烟）。P06 异体系判 support 偏松留作后续改进，不阻塞。
 
 ## 待用户决定
 
@@ -63,6 +64,32 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 8 第三段（架构档指挥执行子代理，2026-12-07）
+
+**合并**：`f367ca6` 合并 `stage8-seg2`，只有 STATUS 冲突（两边保留，按时间排）；合并后 1460 passed、1 skipped，ruff、format、pyright 无报错。第二段的 12 条待定已在分支上裁决，核对无新增；第 6 条（换模型后旧抽取缓存不参与去重）仍是"暂接受"，验收时看漏判再定。
+
+**第三段**（Sonnet 子代理写，架构档审 diff 后提交）：`1c7c5e6` core（`RATE_LIMITED` 429、`BrowserSession` 协议、`ServiceContext.browser` 定型、`require_browser`）；`f09942d` acquire（`services/acquire.py` 对外接口、`acquire_wanted.py` 清单与 `reconcile_wanted`、`acquire_support.py` 时钟随机源注入、URL 清洗、6.4 校验、6.3 文件名；`run_ingest` 尾部调 reconcile，失败只记 log；`add_to_inbox(subdir=)`；JobKind `acquire`）；`6df51a7` CLI `acquire add|list|dismiss|reset|run|status`。新测试 70 个；全量 1529 passed、1 skipped，services 覆盖率 96%，ruff、format、pyright 无报错。
+
+子代理留下的待定，架构档裁决：
+1. 服务层没有 JobRunner，`run_acquire` 不提交入库任务，只返回 `ingest_ready` 与 `ingest_sources`（本次子目录；内容相同落在别处的文件单列），`ingest_job_id` 由入口层填。CLI `--apply` 接着前台跑入库；`job resume` 只提示命令。**接受**；第五段 REST/MCP 用 `runner.submit("ingest", …)` 并回填 `ingest_job_id`。
+2. 每主机每小时闸门的主机取 `landing_url` 的主机（请求前不知道出版商主机），`doi.org` 或缺失时不生效；日志主机用 `fetch_pdf` 返回的。**接受**。
+3. 机构失败时 `BrowserFetch.method` 为空，`acquire_log.method` 记 `direct`。**接受**。
+4. OA not_pdf 转机构用合并后的 `landing_url`；转之前闸门拒绝则本篇记 failed(not_pdf)。**接受**。
+5. 只选 `--route oa` 时无 OA 的篇目留 wanted，不记 `no_route`；只有请求了机构路线而不可用时才记。**接受**。
+6. 显式给 id 的 failed 条目先放回 wanted 再占用。**接受**。
+7. challenge/login_required 那一篇留 wanted，记 `failure_reason`、`attempts+1`；连续第 3 次失败那篇记 failed，`paused.at_wanted_id` 指向它。**接受**。
+8. 勾选命中时按 4.4 重判状态；key 不存在整次 NOT_FOUND，不做部分添加。**接受**。
+9. `dismiss` 只允许 wanted/failed/dismissed，`reset` 只允许 failed/dismissed/wanted，其余 invalid_argument。**接受**。
+10. 贴 DOI 遇 dismissed 视为复原；crossref 缺失算"未核实"；`--doi` 按空白切分。**接受**。
+11. 校验写系统临时目录（不在库内）读完即删；PDF 打不开记 `not_pdf`。**接受**。
+12. `dismiss_hits` 多可选 `reason`；`plan_acquire`、`acquire_status` 也收 `runtime`。**接受**。
+13. 子目录日期用 `runtime.now()` 本地日期。**接受**。
+14. `acquire status` 目前只报浏览器是否装配与 `is_available()`；playwright、Edge 检测由第四段 `EdgeSession` 补。**接受**。
+
+未做：`adapters/browser.py`、`open_login`、`acquire login/logout`（第四段）；REST、MCP（第五段）。
+
+踩的坑：子代理中途撞用量上限中断，部分改动留在工作区，用 SendMessage 续上即可；全量 pytest 约 5.5 分钟。
 
 ### 阶段 7 第七段（架构档，用户在场，2026-12-05）
 
