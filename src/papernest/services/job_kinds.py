@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from papernest.services import (
     acquire,
+    acquire_assist,
     citations,
     discovery,
     ingest,
@@ -25,10 +26,20 @@ JOB_KIND_NAMES = (
     "regenerate",
     "discover",
     "acquire",
+    "acquire_assist",
 )
 
 # 引用一下，免得格式化工具把"只为副作用而 import"的行当成无用
-_REGISTERING_MODULES = (acquire, citations, discovery, ingest, performance, regenerate, topics)
+_REGISTERING_MODULES = (
+    acquire,
+    acquire_assist,
+    citations,
+    discovery,
+    ingest,
+    performance,
+    regenerate,
+    topics,
+)
 
 
 def ensure_registered() -> tuple[str, ...]:

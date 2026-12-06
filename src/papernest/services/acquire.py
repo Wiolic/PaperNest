@@ -18,13 +18,15 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from papernest.adapters.base import BrowserFetch
+from papernest.adapters.base import BrowserFetch, OaLocation, OaResult
 from papernest.adapters.browser import find_edge, playwright_installed
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import AcquireOutcome, WantedItem
 from papernest.services.acquire_support import (
     AcquireRuntime,
     build_filename,
+    default_watch_dir,
+    ingest_sources_for,
     safe_url,
     scrub_urls,
     validate_pdf,
@@ -80,6 +82,8 @@ Route = Literal["oa", "institutional"]
 FETCH_TIMEOUT_S = 60.0
 _TOO_LARGE_PREFIX = "文件超过大小上限"  # adapters.http.get_bytes 的报错开头
 _DOI_HOSTS = frozenset({"doi.org", "dx.doi.org"})
+MAX_OA_CANDIDATES = 4
+MANUAL_REASON = "无开放获取：运行 `acquire assist` 在你的浏览器里下载"
 
 
 class _Model(BaseModel):
@@ -100,8 +104,9 @@ class AcquirePlanItem(_Model):
     title: str
     route: Route | Literal["manual", "skip"]
     reason: str
-    oa_url: str | None = None
+    oa_url: str | None = None  # 第一个候选地址
     landing_url: str | None = None
+    oa_candidates: int = 0  # 候选 PDF 地址个数（最多 MAX_OA_CANDIDATES）
 
 
 class AcquirePlan(_Model):
@@ -157,6 +162,8 @@ class AcquireStatus(_Model):
     today_institutional: int
     daily_limit: int
     today_oa: int
+    watch_dir: str = ""  # 协助下载监视的目录（已解析）
+    watch_dir_exists: bool = False
     last_institutional_at: str | None
     wanted_counts: dict[str, int]
     playwright_installed: bool = False
@@ -182,6 +189,7 @@ class _Routed:
     wanted: WantedItem
     item: AcquirePlanItem
     final_fail: bool = False  # manual 且应记为 failed/no_route
+    candidates: list[str] = field(default_factory=list)  # OA 路线按序尝试的 PDF 地址
 
 
 def _day_start(now: datetime) -> datetime:
@@ -227,7 +235,10 @@ def _select(ctx: ServiceContext, params: AcquireParams) -> list[WantedItem]:
 
 
 def _maker(w: WantedItem) -> Callable[..., _Routed]:
-    def mk(route: Any, reason: str, oa: str | None = None, landing: str | None = None) -> _Routed:
+    def mk(
+        route: Any, reason: str, cands: list[str] | None = None, landing: str | None = None
+    ) -> _Routed:
+        cands = cands or []
         return _Routed(
             w,
             AcquirePlanItem(
@@ -236,19 +247,32 @@ def _maker(w: WantedItem) -> Callable[..., _Routed]:
                 title=w.title or "",
                 route=route,
                 reason=reason,
-                oa_url=oa,
+                oa_url=cands[0] if cands else None,
                 landing_url=landing,
+                oa_candidates=len(cands),
             ),
+            candidates=cands,
         )
 
     return mk
+
+
+def _oa_candidates(res: OaResult | None, openalex_url: str | None) -> list[str]:
+    """规格 13.1：各 location 的 pdf_url（仓储在前）→ best 的 pdf_url → 查新时 OpenAlex 的地址。"""
+    urls: list[str] = []
+    if res is not None:
+        urls += [loc.pdf_url for loc in res.locations if loc.pdf_url]
+        if res.pdf_url:
+            urls.append(res.pdf_url)
+    if openalex_url:
+        urls.append(openalex_url)
+    return list(dict.fromkeys(urls))[:MAX_OA_CANDIDATES]
 
 
 def _route_all(ctx: ServiceContext, params: AcquireParams) -> tuple[list[_Routed], list[str]]:
     reconcile_wanted(ctx)
     warnings: list[str] = []
     inst_ok = _institutional_ok(ctx, params.routes)
-    cfg = ctx.library.config.acquire
     email_warned = False
     out: list[_Routed] = []
     for w in _select(ctx, params):
@@ -262,7 +286,7 @@ def _route_all(ctx: ServiceContext, params: AcquireParams) -> tuple[list[_Routed
             out[-1].final_fail = "institutional" in params.routes
             continue
         landing = w.landing_url
-        oa_url: str | None = None
+        cands: list[str] = []
         reason = ""
         if "oa" in params.routes:
             res = None
@@ -283,23 +307,23 @@ def _route_all(ctx: ServiceContext, params: AcquireParams) -> tuple[list[_Routed
                         warnings.append(f"Unpaywall 查询失败（{w.doi}）：{e.message}")
             if res is not None:
                 landing = res.landing_url or landing
-                if res.pdf_url:
-                    oa_url = res.pdf_url
-                    reason = f"Unpaywall: {res.host_type or 'OA'} OA"
-            if oa_url is None and w.oa_url:
-                oa_url, reason = w.oa_url, "查新时 OpenAlex 给出的开放获取地址"
-        if oa_url:
-            out.append(mk("oa", reason, oa=oa_url, landing=landing))
+            cands = _oa_candidates(res, w.oa_url)
+            if cands:
+                first = None
+                if res is not None:
+                    first = next((x for x in res.locations if x.pdf_url == cands[0]), None)
+                    if first is None and cands[0] == res.pdf_url:
+                        first = OaLocation(pdf_url=res.pdf_url, host_type=res.host_type)
+                if first is not None:
+                    reason = f"Unpaywall: {first.host_type or 'OA'} OA"
+                else:
+                    reason = "查新时 OpenAlex 给出的开放获取地址"
+        if cands:
+            out.append(mk("oa", reason, cands=cands, landing=landing))
         elif inst_ok:
             out.append(mk("institutional", "无开放获取，走机构订阅", landing=landing))
         else:
-            if "institutional" not in params.routes:
-                why = "无开放获取（本次只用 oa 路线）"
-            elif not cfg.institutional:
-                why = "机构下载未开启"
-            else:
-                why = "机构下载不可用（需要 uv sync --extra acquire 与系统 Edge）"
-            out.append(mk("manual", why, landing=landing or f"https://doi.org/{w.doi}"))
+            out.append(mk("manual", MANUAL_REASON, landing=landing or f"https://doi.org/{w.doi}"))
             out[-1].final_fail = "institutional" in params.routes
     return out, warnings
 
@@ -338,6 +362,7 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         counts[w.status] = counts.get(w.status, 0) + 1
     has_pw = playwright_installed()
     edge = find_edge()
+    watch = default_watch_dir(ctx)
     hints: list[str] = []
     if not ctx.library.config.network.contact_email:
         hints.append("填写联系邮箱后才能查开放获取")
@@ -356,6 +381,8 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         today_institutional=ctx.state.acquire_count("institutional", start),
         daily_limit=cfg.daily_limit,
         today_oa=ctx.state.acquire_count("oa", start),
+        watch_dir=str(watch),
+        watch_dir_exists=watch.is_dir(),
         last_institutional_at=last.isoformat() if last else None,
         wanted_counts=counts,
         playwright_installed=has_pw,
@@ -422,12 +449,12 @@ class _Batch:
     notes: list[str] = field(default_factory=list)
 
 
-def _attempt_oa(
-    ctx: ServiceContext, r: _Routed, rt: AcquireRuntime, job: JobHandle, job_id: str
+def _attempt_oa_url(
+    ctx: ServiceContext, r: _Routed, url: str, rt: AcquireRuntime, job: JobHandle, job_id: str
 ) -> _Fetched:
+    """下载并校验一个候选地址，写一条 acquire_log。"""
     cfg = ctx.library.config.acquire
     max_bytes = cfg.max_pdf_mb * 1024 * 1024
-    url = r.item.oa_url or ""
     if ctx.http is None:
         raise PaperNestError(ErrorCode.NOT_SUPPORTED, "当前运行方式没有装配 HTTP 客户端")
     where = safe_url(url)
@@ -474,6 +501,21 @@ def _attempt_oa(
     )
     job.log(f"开放获取 {where}：{outcome}" + (f"（{note}）" if note else ""))
     return _Fetched(outcome, data, note or "", note)
+
+
+def _attempt_oa(
+    ctx: ServiceContext, r: _Routed, rt: AcquireRuntime, job: JobHandle, job_id: str
+) -> _Fetched:
+    """规格 13.1：按序试候选地址，第一个校验通过的即成功；全败则返回最后一次的结果。"""
+    urls = r.candidates or ([r.item.oa_url] if r.item.oa_url else [])
+    last = _Fetched("not_found")
+    for n, url in enumerate(urls[:MAX_OA_CANDIDATES], start=1):
+        if n > 1:
+            job.check_cancelled()
+        last = _attempt_oa_url(ctx, r, url, rt, job, job_id)
+        if last.outcome == "ok":
+            return last
+    return last
 
 
 def _wait_interval(ctx: ServiceContext, rt: AcquireRuntime, job: JobHandle) -> None:
@@ -781,14 +823,8 @@ def run_acquire(
         if ctx.llm is None:
             out.ingest_hint = "文件已在 inbox，设置密钥后运行入库"
         else:
-            sub = ctx.library.root / "inbox" / subdir
-            srcs: list[str] = []
-            for rel in new_files:
-                p = ctx.library.root / rel
-                s = str(sub) if p.parent == sub else str(p)
-                if s not in srcs:
-                    srcs.append(s)
-            out.ingest_ready, out.ingest_sources = True, srcs
+            out.ingest_ready = True
+            out.ingest_sources = ingest_sources_for(ctx, subdir, new_files)
     return out
 
 

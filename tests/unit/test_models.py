@@ -168,6 +168,7 @@ def test_discovery_and_acquire_new_keys_default_and_old_toml() -> None:
     assert (a.institutional, a.login_url, a.jitter_seconds) == (False, "", 10)
     assert (a.batch_limit, a.per_host_hourly_limit) == (20, 10)
     assert (a.challenge_wait_minutes, a.max_pdf_mb) == (5, 100)
+    assert a.watch_dir == ""
     # 旧 toml 没有 [discovery] 节与 acquire 新键，仍应能读
     old = LibraryConfig.model_validate({"acquire": {"min_interval_seconds": 30}})
     assert old.acquire.min_interval_seconds == 30 and old.acquire.batch_limit == 20

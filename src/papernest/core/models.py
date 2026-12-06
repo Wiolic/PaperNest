@@ -362,6 +362,7 @@ class AcquireCfg(_Model):
     per_host_hourly_limit: int = 10
     challenge_wait_minutes: int = 5
     max_pdf_mb: int = 100
+    watch_dir: str = ""  # 协助下载监视的目录；空 = <用户主目录>/Downloads
 
 
 class DiscoveryCfg(_Model):

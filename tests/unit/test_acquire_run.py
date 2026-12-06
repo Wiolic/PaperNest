@@ -21,6 +21,7 @@ from tests.helpers.acquire_env import (
     FakeClock,
     FakeUnpaywall,
     add_wanted,
+    loc,
     make_ctx,
     mock_http,
     oa,
@@ -134,13 +135,14 @@ def test_plan_no_email_institutional_off_and_browser_missing(small_lib_path: Pat
     w1, w2 = want(ctx, "10.5555/b.1"), want(ctx, "10.5555/b.2")
     plan = svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w1.id, w2.id]))
     assert [i.route for i in plan.items] == ["manual", "manual"]
-    assert plan.items[0].reason == "机构下载未开启"
+    assert plan.items[0].reason == svc.MANUAL_REASON  # 13.2：指向 acquire assist
+    assert "acquire assist" in plan.items[0].reason
     assert plan.items[0].landing_url == "https://doi.org/10.5555/b.1"
     assert plan.warnings.count("填写联系邮箱后才能查开放获取") == 1  # 只提示一次
     # 开关开了、浏览器缺失或不可用
     set_acquire(ctx, institutional=True)
     plan = svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w1.id]))
-    assert plan.items[0].route == "manual" and "不可用" in plan.items[0].reason
+    assert plan.items[0].route == "manual" and "acquire assist" in plan.items[0].reason
     ctx.browser = FakeBrowserSession(available=False)
     assert svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w1.id])).items[0].route == "manual"
     ctx.browser = FakeBrowserSession()
@@ -148,7 +150,7 @@ def test_plan_no_email_institutional_off_and_browser_missing(small_lib_path: Pat
         svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w1.id])).items[0].route == "institutional"
     )
     only_oa = svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w1.id], routes=["oa"]))
-    assert only_oa.items[0].route == "manual" and "oa" in only_oa.items[0].reason
+    assert only_oa.items[0].route == "manual" and "acquire assist" in only_oa.items[0].reason
 
 
 def test_require_browser_not_supported(small_lib_path: Path) -> None:
@@ -576,3 +578,98 @@ def test_status(small_lib_path: Path) -> None:
     assert st.wanted_counts == {"wanted": 1} and st.daily_limit == 50
     ctx2 = env(small_lib_path, inst=True)
     assert not svc.acquire_status(ctx2).browser_available
+
+
+# ---- 13.1 OA 多来源 ----
+
+
+def test_plan_oa_candidates_order_dedupe_and_cap(small_lib_path: Path) -> None:
+    doi = "10.5555/m.1"
+    locs = [loc(f"https://r.example.org/{n}.pdf") for n in "abcd"]
+    res = oa(doi, pdf="https://r.example.org/a.pdf", locations=locs)  # best 与第一个 location 重复
+    ctx = env(small_lib_path, unpaywall={doi: res})
+    w = want(ctx, doi, oa_url="https://oa.example.org/openalex.pdf")
+    item = svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w.id])).items[0]
+    # 去重后 a b c d，再加 OpenAlex 的就超出 4 个，被截掉
+    assert item.route == "oa" and item.oa_candidates == 4
+    assert item.oa_url == "https://r.example.org/a.pdf"
+    # 只有 3 个 location 时 OpenAlex 的排在最后
+    res3 = oa(doi, pdf=None, locations=locs[:3])
+    ctx.unpaywall = FakeUnpaywall({doi: res3})
+    item = svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w.id])).items[0]
+    assert item.oa_candidates == 4
+
+
+def test_plan_without_pdf_urls_in_locations_falls_to_openalex(small_lib_path: Path) -> None:
+    doi = "10.5555/m.2"
+    ctx = env(small_lib_path, unpaywall={doi: oa(doi, pdf=None)})
+    w = want(ctx, doi, oa_url="https://oa.example.org/openalex.pdf")
+    item = svc.plan_acquire(ctx, AcquireParams(wanted_ids=[w.id])).items[0]
+    assert item.route == "oa" and item.oa_candidates == 1 and "OpenAlex" in item.reason
+
+
+def test_oa_first_403_then_second_succeeds_one_log_each(small_lib_path: Path) -> None:
+    doi = "10.5555/m.3"
+    res = oa(
+        doi,
+        pdf="https://pub.example.org/pdfdirect",
+        locations=[
+            loc("https://pmc.example.org/repo.pdf"),
+            loc("https://pub.example.org/pdfdirect", "publisher"),
+        ],
+    )
+    ctx = env(
+        small_lib_path,
+        unpaywall={doi: res},
+        http={"/repo.pdf": (403, b"no"), "/pdfdirect": pdf_for(doi)},
+    )
+    w = want(ctx, doi)
+    out = run(ctx, [w.id])
+    assert out.downloaded == 1 and out.items[0].status == "downloaded"
+    rows = log_rows(ctx)
+    assert [(r["route"], r["outcome"], r["host"]) for r in rows] == [
+        ("oa", "no_access", "pmc.example.org"),
+        ("oa", "ok", "pub.example.org"),
+    ]
+    got = ctx.state.wanted_get(w.id)
+    assert got and got.status == "downloaded" and got.attempts == 1
+
+
+def test_oa_not_pdf_and_mismatch_try_next(small_lib_path: Path) -> None:
+    doi = "10.5555/m.4"
+    other = pdf_for("10.5555/other.9", "Completely Different Subject Matter")
+    res = oa(doi, pdf=None, locations=[loc("https://a.example.org/1.pdf"), loc("https://a.example.org/2.pdf"), loc("https://a.example.org/3.pdf")])  # noqa: E501  # fmt: skip
+    ctx = env(
+        small_lib_path,
+        unpaywall={doi: res},
+        http={"/1.pdf": b"<html>login</html>", "/2.pdf": other, "/3.pdf": pdf_for(doi)},
+    )
+    w = want(ctx, doi)
+    assert run(ctx, [w.id]).downloaded == 1
+    assert [r["outcome"] for r in log_rows(ctx)] == ["not_pdf", "mismatch", "ok"]
+    inbox = ctx.library.root / "inbox" / SUBDIR
+    assert len(list(inbox.iterdir())) == 1  # 校验没过的不进 inbox
+
+
+def test_oa_all_four_fail_reports_last_outcome(small_lib_path: Path) -> None:
+    doi = "10.5555/m.5"
+    urls = [f"https://a.example.org/{n}.pdf" for n in range(5)]
+    res = oa(doi, pdf=None, locations=[loc(u) for u in urls])
+    ctx = env(
+        small_lib_path,
+        unpaywall={doi: res},
+        http={
+            "/0.pdf": (403, b"x"),
+            "/1.pdf": b"<html></html>",
+            "/2.pdf": (500, b"x"),
+            "/3.pdf": (403, b"x"),
+            "/4.pdf": pdf_for(doi),  # 第 5 个不会被试
+        },
+    )
+    w = want(ctx, doi)
+    out = run(ctx, [w.id])
+    assert out.failed == 1 and out.items[0].outcome == "no_access"
+    assert len(log_rows(ctx)) == 4  # 最多 4 个，每次一条
+    got = ctx.state.wanted_get(w.id)
+    assert got and got.status == "failed" and got.failure_reason == "no_access"
+    assert got.attempts == 1

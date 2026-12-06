@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 from rapidfuzz import fuzz
 
+from papernest.adapters import desktop
 from papernest.adapters.pdf_text import find_dois
 from papernest.core.errors import PaperNestError
 from papernest.core.state import WantedItem
@@ -31,8 +32,11 @@ __all__ = [
     "AcquireRuntime",
     "Validation",
     "build_filename",
+    "default_watch_dir",
+    "ingest_sources_for",
     "safe_url",
     "scrub_urls",
+    "text_matches",
     "validate_pdf",
 ]
 
@@ -42,11 +46,17 @@ _URL_RE = re.compile(r"https?://[^\s\"'<>)\]]+")
 
 @dataclass
 class AcquireRuntime:
-    """时钟、睡眠、随机源；测试里注入假的，正式运行用真实实现（`now` 是本地时间，不带时区）。"""
+    """时钟、睡眠、随机源、打开网址；测试注入假的，正式运行用真实实现。
+
+    `now` 是本地时间，不带时区。
+
+    `open_url` 默认经模块属性调用 `desktop.open_url`，测试可整体替换而不必注入。
+    """
 
     now: Callable[[], datetime] = field(default=datetime.now)
     sleep: Callable[[float], None] = field(default=time.sleep)
     random: Callable[[], float] = field(default=_random.random)
+    open_url: Callable[[str], None] = field(default=lambda url: desktop.open_url(url))
 
 
 def safe_url(url: str) -> str:
@@ -66,6 +76,14 @@ def scrub_urls(text: str) -> str:
 class Validation:
     outcome: Literal["ok", "not_pdf", "too_large", "mismatch"]
     note: str | None = None
+
+
+def text_matches(text: str, *, doi: str | None, title: str | None) -> bool:
+    """首两页文字里含目标 DOI，或与目标标题 partial_ratio ≥ TITLE_RATIO。"""
+    if doi and doi in find_dois(text):
+        return True
+    ntitle = normalize_title(title) if title else ""
+    return bool(ntitle) and fuzz.partial_ratio(ntitle, normalize_title(text)) / 100 >= TITLE_RATIO
 
 
 def validate_pdf(
@@ -92,10 +110,7 @@ def validate_pdf(
     text = pdf.text()
     if pdf.is_scanned or not text.strip():
         return Validation("ok", "无法校验（扫描件）")
-    if doi and doi in find_dois(text):
-        return Validation("ok")
-    ntitle = normalize_title(title) if title else ""
-    if ntitle and fuzz.partial_ratio(ntitle, normalize_title(text)) / 100 >= TITLE_RATIO:
+    if text_matches(text, doi=doi, title=title):
         return Validation("ok")
     return Validation("mismatch", "文件里找不到目标 DOI，标题也对不上（疑似下错了文章）")
 
@@ -110,3 +125,21 @@ def build_filename(item: WantedItem, data: bytes) -> str:
     words = re.sub(r"[^\w\-]+", " ", strip_html(item.title or "")).split()[:8]
     title = "-".join(words) or (re.sub(r"[^\w]+", "-", item.doi or "") or "untitled")
     return sanitize_filename(f"{year}-{family or 'unknown'}-{title}.pdf", data)
+
+
+def default_watch_dir(ctx: ServiceContext, override: str | None = None) -> Path:
+    """协助下载监视的目录：参数 → `[acquire] watch_dir` → `<用户主目录>/Downloads`。"""
+    raw = override or ctx.library.config.acquire.watch_dir
+    return Path(raw).expanduser() if raw else Path.home() / "Downloads"
+
+
+def ingest_sources_for(ctx: ServiceContext, subdir: str, new_files: list[str]) -> list[str]:
+    """新下载的文件 → 入库任务的 sources：整个 subdir 文件夹优先，不碰 inbox 里别的东西。"""
+    sub = ctx.library.root / "inbox" / subdir
+    srcs: list[str] = []
+    for rel in new_files:
+        p = ctx.library.root / rel
+        s = str(sub) if p.parent == sub else str(p)
+        if s not in srcs:
+            srcs.append(s)
+    return srcs

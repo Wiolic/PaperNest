@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from papernest.adapters.base import AuthorName, OaResult, WorkMeta
+from papernest.adapters.base import AuthorName, OaLocation, OaResult, WorkMeta
 from papernest.adapters.http import HttpClient
 from papernest.adapters.pdf_text import PdfiumExtractor
 from papernest.core.errors import ErrorCode, PaperNestError
@@ -67,11 +67,23 @@ class FakeCrossref:
 
 
 def oa(
-    doi: str, pdf: str | None = "https://oa.example.org/p.pdf", landing: str | None = None
+    doi: str,
+    pdf: str | None = "https://oa.example.org/p.pdf",
+    landing: str | None = None,
+    locations: list[OaLocation] | None = None,
 ) -> OaResult:
     return OaResult(
-        doi=doi, is_oa=bool(pdf), pdf_url=pdf, landing_url=landing, host_type="publisher"
+        doi=doi,
+        is_oa=bool(pdf or locations),
+        pdf_url=pdf,
+        landing_url=landing,
+        host_type="publisher",
+        locations=locations or [],
     )
+
+
+def loc(url: str, host_type: str = "repository") -> OaLocation:
+    return OaLocation(pdf_url=url, host_type=host_type)  # type: ignore[arg-type]
 
 
 def crossref_work(doi: str, title: str, year: int = 2025) -> WorkMeta:

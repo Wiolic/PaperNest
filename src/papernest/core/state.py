@@ -118,7 +118,7 @@ WantedStatus = Literal["wanted", "downloading", "downloaded", "ingested", "faile
 HitStatus = Literal["new", "in_library", "in_inbox", "excluded", "wanted", "dismissed"]
 RunStatus = Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
 DiscoveryMode = Literal["backfill", "incremental"]
-AcquireRoute = Literal["oa", "institutional"]
+AcquireRoute = Literal["oa", "institutional", "assist"]
 AcquireMethod = Literal["direct", "meta", "template", "click", "user"]
 AcquireOutcome = Literal[
     "ok",
