@@ -5,6 +5,7 @@ from __future__ import annotations
 import typer
 
 from papernest.interfaces.cli.commands import (
+    acquire,
     cite,
     config,
     debug,
@@ -46,6 +47,7 @@ def register(app: typer.Typer) -> None:
         topic,
         perf,
         discover,
+        acquire,
         serve,
         mcp,
     ):

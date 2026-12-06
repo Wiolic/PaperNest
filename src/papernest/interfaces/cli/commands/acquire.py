@@ -1,0 +1,271 @@
+"""acquire add / list / dismiss / reset / run / status（规格 08 第 9 节；login、logout 在第 4 段）。
+
+`run` 缺省只预览，`--apply` 前台跑下载任务，有新文件且有密钥时接着前台跑入库。
+业务在 `services.acquire`，这里只做参数与输出。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.state import WantedItem
+from papernest.interfaces.cli.commands._common import (
+    JsonOpt,
+    LibraryOpt,
+    _context,
+    _dump,
+    _emit,
+    _guard,
+)
+from papernest.interfaces.cli.commands.ingest import _finish, _job_json, _render_report
+from papernest.services import acquire as svc
+from papernest.services.ingest import IngestParams, IngestReport
+from papernest.services.jobs import run_foreground
+
+acquire_app = typer.Typer(help="待下载清单与下载", no_args_is_help=True)
+
+IdsArg = Annotated[list[str] | None, typer.Argument(help="待下载条目编号（acquire list 里看）")]
+
+
+def _item_line(w: WantedItem) -> str:
+    where = " ".join(p for p in (w.journal or "", str(w.year or "")) if p)
+    extra = f"  [{w.failure_reason}]" if w.failure_reason and w.status != "ingested" else ""
+    cite = f"  → {w.citekey}" if w.citekey else ""
+    return f"{w.id}  [{w.status}]  {w.doi or '-'}  {w.title or ''} | {where}{extra}{cite}"
+
+
+def add_lines(res: svc.WantedAddResult) -> list[str]:
+    lines = [f"已加入清单 {len(res.added)} 条"]
+    lines += [f"  + {_item_line(w)}" for w in res.added]
+    lines += [f"  跳过 {s.key}：{s.detail}" for s in res.skipped]
+    lines += [f"  不合法的 DOI：{x}" for x in res.invalid]
+    lines += [f"警告：{w}" for w in res.warnings]
+    return lines
+
+
+def plan_lines(plan: svc.AcquirePlan) -> list[str]:
+    names = {"oa": "开放获取", "institutional": "机构订阅", "manual": "手动", "skip": "跳过"}
+    lines = [f"共 {len(plan.items)} 篇"]
+    for i in plan.items:
+        lines.append(f"  [{names[i.route]}] {i.title or i.doi or i.wanted_id}（{i.reason}）")
+    lines.append(
+        f"机构请求：今日已用 {plan.institutional_today}/{plan.daily_limit}；"
+        f"预计耗时约 {plan.estimated_minutes} 分钟"
+    )
+    lines += [f"警告：{w}" for w in plan.warnings]
+    return lines
+
+
+def result_lines(r: svc.AcquireResult) -> list[str]:
+    lines = [
+        f"下载成功 {r.downloaded}，失败 {r.failed}，留在清单 {r.remaining}，需手动 {r.manual}；"
+        f"今日机构请求 {r.institutional_today}/{r.daily_limit}"
+    ]
+    label = {
+        "downloaded": "已下载",
+        "failed": "失败",
+        "remaining": "留在清单",
+        "manual": "手动",
+        "skipped": "跳过",
+    }
+    for i in r.items:
+        tail = i.inbox_path or i.link or ""
+        why = f"（{i.outcome}{'：' + i.detail if i.detail else ''}）" if i.outcome else ""
+        lines.append(
+            f"  [{label[i.status]}] {i.title or i.doi or i.wanted_id}{why} {tail}".rstrip()
+        )
+    if r.paused is not None:
+        lines.append(f"整批暂停（{r.paused.reason}）：{r.paused.hint}")
+    lines += [f"提示：{n}" for n in r.notes]
+    if r.ingest_hint:
+        lines.append(r.ingest_hint)
+    return lines
+
+
+@acquire_app.command("add")
+def acquire_add(
+    ctx: typer.Context,
+    run: Annotated[str | None, typer.Option("--run", help="查新记录编号")] = None,
+    key: Annotated[list[str] | None, typer.Option("--key", help="候选 key（可多次）")] = None,
+    doi: Annotated[
+        list[str] | None, typer.Option("--doi", help="DOI（可多次，或空格分隔）")
+    ] = None,
+    field: Annotated[str | None, typer.Option("--field", help="贴 DOI 时记下所属领域")] = None,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """把查新候选（--run + --key）或一批 DOI（--doi）加进待下载清单。"""
+    with _guard(as_json):
+        if bool(doi) == bool(run or key):
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "请二选一：`--run R --key K …` 或 `--doi D …`"
+            )
+        if doi:
+            with _context(ctx, library, "online") as sc:
+                res = svc.wanted_from_dois(sc, doi, field=field)
+        else:
+            if not run or not key:
+                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "--run 与 --key 要一起给")
+            with _context(ctx, library) as sc:
+                res = svc.wanted_from_hits(sc, run, key)
+        _emit(res, as_json, lambda: "\n".join(add_lines(res)))
+
+
+@acquire_app.command("list")
+def acquire_list(
+    ctx: typer.Context,
+    status: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--status", help="wanted / downloading / downloaded / ingested / failed / dismissed"
+        ),
+    ] = None,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """列出待下载清单（先把已入库的回写成 ingested）。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        rows = svc.list_wanted(sc, status or None)  # type: ignore[arg-type]  # State 校验取值
+        _emit(
+            [r.model_dump(mode="json") for r in rows],
+            as_json,
+            lambda: "\n".join(_item_line(r) for r in rows) or "待下载清单是空的。",
+        )
+
+
+@acquire_app.command("dismiss")
+def acquire_dismiss(
+    ctx: typer.Context,
+    ids: IdsArg = None,
+    run: Annotated[str | None, typer.Option("--run", help="查新记录编号")] = None,
+    key: Annotated[list[str] | None, typer.Option("--key", help="候选 key（可多次）")] = None,
+    reason: Annotated[str, typer.Option("--reason", help="原因")] = "",
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """标"不要"：给清单编号，或用 --run + --key 直接对查新候选标记。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        if bool(ids) == bool(run or key):
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "请二选一：清单编号，或 `--run R --key K …`"
+            )
+        if ids:
+            rows = svc.dismiss(sc, ids, reason)
+        else:
+            if not run or not key:
+                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "--run 与 --key 要一起给")
+            rows = svc.dismiss_hits(sc, run, key, reason)
+        _emit(
+            [r.model_dump(mode="json") for r in rows],
+            as_json,
+            lambda: "\n".join(
+                [f"已标为不要 {len(rows)} 条", *(f"  {_item_line(r)}" for r in rows)]
+            ),
+        )
+
+
+@acquire_app.command("reset")
+def acquire_reset(
+    ctx: typer.Context, ids: IdsArg = None, library: LibraryOpt = None, as_json: JsonOpt = False
+) -> None:
+    """把失败或不要的条目放回待下载。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        rows = svc.reset(sc, ids or [])
+        _emit(
+            [r.model_dump(mode="json") for r in rows],
+            as_json,
+            lambda: "\n".join(
+                [f"已放回待下载 {len(rows)} 条", *(f"  {_item_line(r)}" for r in rows)]
+            ),
+        )
+
+
+def _ingest_after(sc: Any, rec_result: svc.AcquireResult, as_json: bool) -> Any:
+    params = IngestParams(sources=[Path(p) for p in rec_result.ingest_sources])
+    return run_foreground(sc, "ingest", params.model_dump(mode="json"), console=not as_json)
+
+
+@acquire_app.command("run")
+def acquire_run(
+    ctx: typer.Context,
+    ids: IdsArg = None,
+    route: Annotated[
+        list[str] | None, typer.Option("--route", help="只用这些路线：oa / institutional（可多次）")
+    ] = None,
+    no_ingest: Annotated[bool, typer.Option("--no-ingest", help="下完不自动入库")] = False,
+    apply: Annotated[bool, typer.Option("--apply", help="真正下载；缺省只输出预览")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """下载待下载清单（缺省只预览，`--apply` 前台执行）。"""
+    with _guard(as_json), _context(ctx, library, "online") as sc:
+        routes = route or ["oa", "institutional"]
+        bad = [r for r in routes if r not in ("oa", "institutional")]
+        if bad:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "--route 只能是 oa 或 institutional", {"route": bad}
+            )
+        params = svc.AcquireParams(
+            wanted_ids=ids or [],
+            routes=routes,  # type: ignore[arg-type]
+            ingest_after=not no_ingest,
+        )
+        if not apply:
+            plan = svc.plan_acquire(sc, params)
+            _emit(
+                plan,
+                as_json,
+                lambda: "\n".join([*plan_lines(plan), "（预览；加 --apply 开始下载）"]),
+            )
+            return
+        rec = run_foreground(sc, "acquire", params.model_dump(mode="json"), console=not as_json)
+        if rec.status != "succeeded" or not rec.result:
+            _finish(rec, as_json, "")
+            return
+        result = svc.AcquireResult.model_validate(rec.result)
+        text = "\n".join(result_lines(result))
+        ing = _ingest_after(sc, result, as_json) if result.ingest_ready else None
+        if as_json:
+            doc = _job_json(rec)
+            doc["ingest"] = _job_json(ing) if ing is not None else None
+            typer.echo(_dump(doc))
+        else:
+            typer.echo(text)
+            if ing is not None and ing.result:
+                typer.echo(_render_report(IngestReport.model_validate(ing.result)))
+        if ing is not None and ing.status != "succeeded":
+            if not as_json:
+                msg = (ing.error or {}).get("message", "入库任务未完成")
+                typer.echo(f"错误：{msg}", err=True)
+            raise typer.Exit(1)
+
+
+@acquire_app.command("status")
+def acquire_status(
+    ctx: typer.Context, library: LibraryOpt = None, as_json: JsonOpt = False
+) -> None:
+    """机构下载是否可用、今日已用额度、清单各状态数量。"""
+    with _guard(as_json), _context(ctx, library, "online") as sc:
+        st = svc.acquire_status(sc)
+
+        def text() -> str:
+            lines = [
+                f"机构下载：{'已开启' if st.institutional_enabled else '未开启'}；"
+                f"浏览器会话：{'可用' if st.browser_available else '不可用'}",
+                f"今日机构请求 {st.today_institutional}/{st.daily_limit}；"
+                f"开放获取下载 {st.today_oa}",
+                f"最近一次机构请求：{st.last_institutional_at or '无'}",
+                "清单："
+                + ("、".join(f"{k} {v}" for k, v in sorted(st.wanted_counts.items())) or "空"),
+            ]
+            return "\n".join([*lines, *(f"提示：{h}" for h in st.hints)])
+
+        _emit(st, as_json, text)
+
+
+def register(app: typer.Typer) -> None:
+    app.add_typer(acquire_app, name="acquire")

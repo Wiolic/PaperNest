@@ -199,6 +199,13 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("discover.show", ("discover", "show"), [], []),
     ("discover.export", ("discover", "export"), [], []),
     ("discover.watermark", ("discover", "watermark"), [], []),
+    # 阶段 8 第三段：清单与下载只有 CLI（login、logout 在第 4 段；REST、MCP 在第 5 段）
+    ("acquire.add", ("acquire", "add"), [], []),
+    ("acquire.list", ("acquire", "list"), [], []),
+    ("acquire.dismiss", ("acquire", "dismiss"), [], []),
+    ("acquire.reset", ("acquire", "reset"), [], []),
+    ("acquire.run", ("acquire", "run"), [], []),
+    ("acquire.status", ("acquire", "status"), [], []),
 ]
 
 # 不在表里、但合法存在的 REST 路由。
