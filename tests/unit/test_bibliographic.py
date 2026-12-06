@@ -226,6 +226,24 @@ def test_unpaywall_lookup() -> None:
     assert api.lookup("10.5555/none.1") is None
 
 
+def test_unpaywall_locations_repository_first() -> None:
+    api = UnpaywallApi(client(load_replay("unpaywall")), "someone@example.org")
+    r = api.lookup("10.5555/multi.1")
+    assert r is not None
+    # best 字段不变；locations 仓储在前、出版商在后，组内保持原顺序
+    assert r.pdf_url == "https://pub.example.org/m.pdf"
+    assert [x.pdf_url for x in r.locations] == [
+        "https://repo-a.example.org/m.pdf",
+        "https://repo-b.example.org/m.pdf",
+        "https://pub.example.org/m.pdf",
+        None,
+    ]
+    assert r.locations[0].version == "acceptedVersion"
+    # 旧样例没有 oa_locations：locations 为空
+    old = api.lookup("10.5555/OA.2024.1")
+    assert old is not None and old.locations == []
+
+
 def test_unpaywall_requires_email() -> None:
     api = UnpaywallApi(client(load_replay("unpaywall")), "")
     with pytest.raises(PaperNestError) as ei:

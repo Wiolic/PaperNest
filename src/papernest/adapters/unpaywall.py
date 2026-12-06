@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import quote
 
-from papernest.adapters.base import OaResult
+from papernest.adapters.base import OaLocation, OaResult
 from papernest.adapters.http import HttpClient
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import normalize_doi
@@ -40,9 +40,31 @@ class UnpaywallApi:
         host = best.get("host_type")
         return OaResult(
             doi=norm,
+            locations=_locations(d.get("oa_locations")),
             is_oa=bool(d.get("is_oa")),
             pdf_url=best.get("url_for_pdf") or None,
             landing_url=best.get("url") or None,
             license=best.get("license") or None,
             host_type=host if host in ("publisher", "repository") else None,
         )
+
+
+def _locations(raw: Any) -> list[OaLocation]:
+    """oa_locations → OaLocation；仓储在前、出版商在后，组内保持 Unpaywall 原顺序。"""
+    if not isinstance(raw, list):
+        return []
+    out: list[OaLocation] = []
+    for loc in raw:
+        if not isinstance(loc, dict):
+            continue
+        host = loc.get("host_type")
+        out.append(
+            OaLocation(
+                url=loc.get("url") or None,
+                pdf_url=loc.get("url_for_pdf") or None,
+                host_type=host if host in ("publisher", "repository") else None,
+                version=loc.get("version") or None,
+            )
+        )
+    # sorted 稳定：仓储（False）排在其余（True）之前
+    return sorted(out, key=lambda x: x.host_type != "repository")

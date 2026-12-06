@@ -109,6 +109,15 @@ class PdfTextExtractor(Protocol):
     ) -> PdfText: ...
 
 
+class OaLocation(_Frozen):
+    """Unpaywall 的一个开放获取位置（规格 08 第 13.1 节）。"""
+
+    url: str | None = None
+    pdf_url: str | None = None
+    host_type: Literal["publisher", "repository"] | None = None
+    version: str | None = None
+
+
 class OaResult(_Frozen):
     doi: str
     is_oa: bool
@@ -116,6 +125,8 @@ class OaResult(_Frozen):
     landing_url: str | None = None
     license: str | None = None
     host_type: Literal["publisher", "repository"] | None = None
+    # 全部位置，仓储在前、出版商在后；上面的字段取自 best_oa_location
+    locations: list[OaLocation] = []
 
 
 class UnpaywallClient(Protocol):

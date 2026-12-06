@@ -42,5 +42,30 @@
    "status": 404,
    "text": "not found"
   }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "https://api.unpaywall.org/v2/10.5555/multi.1",
+   "params": {}
+  },
+  "response": {
+   "status": 200,
+   "json": {
+    "is_oa": true,
+    "best_oa_location": {
+     "url_for_pdf": "https://pub.example.org/m.pdf",
+     "url": "https://pub.example.org/m",
+     "license": "cc-by",
+     "host_type": "publisher"
+    },
+    "oa_locations": [
+     {"url_for_pdf": "https://pub.example.org/m.pdf", "url": "https://pub.example.org/m", "host_type": "publisher", "version": "publishedVersion"},
+     {"url_for_pdf": "https://repo-a.example.org/m.pdf", "url": "https://repo-a.example.org/m", "host_type": "repository", "version": "acceptedVersion"},
+     {"url_for_pdf": null, "url": "https://pub2.example.org/m", "host_type": "publisher", "version": null},
+     {"url_for_pdf": "https://repo-b.example.org/m.pdf", "url": "https://repo-b.example.org/m", "host_type": "repository", "version": "submittedVersion"}
+    ]
+   }
+  }
  }
 ]
