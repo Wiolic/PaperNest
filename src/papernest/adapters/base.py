@@ -159,3 +159,48 @@ class OpenAlexClient(Protocol):
         search_scope: Literal["title_abstract", "all"] = "title_abstract",
         work_types: list[str] | None = None,
     ) -> int: ...
+
+
+# ---- 机构下载的浏览器会话（阶段 8，规格 08 第 7.1 节；真实实现是 adapters/browser.py） ----
+
+FetchOutcome = Literal[
+    "ok",
+    "login_required",
+    "no_access",
+    "challenge",
+    "no_pdf_link",
+    "not_pdf",
+    "too_large",
+    "timeout",
+    "network",
+]
+
+
+class BrowserFetch(_Frozen):
+    outcome: FetchOutcome
+    data: bytes | None = None
+    method: Literal["meta", "template", "click", "user"] | None = None
+    host: str
+    final_url: str
+    http_status: int | None = None
+    steps: list[str] = []  # 给 job_log 的可读步骤，不含 cookie、请求头、查询串
+
+
+class BrowserSession(Protocol):
+    def is_available(self) -> bool: ...
+
+    def open_login(self, url: str | None) -> None:
+        """打开/前置窗口并导航，立即返回。"""
+        ...
+
+    def fetch_pdf(
+        self,
+        doi: str,
+        *,
+        max_bytes: int,
+        timeout_s: float,
+        challenge_wait_s: float,
+        job: JobHandleLike | None,
+    ) -> BrowserFetch: ...
+
+    def close(self) -> None: ...

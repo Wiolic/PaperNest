@@ -29,6 +29,7 @@ class ErrorCode(StrEnum):
     REVIEW_CLOSED = "review_closed"
     SOURCE_MISSING = "source_missing"
     CANCELLED = "cancelled"
+    RATE_LIMITED = "rate_limited"  # 机构下载今日额度已用完时单独发起的请求
     UNAUTHORIZED = "unauthorized"
     BAD_HOST = "bad_host"
     INTERNAL = "internal"

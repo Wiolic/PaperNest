@@ -60,6 +60,7 @@ _STATUS: dict[str, int] = {
     ErrorCode.INVALID_ARGUMENT: 422,
     ErrorCode.BAD_HOST: 421,
     ErrorCode.LOCKED: 423,
+    ErrorCode.RATE_LIMITED: 429,
     ErrorCode.NOT_SUPPORTED: 501,
     ErrorCode.EXTERNAL_SERVICE: 502,
     ErrorCode.LLM_OUTPUT_INVALID: 502,

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal, TypeVar
 
 from papernest.adapters.base import (
+    BrowserSession,
     CrossrefClient,
     LLMClient,
     OpenAlexClient,
@@ -70,7 +71,7 @@ class ServiceContext:
     openalex: OpenAlexClient | None = None
     unpaywall: UnpaywallClient | None = None
     pdf_text: PdfTextExtractor | None = None
-    browser: object | None = None  # 阶段 8 再定类型
+    browser: BrowserSession | None = None  # online 装配时保持 None；真实会话由第 4 段接入
     http: HttpClient | None = None
     online: bool = False
 
@@ -149,6 +150,15 @@ class ServiceContext:
 
     def require_unpaywall(self) -> UnpaywallClient:
         return _need(self.unpaywall, "Unpaywall 客户端")
+
+    def require_browser(self) -> BrowserSession:
+        if self.browser is None:
+            raise PaperNestError(
+                ErrorCode.NOT_SUPPORTED,
+                "机构下载需要 `uv sync --extra acquire`；不需要下载浏览器内核，使用系统自带 Edge",
+                {"adapter": "浏览器会话"},
+            )
+        return self.browser
 
     def require_pdf_text(self) -> PdfTextExtractor:
         return _need(self.pdf_text, "PDF 文字抽取")
