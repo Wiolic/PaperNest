@@ -344,6 +344,11 @@ class Library:
     def state_dir(self) -> Path:
         return self.root / ".papernest"
 
+    @property
+    def browser_dir(self) -> Path:
+        """机构下载的 Edge 配置目录（含登录会话 cookie），不进任何导出、备份、回收区。"""
+        return self.state_dir / "browser"
+
     def _check_citekey(self, citekey: str) -> None:
         # 同时挡住路径穿越
         if not CITEKEY_RE.fullmatch(citekey):
@@ -740,6 +745,19 @@ class Library:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest))
         return target
+
+    def remove_browser_session(self) -> int:
+        """直接删除 `.papernest/browser/` 整个目录，返回删除的文件数；随后重建空目录。
+
+        不进回收区：里面是登录会话 cookie，留在回收区等于把会话换个地方保存。
+        只处理这一个固定目录，不接受任意路径。
+        """
+        target = self.browser_dir
+        count = sum(1 for f in target.rglob("*") if f.is_file()) if target.is_dir() else 0
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True, exist_ok=True)
+        return count
 
     def restore(self, trash_dir: Path) -> list[Path]:
         """把回收目录里的文件放回原相对路径；任一目标已存在则整体拒绝。"""

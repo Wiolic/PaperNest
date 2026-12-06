@@ -1,4 +1,4 @@
-"""acquire add / list / dismiss / reset / run / status（规格 08 第 9 节；login、logout 在第 4 段）。
+"""acquire add / list / dismiss / reset / run / status / login / logout（规格 08 第 9 节）。
 
 `run` 缺省只预览，`--apply` 前台跑下载任务，有新文件且有密钥时接着前台跑入库。
 业务在 `services.acquire`，这里只做参数与输出。
@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -256,6 +258,8 @@ def acquire_status(
             lines = [
                 f"机构下载：{'已开启' if st.institutional_enabled else '未开启'}；"
                 f"浏览器会话：{'可用' if st.browser_available else '不可用'}",
+                f"playwright：{'已安装' if st.playwright_installed else '未安装'}；"
+                f"Edge：{st.edge_path or '未找到'}",
                 f"今日机构请求 {st.today_institutional}/{st.daily_limit}；"
                 f"开放获取下载 {st.today_oa}",
                 f"最近一次机构请求：{st.last_institutional_at or '无'}",
@@ -265,6 +269,62 @@ def acquire_status(
             return "\n".join([*lines, *(f"提示：{h}" for h in st.hints)])
 
         _emit(st, as_json, text)
+
+
+def _stdin_is_tty() -> bool:
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+@acquire_app.command("login")
+def acquire_login(
+    ctx: typer.Context,
+    url: Annotated[
+        str | None, typer.Option("--url", help="登录入口页；缺省用配置 login_url")
+    ] = None,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """打开 Edge 窗口，由你自己登录学校统一认证。"""
+    with _guard(as_json), _context(ctx, library, "online") as sc:
+        svc.open_login(sc, url)
+        if as_json:
+            typer.echo(_dump({"opened": True, "waited": False}))
+            return
+        typer.echo(
+            "已打开 Edge 窗口，请在窗口里自己登录学校统一认证；完成后回到这里按回车（关闭窗口也可）"
+        )
+        if not _stdin_is_tty():
+            typer.echo("（当前不是交互终端，不等待；窗口会随本进程结束而关闭）")
+            return
+        with contextlib.suppress(EOFError):
+            input()
+        # 退出上下文时 ServiceContext.close() 会关闭浏览器
+
+
+@acquire_app.command("logout")
+def acquire_logout(
+    ctx: typer.Context,
+    apply: Annotated[bool, typer.Option("--apply", help="真正清除；缺省只预览")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """清除浏览器登录会话（直接删除，不进回收区）。"""
+    with _guard(as_json), _context(ctx, library, "online") as sc:
+        plan = svc.plan_logout(sc)
+        if not apply:
+            _emit(
+                plan,
+                as_json,
+                lambda: "\n".join(
+                    [
+                        f"{plan.message}：{plan.path}（{plan.files} 个文件）",
+                        "（预览；加 --apply 执行）",
+                    ]
+                ),
+            )
+            return
+        res = svc.apply_logout(sc)
+        _emit(res, as_json, lambda: res.message)
 
 
 def register(app: typer.Typer) -> None:

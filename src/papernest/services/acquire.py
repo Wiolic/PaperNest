@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field
 
 from papernest.adapters.base import BrowserFetch
+from papernest.adapters.browser import find_edge, playwright_installed
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import AcquireOutcome, WantedItem
 from papernest.services.acquire_support import (
@@ -54,14 +55,19 @@ __all__ = [
     "AcquireResult",
     "AcquireRuntime",
     "AcquireStatus",
+    "LogoutPlan",
+    "LogoutResult",
     "ReconcileResult",
     "WantedAddResult",
     "WantedSkip",
     "acquire_status",
+    "apply_logout",
     "dismiss",
     "dismiss_hits",
     "list_wanted",
+    "open_login",
     "plan_acquire",
+    "plan_logout",
     "reconcile_wanted",
     "reset",
     "run_acquire",
@@ -153,7 +159,22 @@ class AcquireStatus(_Model):
     today_oa: int
     last_institutional_at: str | None
     wanted_counts: dict[str, int]
+    playwright_installed: bool = False
+    edge_path: str | None = None
     hints: list[str] = Field(default_factory=list)
+
+
+class LogoutPlan(_Model):
+    path: str
+    exists: bool
+    files: int
+    message: str
+
+
+class LogoutResult(_Model):
+    path: str
+    removed_files: int
+    message: str
 
 
 @dataclass
@@ -315,11 +336,18 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
     counts: dict[str, int] = {}
     for w in ctx.state.wanted_list():
         counts[w.status] = counts.get(w.status, 0) + 1
+    has_pw = playwright_installed()
+    edge = find_edge()
     hints: list[str] = []
     if not ctx.library.config.network.contact_email:
         hints.append("填写联系邮箱后才能查开放获取")
-    if cfg.institutional and not avail:
-        hints.append("机构下载不可用：需要 uv sync --extra acquire 与系统 Edge")
+    # 没开机构下载的人不需要这两条提示；字段里照样报告
+    if cfg.institutional and not has_pw:
+        hints.append("未安装 playwright：运行 uv sync --extra acquire（不需要下载浏览器内核）")
+    if cfg.institutional and edge is None:
+        hints.append("未找到系统自带的 Edge：机构下载需要先安装 Microsoft Edge")
+    if cfg.institutional and not avail and has_pw and edge is not None:
+        hints.append("机构下载不可用：浏览器会话未装配（需要联网模式）")
     return AcquireStatus(
         institutional_enabled=cfg.institutional,
         browser_attached=ctx.browser is not None,
@@ -330,7 +358,47 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         today_oa=ctx.state.acquire_count("oa", start),
         last_institutional_at=last.isoformat() if last else None,
         wanted_counts=counts,
+        playwright_installed=has_pw,
+        edge_path=str(edge) if edge is not None else None,
         hints=hints,
+    )
+
+
+def open_login(ctx: ServiceContext, url: str | None = None) -> None:
+    """打开登录窗口（规格 7.2）；立即返回，用户在窗口里自己登录。"""
+    browser = ctx.require_browser()
+    if not browser.is_available():
+        if not playwright_installed():
+            msg = "机构下载需要 `uv sync --extra acquire`；不需要下载浏览器内核，使用系统自带 Edge"
+        elif find_edge() is None:
+            msg = "未找到系统自带的 Edge（Microsoft Edge）：机构下载需要先安装 Edge"
+        else:
+            msg = "浏览器会话当前不可用"
+        raise PaperNestError(ErrorCode.NOT_SUPPORTED, msg, {"adapter": "浏览器会话"})
+    browser.open_login(url or ctx.library.config.acquire.login_url or None)
+
+
+def plan_logout(ctx: ServiceContext) -> LogoutPlan:
+    """预览清除登录会话：只数文件，不动任何东西。"""
+    path = ctx.library.browser_dir
+    files = sum(1 for f in path.rglob("*") if f.is_file()) if path.is_dir() else 0
+    return LogoutPlan(
+        path=str(path),
+        exists=path.is_dir(),
+        files=files,
+        message="将清除浏览器登录会话（直接删除，不进回收区）",
+    )
+
+
+def apply_logout(ctx: ServiceContext) -> LogoutResult:
+    """先关浏览器，再直接删除会话目录（含 cookie，所以不走回收区）。"""
+    if ctx.browser is not None:
+        ctx.browser.close()
+    removed = ctx.library.remove_browser_session()
+    return LogoutResult(
+        path=str(ctx.library.browser_dir),
+        removed_files=removed,
+        message=f"已清除浏览器登录会话（{removed} 个文件）",
     )
 
 

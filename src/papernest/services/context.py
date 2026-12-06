@@ -71,7 +71,7 @@ class ServiceContext:
     openalex: OpenAlexClient | None = None
     unpaywall: UnpaywallClient | None = None
     pdf_text: PdfTextExtractor | None = None
-    browser: BrowserSession | None = None  # online 装配时保持 None；真实会话由第 4 段接入
+    browser: BrowserSession | None = None  # online 装配时构造 EdgeSession，但不启动浏览器
     http: HttpClient | None = None
     online: bool = False
 
@@ -94,6 +94,7 @@ class ServiceContext:
         self.pdf_text = PdfiumExtractor()
         if not online:
             return
+        from papernest.adapters.browser import EdgeSession
         from papernest.adapters.crossref import CrossrefApi
         from papernest.adapters.openalex import OpenAlexApi
         from papernest.adapters.unpaywall import UnpaywallApi
@@ -104,6 +105,9 @@ class ServiceContext:
         self.crossref = CrossrefApi(http)
         self.openalex = OpenAlexApi(http, email)
         self.unpaywall = UnpaywallApi(http, email)
+        self.browser = EdgeSession(
+            self.library.browser_dir, login_url=self.library.config.acquire.login_url or None
+        )
         self.online = True
         self.reload_llm()
 
@@ -164,6 +168,8 @@ class ServiceContext:
         return _need(self.pdf_text, "PDF 文字抽取")
 
     def close(self) -> None:
+        if self.browser is not None:
+            self.browser.close()
         if self.http is not None:
             self.http.close()
         self.index.close()

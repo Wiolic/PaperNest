@@ -44,12 +44,14 @@ class FakeBrowserSession:
         self.default = default
         self.calls: list[tuple[str, datetime]] = []
         self.kwargs: list[dict[str, Any]] = []
+        self.opened_urls: list[str | None] = []
+        self.close_count = 0
 
     def is_available(self) -> bool:
         return self.available
 
     def open_login(self, url: str | None) -> None:
-        return None
+        self.opened_urls.append(url)
 
     def fetch_pdf(
         self,
@@ -70,4 +72,4 @@ class FakeBrowserSession:
         raise AssertionError("FakeBrowserSession 的脚本用完了")
 
     def close(self) -> None:
-        return None
+        self.close_count += 1
