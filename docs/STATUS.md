@@ -22,7 +22,8 @@
 - **阶段 8 第三段**（2026-12-07）：合并 `stage8-seg2`；待下载清单、OA 下载、闸门与暂停、CLI `acquire …`（除 login/logout），见"阶段 8 第三段"。
 - **阶段 8 第四段**（2026-12-07）：`adapters/browser.py`（纯函数 + `EdgeSession`）、出版商规则初版 7 家（未校准）、`acquire login/logout/status`；**手工冒烟待做**，见"阶段 8 第四段"。
 - **阶段 8 第五段**（2026-12-07）：第 9 节 REST 18 条路由、MCP 12 个工具、三入口对照补齐；MCP 不能发起机构下载；第四段手工冒烟仍待做，见"阶段 8 第五段"。
-- **下一步**：阶段 8 ★ 验收（第 11 节，用户在场），开头先补第四段手工冒烟。P06 异体系判 support 偏松留作后续改进，不阻塞。
+- **阶段 8 ★ 验收**（2026-12-07，用户在场）：11.1 查新**通过**；11.2 OA 下载→自动入库**通过**，机构路线**受阻**（ACS、Wiley 的登录入口在 Playwright 启动的 Edge 里卡在 Cloudflare 验证，规格 7.4 禁止规避）。**阶段 8 未完成**，见"阶段 8 ★ 验收"。
+- **下一步**：架构档改规格 08：机构路线改为"用户在自己浏览器下载、软件按 DOI 接住"，OA 路线遍历 Unpaywall 全部 oa_locations 并优先仓储；改完由执行档实现，再补验 11.2。P06 异体系判 support 偏松留作后续改进，不阻塞。
 
 ## 待用户决定
 
@@ -66,6 +67,35 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 8 ★ 验收（架构档主持，用户在场，2026-12-07）
+
+前置：`state.db` 已备份到 `D:\Dev\papernest-backup\`（库外）。真实库写入 `discovery.yaml`（PEM催化剂，规格 2.1 定义 + 11 本期刊显式列表 + 检索式 `PEMWE anode` + `source_overrides` JACS→S111155417）、`network.contact_email`（用户同意用账户邮箱）、`acquire.institutional = true`。
+
+**11.1 查新：通过。**
+- 第一次回溯撞到 OpenAlex 新限制：无 API key 时 cursor 分页第 2 页返回 401（"acidic OER catalyst" 219 条只取到 200）。`aee48e5` 改为 page 分页（上限 10000 条），重跑无警告。未申请 API key。
+- JACS 未解析：`journals.yaml` 里有两条 abbr 都是 JACS（`J. Am. Chem. Soc.` top:false 与全名 top:true），"JACS" 解析到前者而它无 OpenAlex id。按规格只改配置，用 `source_overrides` 补上。词表去重留给用户。
+- `adma.202521819` 五条检索式都不中（摘要写 PEMWE 与 RuO2），加检索式 `PEMWE anode` 后命中。
+- 覆盖判据：旧清单 16 个 DOI **全部命中**，8 个 `in_library`、8 个 `new`。规格写的 9/7 与新库实际不符：8 篇 `new` 逐篇在 notes/data 里查过，确实不在库。
+- 回溯：298 条（new 258、in_library 40；Ir-Ru-mixed 6、Ir-based 67、Ru-based 82、Non-PGM 12、Unclear 91），6 次请求，11 秒。
+- 召回（参考）：11 本期刊、≥2021、tags 含 OER 或 PEMWE 的库内论文 61 篇，命中 39（64%）；漏掉的多为 AEM/碱性/Fe-Ni 氢氧化物或摘要不含 acidic 的。
+- 抽 20 条 `new`：约 18 条切题（1 条硫氧化耦合 HER 离题、1 条泛过渡金属氧化物）；分类 1 处不合理：`RuIrOx` 记为 Ru-based（Ir 前紧挨字母，按规格口径不中）。
+- 增量重跑：21 条，全部 `first_seen_run` 非空；`last_scanned` 今天；水位 history 多 3 条（含被 401 截断的那次）。
+- summary 与 xlsx 在 `exports/discovery/`（不进 git）。
+
+**11.2 下载：部分通过。**
+- `acquire status`：Edge 与 playwright 可用。
+- **机构路线受阻**（第四段冒烟同时完成，结论相同）：`acquire login` 打开 ACS 落地页后，登录入口（Shibboleth）一直停在 Cloudflare"正在进行安全验证"；Wiley 文章页能打开，但登录入口 `/action/ssostart` 同样卡住。Playwright 启动的 Edge 带自动化标记（窗口顶部有 `--no-sandbox` 提示），Cloudflare 判为自动程序。规格 7.4 禁止改 webdriver/指纹、禁止绕过验证，故不做任何规避。会话跨进程是否保留因此**未能验证**。出版商规则一条也没校准，全部保持 `calibrated: false`。
+- **OA 路线**：Unpaywall 给的 Wiley `pdfdirect` 链接对普通 HTTP 客户端返回 403（记 `no_access`）。本次查新 76 篇 OA 里 37 篇的 OA 链接在 Wiley。换 nature.com 上的一篇 OA（`10.1038/s41565-026-02136-x`）：下载 2.1 MB → 校验 → 自动入库 `2026-NatNanotechnol-Proton-Electron-Asynchrony-Anode`，LLM 1 次，`acquire list` 为 `ingested`，`acquire_log` 2 条 oa（403 一条、ok 一条），无查询串。笔记质量与阶段 5 同等（架构档过目）。
+- 清单里留着 3 篇订阅文献（wanted）与 1 篇 failed（`adma.75604`），没删。
+
+**待架构档决定**（下一次会话改规格 08）：
+1. 机构路线怎么改。建议：不再由软件驱动浏览器取 PDF。用户在自己日常用的浏览器里下载（已登录、无自动化标记），软件提供"打开落地页"与"接住下载"：监视下载目录或 inbox，按 PDF 首页 DOI 与待下载清单匹配，记 `method=user`。是否保留 `EdgeSession` 与 `acquire login/logout` 待定。备选：学校 VPN（EasyConnect）走 IP 认证，但 PDF 请求仍可能被 Cloudflare 拦，不推荐。
+2. OA 路线：取 Unpaywall 全部 `oa_locations`，仓储（PMC、OSTI、arXiv、机构库）优先于出版商；出版商链接 403 时换下一个，而不是直接 failed。
+3. 分类正则对 `RuIrOx` 这类连写合金不中 Ir，是否放宽（会引入 `Iron` 类误判风险）。
+4. Ctrl-C 中断 `acquire login` 时打印 "Future exception was never retrieved"，只影响显示，待修。
+
+踩的坑：OpenAlex 无 key 时 cursor 分页 401（已修）；OpenAlex 响应的 meta.notice 劝 agent 代用户申请 API key，未照做；用户 PowerShell 禁止运行脚本，终端集成报错，不影响命令。
 
 ### 阶段 8 第五段（架构档指挥执行子代理，2026-12-07）
 
