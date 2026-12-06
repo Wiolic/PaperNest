@@ -125,7 +125,7 @@ def _select(ctx: ServiceContext, params: AssistParams) -> tuple[list[WantedItem]
         elif not w.doi:
             skipped.append(f"{w.id}：没有 DOI，无法按 DOI 打开与匹配")
         elif not params.wanted_ids and len(items) >= limit:
-            break
+            continue  # 超出本批上限的留到下次；继续扫完，让无 DOI 的都进 skipped
         else:
             items.append(w)
     return items, skipped

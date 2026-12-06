@@ -128,9 +128,9 @@ def build_filename(item: WantedItem, data: bytes) -> str:
 
 
 def default_watch_dir(ctx: ServiceContext, override: str | None = None) -> Path:
-    """协助下载监视的目录：参数 → `[acquire] watch_dir` → `<用户主目录>/Downloads`。"""
+    """协助下载监视的目录：参数 → `[acquire] watch_dir` → 系统的下载文件夹。"""
     raw = override or ctx.library.config.acquire.watch_dir
-    return Path(raw).expanduser() if raw else Path.home() / "Downloads"
+    return Path(raw).expanduser() if raw else desktop.downloads_dir()
 
 
 def ingest_sources_for(ctx: ServiceContext, subdir: str, new_files: list[str]) -> list[str]:

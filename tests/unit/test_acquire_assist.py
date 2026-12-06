@@ -405,9 +405,10 @@ def test_param_ranges(kw: dict[str, int]) -> None:
 def test_watch_dir_resolution_order(
     rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from papernest.adapters import desktop
     from papernest.services.acquire_support import default_watch_dir
 
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.setattr(desktop, "downloads_dir", lambda: tmp_path / "home" / "Downloads")
     assert default_watch_dir(rig.ctx) == tmp_path / "home" / "Downloads"
     set_acquire(rig.ctx, watch_dir=str(tmp_path / "cfg"))
     assert default_watch_dir(rig.ctx) == tmp_path / "cfg"
