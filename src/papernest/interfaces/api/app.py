@@ -17,7 +17,9 @@ from papernest import __version__
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.api import deps, security
 from papernest.interfaces.api.routers import (
+    acquire,
     config,
+    discovery,
     doctor,
     exports,
     ingest,
@@ -198,6 +200,8 @@ def create_app(
         usage,
         config,
         vocab,
+        discovery,
+        acquire,
     ):
         app.include_router(module.router, prefix=security.API_PREFIX)
 

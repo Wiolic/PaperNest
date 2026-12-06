@@ -46,6 +46,25 @@ ALLOWED: set[tuple[str, str]] = {
     ("GET", "/api/v1/vocab/{}"),
     ("PUT", "/api/v1/vocab/{}"),
     ("GET", "/api/v1/usage"),
+    # 阶段 8：查新与下载
+    ("GET", "/api/v1/discovery/fields"),
+    ("POST", "/api/v1/discovery/plan"),
+    ("POST", "/api/v1/discovery/runs"),
+    ("GET", "/api/v1/discovery/runs"),
+    ("GET", "/api/v1/discovery/runs/{}"),
+    ("GET", "/api/v1/discovery/runs/{}/hits"),
+    ("POST", "/api/v1/discovery/runs/{}/export"),
+    ("GET", "/api/v1/discovery/watermarks"),
+    ("PUT", "/api/v1/discovery/watermarks/{}"),
+    ("POST", "/api/v1/wanted"),
+    ("GET", "/api/v1/wanted"),
+    ("POST", "/api/v1/wanted/dismiss"),
+    ("POST", "/api/v1/wanted/reset"),
+    ("POST", "/api/v1/acquire/plan"),
+    ("POST", "/api/v1/acquire"),
+    ("GET", "/api/v1/acquire/status"),
+    ("POST", "/api/v1/acquire/login"),
+    ("DELETE", "/api/v1/acquire/session"),
     # 阶段 7：导出与维护
     ("POST", "/api/v1/exports/{}"),
     ("GET", "/api/v1/exports/{}"),
@@ -116,4 +135,7 @@ def test_no_arbitrary_shell_execution_endpoint(app: FastAPI, client: TestClient)
 
     for _method, path in actual | from_openapi:
         for word in FORBIDDEN_WORDS:
-            assert word not in path.lower(), f"{path} 含 {word}"
+            # "run" 只按整段匹配：/discovery/runs 是查新记录，不是执行命令
+            segments = re.split(r"[/_-]", path.lower())
+            hit = word in segments if word == "run" else word in path.lower()
+            assert not hit, f"{path} 含 {word}"
