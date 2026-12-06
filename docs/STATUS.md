@@ -20,7 +20,8 @@
 - **阶段 8 第二段**（2026-12-05，分支 `stage8-seg2`，已合并到 main）：查新服务层与 CLI `discover …`，新增 `ErrorCode.NOT_FOUND`，见"阶段 8 第二段"。
 - **阶段 7 第七段**（2026-12-05，用户在场）：cite 检索按词匹配、P07 中英关键词、P06 核心主张判 support；`performance.csv` 加 `sample`/`sample_role`。复跑第 1 项通过；第 3 项在正确论点判 support 4/10（原 0/10），support 偏松，用户判断可用。**阶段 7 已完成**（2026-12-05，用户在场），见"阶段 7 第七段"。
 - **阶段 8 第三段**（2026-12-07）：合并 `stage8-seg2`；待下载清单、OA 下载、闸门与暂停、CLI `acquire …`（除 login/logout），见"阶段 8 第三段"。
-- **下一步**：阶段 8 第四段（浏览器适配器 `adapters/browser.py`、出版商规则、`acquire login/logout/status`，末尾征得用户同意后手工冒烟）。P06 异体系判 support 偏松留作后续改进，不阻塞。
+- **阶段 8 第四段**（2026-12-07）：`adapters/browser.py`（纯函数 + `EdgeSession`）、出版商规则初版 7 家（未校准）、`acquire login/logout/status`；**手工冒烟待做**，见"阶段 8 第四段"。
+- **下一步**：阶段 8 第五段（REST 与 MCP，第 9 节）；第四段的手工冒烟可在用户在场时单独补做，或并入第 11 节验收。P06 异体系判 support 偏松留作后续改进，不阻塞。
 
 ## 待用户决定
 
@@ -64,6 +65,27 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 8 第四段（架构档指挥执行子代理，2026-12-07）
+
+**提交**（Sonnet 写代码、Haiku 写虚构 HTML，架构档审 diff 后提交）：`5098b0e` tests（`tests/fixtures/browser/` 12 个虚构页面 + README）；`483e1a3` adapters（`browser.py` 纯函数 `parse_rules`/`load_rules`/`match_rule`/`detect_challenge`/`extract_pdf_meta`/`classify_denied`/`prepare_profile`/`find_edge`/`playwright_installed`/`clean_url`，`EdgeSession` 专用线程、持久化配置目录、`headless=False`，整类 `pragma: no cover`；`adapters/data/publisher_rules.yaml` 8 条规则覆盖 7 家，全部 `calibrated: false`，已确认进 wheel）；`62bccf4` acquire（online 装配构造 `EdgeSession` 不启动、`close()` 关浏览器；`AcquireStatus` 加 `playwright_installed`、`edge_path`；`open_login`、`plan_logout`/`apply_logout`；`Library.browser_dir` 与 `remove_browser_session()`；CLI `acquire login [--url]`、`acquire logout [--apply]`）。新测试 43 个；全量 1574 passed、1 skipped，ruff、format、pyright 无报错。测试不 import playwright、不开浏览器。
+
+架构档审阅时改：playwright/Edge 缺失的提示只在 `acquire.institutional = true` 时出现（字段照报）。
+
+子代理留下的待定，架构档裁决：
+1. `JobHandleLike` 只有 `check_cancelled`，`fetch_pdf` 用 `getattr(job, "log", None)` 写日志。**接受**；第五段若改协议再统一。
+2. Springer Nature 拆成两条规则（nature.com 只走 meta，link.springer.com 有模板）。**接受**。
+3. 各家 `denied_markers`、`click_selectors`、`login_markers` 按记忆写，无真实页面佐证。**接受**，第 11 节验收校准用到的那家。
+4. 付费页常带 `citation_pdf_url`，先当"有 PDF 入口"；取 PDF 全部失败后以 `has_pdf_entry=False` 重判拒绝标记，命中返回 `login_required`/`no_access`，不进手动下载等待。**接受**。
+5. `detect_challenge`：页面带 `citation_*` 元数据时只认 Cloudflare 专有特征，忽略验证码控件与 iframe；`data-size=invisible` 控件忽略。**接受**（防正常文章页的不可见验证码徽标误判）。
+6. `apply_logout` 删除后重建空目录；`plan_logout.files` 是有用的数字。**接受**。
+7. `acquire login --json` 与非 tty 不阻塞。**接受**。
+8. `close()` 可重复调用，logout 后 `ctx.close()` 再关一次无副作用。**接受**。
+9. 点击路线、手动下载接住只有逻辑审阅，未在真实 Edge 上验证。留给冒烟。
+
+**冒烟待做**（规格 12 第 4 段，需用户在场）：`acquire login` 打开窗口、用户登录、对用户指定 DOI 跑 `fetch_pdf`（不入库）。要重点看：持久化配置目录关窗后再开，学校统一认证的会话 cookie 是否还在（若只是会话期 cookie，`acquire login` 与 `acquire run` 分两个进程会掉登录，需架构档改流程）。
+
+踩的坑：无。
 
 ### 阶段 8 第三段（架构档指挥执行子代理，2026-12-07）
 
