@@ -1,0 +1,70 @@
+# 出版商规则（规格 08 第 7.5 节）。
+# 全部「未校准」：下面的选择器与标记按公开页面结构推测，第 11 节验收时逐家校准，
+# 校准过的那条把 calibrated 改为 true。规则错误会触发风控，改规则要发版，不让用户改。
+# 规则未覆盖的主机只尝试 meta（页面声明的 citation_pdf_url）。
+# 字段：hosts 为主机或其父域；pdf_url_template 必须含 {doi}，没把握就留 null；
+# click_selectors 每个最多点一次；login_markers 必须同时出现在 denied_markers 里。
+
+- name: ACS
+  hosts: [pubs.acs.org]
+  pdf_url_template: "https://pubs.acs.org/doi/pdf/{doi}"
+  click_selectors: ["a[href*='/doi/pdf/']"]
+  denied_markers: ["Log in to access", "Purchase PDF"]
+  login_markers: ["Log in to access"]
+  calibrated: false
+
+- name: Wiley
+  hosts: [onlinelibrary.wiley.com]
+  pdf_url_template: "https://onlinelibrary.wiley.com/doi/pdfdirect/{doi}"
+  click_selectors: ["a[href*='/doi/pdf/']"]
+  denied_markers: ["Get access", "Log in to Wiley Online Library", "Institutional Login"]
+  login_markers: ["Log in to Wiley Online Library"]
+  calibrated: false
+
+- name: Elsevier
+  hosts: [sciencedirect.com]
+  pdf_url_template: null
+  click_selectors: ["a[href*='/pdfft']"]
+  denied_markers: ["Get Access", "Purchase PDF", "Access through your organization", "Sign in to access"]
+  login_markers: ["Sign in to access"]
+  calibrated: false
+
+- name: Springer Nature (Nature)
+  hosts: [nature.com]
+  pdf_url_template: null
+  click_selectors: ["a[data-track-action='download pdf']"]
+  denied_markers: ["Access through your institution", "Subscribe to this journal", "Log in to access"]
+  login_markers: ["Log in to access"]
+  calibrated: false
+
+- name: Springer Nature (SpringerLink)
+  hosts: [link.springer.com]
+  pdf_url_template: "https://link.springer.com/content/pdf/{doi}.pdf"
+  click_selectors: ["a[data-track-action='download pdf']"]
+  denied_markers: ["Access through your institution", "Buy article PDF", "Log in to access"]
+  login_markers: ["Log in to access"]
+  calibrated: false
+
+- name: RSC
+  hosts: [pubs.rsc.org]
+  pdf_url_template: null
+  click_selectors: ["a[href*='articlepdf']"]
+  denied_markers: ["Get access", "Log in via your institution", "Buy this article"]
+  login_markers: ["Log in via your institution"]
+  calibrated: false
+
+- name: AAAS
+  hosts: [science.org]
+  pdf_url_template: "https://www.science.org/doi/pdf/{doi}"
+  click_selectors: ["a[href*='/doi/pdf/']"]
+  denied_markers: ["Check access", "Log in to get access", "Purchase access"]
+  login_markers: ["Log in to get access"]
+  calibrated: false
+
+- name: Cell Press
+  hosts: [cell.com]
+  pdf_url_template: null
+  click_selectors: ["a[href*='/pdf/']"]
+  denied_markers: ["Get Access", "Log in to access", "Purchase"]
+  login_markers: ["Log in to access"]
+  calibrated: false
