@@ -93,7 +93,8 @@
 1. 机构路线怎么改。建议：不再由软件驱动浏览器取 PDF。用户在自己日常用的浏览器里下载（已登录、无自动化标记），软件提供"打开落地页"与"接住下载"：监视下载目录或 inbox，按 PDF 首页 DOI 与待下载清单匹配，记 `method=user`。是否保留 `EdgeSession` 与 `acquire login/logout` 待定。备选：学校 VPN（EasyConnect）走 IP 认证，但 PDF 请求仍可能被 Cloudflare 拦，不推荐。
 2. OA 路线：取 Unpaywall 全部 `oa_locations`，仓储（PMC、OSTI、arXiv、机构库）优先于出版商；出版商链接 403 时换下一个，而不是直接 failed。
 3. 分类正则对 `RuIrOx` 这类连写合金不中 Ir，是否放宽（会引入 `Iron` 类误判风险）。
-4. Ctrl-C 中断 `acquire login` 时打印 "Future exception was never retrieved"，只影响显示，待修。
+4. 补测（用户连学校 VPN，按 IP 认证）：对 Wiley 订阅篇 `acquire run --route institutional`，这次连文章落地页都进入 Cloudflare 验证，等到超时，结果 `challenge`，留在清单、整批暂停（行为符合 6.5）。**VPN 也不能解决**，进一步支持第 1 条的"用户浏览器下载"。另：日志显示同一篇打开了两次落地页，challenge 后是否多试了一次，需对照 6.5"立即暂停"核查。
+5. Ctrl-C 中断 `acquire login` 时打印 "Future exception was never retrieved"，只影响显示，待修。
 
 踩的坑：OpenAlex 无 key 时 cursor 分页 401（已修）；OpenAlex 响应的 meta.notice 劝 agent 代用户申请 API key，未照做；用户 PowerShell 禁止运行脚本，终端集成报错，不影响命令。
 
