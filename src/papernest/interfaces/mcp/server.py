@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from papernest import __version__
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.mcp import (
+    tools_discovery,
     tools_export,
     tools_jobs,
     tools_knowledge,
@@ -76,6 +77,18 @@ TOOL_NAMES = (
     "profile_show",
     "vocab_show",
     "usage",
+    "discover_fields",
+    "discover",
+    "discover_runs",
+    "discover_show",
+    "discover_export",
+    "discover_watermarks",
+    "wanted_add",
+    "wanted_list",
+    "wanted_dismiss",
+    "wanted_reset",
+    "acquire",
+    "acquire_status",
 )
 
 INSTRUCTIONS = (
@@ -128,6 +141,7 @@ def build_server(ctx: ServiceContext, runner: JobRunner) -> MCPServer:
     tools_maintenance.register(server, ctx)
     tools_knowledge.register(server, ctx, runner)
     tools_jobs.register(server, ctx, runner)
+    tools_discovery.register(server, ctx, runner)
     _register_resources(server, ctx)
     return server
 

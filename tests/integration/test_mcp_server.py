@@ -25,6 +25,9 @@ SPEC_TOOLS = {
     "config_library_show", "profile_show", "vocab_show", "usage",
     "cite", "topic_digest", "topic_draft", "topic_list", "topic_show", "topic_check", "topic_save",
     "topic_docx", "paper_regenerate", "perf_extract", "perf_query",
+    "discover_fields", "discover", "discover_runs", "discover_show", "discover_export",
+    "discover_watermarks", "wanted_add", "wanted_list", "wanted_dismiss", "wanted_reset",
+    "acquire", "acquire_status",
 }  # fmt: skip
 
 
