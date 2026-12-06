@@ -12,6 +12,7 @@ import time
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from dataclasses import dataclass
 from types import FrameType, TracebackType
 from typing import Any, Protocol
@@ -377,6 +378,15 @@ def _execute(
         # 任务已被别处标成终态（如 mark_stale_jobs_interrupted）：以那边为准
 
 
+# 工作线程里正在执行任务的 JobRunner；入口层的包装任务据此在任务完成时再提交后续任务
+# （如下载完成后提交入库）。服务层自己不依赖执行器，前台运行时为 None。
+_CURRENT_RUNNER: ContextVar[JobRunner | None] = ContextVar("papernest_current_runner", default=None)
+
+
+def current_runner() -> JobRunner | None:
+    return _CURRENT_RUNNER.get()
+
+
 class JobRunner:
     """后台执行器：API 进程里一个实例（阶段 6 使用）。
 
@@ -465,6 +475,7 @@ class JobRunner:
         with self._lock:
             self._queued.discard(record.id)
         ctx: ServiceContext | None = None
+        token = _CURRENT_RUNNER.set(self)
         try:
             if event.is_set():
                 # 排队时就被取消：cancel() 已写了状态，这里不再启动
@@ -472,6 +483,7 @@ class JobRunner:
             ctx = self._factory()
             _execute(ctx, record, cancel_event=event, heartbeat_interval=self._heartbeat_interval)
         finally:
+            _CURRENT_RUNNER.reset(token)
             if ctx is not None:
                 ctx.close()
             with self._lock:
