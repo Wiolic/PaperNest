@@ -21,7 +21,8 @@
 - **阶段 7 第七段**（2026-12-05，用户在场）：cite 检索按词匹配、P07 中英关键词、P06 核心主张判 support；`performance.csv` 加 `sample`/`sample_role`。复跑第 1 项通过；第 3 项在正确论点判 support 4/10（原 0/10），support 偏松，用户判断可用。**阶段 7 已完成**（2026-12-05，用户在场），见"阶段 7 第七段"。
 - **阶段 8 第三段**（2026-12-07）：合并 `stage8-seg2`；待下载清单、OA 下载、闸门与暂停、CLI `acquire …`（除 login/logout），见"阶段 8 第三段"。
 - **阶段 8 第四段**（2026-12-07）：`adapters/browser.py`（纯函数 + `EdgeSession`）、出版商规则初版 7 家（未校准）、`acquire login/logout/status`；**手工冒烟待做**，见"阶段 8 第四段"。
-- **下一步**：阶段 8 第五段（REST 与 MCP，第 9 节）；第四段的手工冒烟可在用户在场时单独补做，或并入第 11 节验收。P06 异体系判 support 偏松留作后续改进，不阻塞。
+- **阶段 8 第五段**（2026-12-07）：第 9 节 REST 18 条路由、MCP 12 个工具、三入口对照补齐；MCP 不能发起机构下载；第四段手工冒烟仍待做，见"阶段 8 第五段"。
+- **下一步**：阶段 8 ★ 验收（第 11 节，用户在场），开头先补第四段手工冒烟。P06 异体系判 support 偏松留作后续改进，不阻塞。
 
 ## 待用户决定
 
@@ -65,6 +66,26 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 8 第五段（架构档指挥执行子代理，2026-12-07）
+
+**提交**（Sonnet 写，架构档审 diff 后提交）：`789a656` jobs（`current_runner()`，ContextVar 记下工作线程里的 `JobRunner`）；`98d3b19` api（`routers/discovery.py`、`routers/acquire.py` 共 18 条路由；`interfaces/shared.py` 的 `install_acquire_ingest()` 用带自动入库的包装函数重新登记 "acquire" 任务，任务里先 `run_acquire`，有新文件就 `runner.submit("ingest", …)` 并回填 `ingest_job_id`，提交失败只改写 `ingest_hint`）；`b9a5105` mcp（`tools_discovery.py` 12 个工具，共 51 个）；`a53dbd3` 三入口对照。`/vocab/discovery` 由现有 `/vocab/{name}` 覆盖。新测试约 40 个；全量 1614 passed、1 skipped，ruff、format、pyright 无报错。
+
+子代理留下的待定，架构档裁决：
+1. MCP `wanted_add` 用平铺参数（`run_id`+`keys` 或 `dois`），REST 保留 `{from: …}` 判别联合。**接受**（SDK 函数签名写不了 `from`）。
+2. `wanted_dismiss`、`wanted_reset` 不加 `apply`。**接受**（可逆，不在 06 第 5.1 节清单）。
+3. `discover_export` 写 `exports/discovery/`，不加 `apply`。**接受**（与现有 `export` 工具一致）。
+4. `JobRunner` 加 ContextVar 钩子。**接受**；只供入口层用，服务层不得调用 `current_runner()`。
+5. 同名重新登记 "acquire" 是全局副作用。**暂接受**；CLI 前台无执行器，行为不变。若再出现"任务后接任务"，改成 `JobKind` 自带后置钩子。
+6. `POST /acquire/login` 返回 `{"opened": true}`。**接受**。
+7. 未知 `status` 由服务层校验，返回 422 invalid_argument。**接受**。
+8. `PUT /discovery/watermarks/{field}`、`DELETE /acquire/session` 的响应是 plan 与 result 的联合（OpenAPI oneOf）。**接受**；阶段 9 前端按 `apply` 分支取类型。
+
+另：`test_api_regression` 禁用词 "run" 改为按整段匹配（`/discovery/runs` 不是执行命令），exec/shell/command 仍按子串匹配。`job resume` 一个下载任务时，REST/MCP 进程会自动入库，CLI 不会。
+
+**冒烟仍待做**（第四段留下，用户本次未在场确认）：并入第 11 节验收开头做。
+
+踩的坑：无。
 
 ### 阶段 8 第四段（架构档指挥执行子代理，2026-12-07）
 
