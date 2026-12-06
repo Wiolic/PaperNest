@@ -65,7 +65,7 @@
    "url": "https://api.openalex.org/works",
    "params": {
     "per-page": "200",
-    "cursor": "*",
+    "page": "1",
     "filter": "primary_location.source.id:S100|S200,from_publication_date:2022-01-01,title_and_abstract.search:iridium oxygen evolution acidic,type:article|review"
    }
   },
@@ -73,8 +73,7 @@
    "status": 200,
    "json": {
     "meta": {
-     "count": 5,
-     "next_cursor": "CURSOR2"
+     "count": 5
     },
     "results": [
      {
@@ -225,7 +224,7 @@
    "url": "https://api.openalex.org/works",
    "params": {
     "per-page": "200",
-    "cursor": "CURSOR2",
+    "page": "2",
     "filter": "primary_location.source.id:S100|S200,from_publication_date:2022-01-01,title_and_abstract.search:iridium oxygen evolution acidic,type:article|review"
    }
   },
@@ -233,8 +232,7 @@
    "status": 200,
    "json": {
     "meta": {
-     "count": 5,
-     "next_cursor": null
+     "count": 5
     },
     "results": [
      {
@@ -347,8 +345,7 @@
    "status": 200,
    "json": {
     "meta": {
-     "count": 5,
-     "next_cursor": null
+     "count": 5
     },
     "results": []
    }
@@ -360,7 +357,7 @@
    "url": "https://api.openalex.org/works",
    "params": {
     "per-page": "200",
-    "cursor": "*",
+    "page": "1",
     "filter": "primary_location.source.id:S100,from_publication_date:2023-06-01,to_publication_date:2024-12-31",
     "search": "ruthenium oxide"
    }
@@ -369,8 +366,7 @@
    "status": 200,
    "json": {
     "meta": {
-     "count": 1,
-     "next_cursor": null
+     "count": 1
     },
     "results": [
      {
@@ -441,8 +437,7 @@
    "status": 200,
    "json": {
     "meta": {
-     "count": 1,
-     "next_cursor": null
+     "count": 1
     },
     "results": []
    }
@@ -454,7 +449,7 @@
    "url": "https://api.openalex.org/works",
    "params": {
     "per-page": "200",
-    "cursor": "*",
+    "page": "1",
     "filter": "primary_location.source.id:S200,from_publication_date:2025-01-01,title_and_abstract.search:acidic OER catalyst,type:article"
    }
   },
@@ -462,8 +457,7 @@
    "status": 200,
    "json": {
     "meta": {
-     "count": 0,
-     "next_cursor": null
+     "count": 0
     },
     "results": []
    }

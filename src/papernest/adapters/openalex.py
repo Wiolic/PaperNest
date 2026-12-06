@@ -183,17 +183,30 @@ class OpenAlexApi:
             search_scope=search_scope,
             work_types=work_types,
         )
-        cursor: str | None = "*"
-        while cursor:
-            params = {"per-page": "200", "cursor": cursor, **base}
+        # 不用 cursor 分页：无 API key 时 OpenAlex 对 cursor 第 2 页返回 401，page 分页正常。
+        # page 分页上限是 page * per_page <= 10000，取满 10000 条即停（更多命中需缩小检索式）。
+        per_page = 200
+        max_pages = 10000 // per_page
+        fetched = 0
+        for page in range(1, max_pages + 1):
+            params = {"per-page": str(per_page), "page": str(page), **base}
             res = self._http.get_json(f"{BASE}/works", self._params(params))
             data = res.data if isinstance(res.data, dict) else {}
-            for item in data.get("results") or []:
+            results = data.get("results") or []
+            for item in results:
                 work = to_work(item) if isinstance(item, dict) else None
                 if work is not None:
                     yield work
-            cursor = (data.get("meta") or {}).get("next_cursor")
-            if cursor and job is not None:
+            fetched += len(results)
+            count = (data.get("meta") or {}).get("count")
+            if not results:
+                return
+            if isinstance(count, int):
+                if fetched >= count:
+                    return
+            elif len(results) < per_page:
+                return
+            if page < max_pages and job is not None:
                 job.check_cancelled()
 
     def count_works(

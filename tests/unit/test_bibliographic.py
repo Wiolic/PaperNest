@@ -176,6 +176,40 @@ def test_openalex_iter_works_paginates_and_checks_cancel() -> None:
     assert works[1].doi is None and job.checks == 1
 
 
+def _page(n: int, count: int | None, start: int = 0) -> httpx.Response:
+    results = [
+        {"id": f"https://openalex.org/W{start + i}", "title": f"T{start + i}"} for i in range(n)
+    ]
+    meta = {} if count is None else {"count": count}
+    return httpx.Response(200, json={"meta": meta, "results": results})
+
+
+_KW = {"search": "x", "source_ids": ["S1"], "from_date": None, "to_date": None}
+
+
+def test_openalex_iter_works_uses_page_not_cursor() -> None:
+    tr = SequenceTransport([_page(200, 230), _page(30, 230, 200)])
+    job = _Job()
+    works = list(OpenAlexApi(client(tr)).iter_works(**_KW, job=job))  # type: ignore[arg-type]
+    assert len(works) == 230 and job.checks == 1
+    assert [r.url.params["page"] for r in tr.requests] == ["1", "2"]
+    assert all("cursor" not in r.url.params for r in tr.requests)
+
+
+def test_openalex_iter_works_short_page_without_count_stops() -> None:
+    tr = SequenceTransport([_page(200, None), _page(5, None, 200)])
+    works = list(OpenAlexApi(client(tr)).iter_works(**_KW))  # type: ignore[arg-type]
+    assert len(works) == 205 and len(tr.requests) == 2
+
+
+def test_openalex_iter_works_caps_at_10000() -> None:
+    tr = SequenceTransport([_page(200, 50000, i * 200) for i in range(60)])
+    job = _Job()
+    works = list(OpenAlexApi(client(tr)).iter_works(**_KW, job=job))  # type: ignore[arg-type]
+    assert len(works) == 10000 and len(tr.requests) == 50
+    assert job.checks == 49
+
+
 def test_openalex_sends_mailto() -> None:
     tr: ReplayTransport = load_replay("openalex")
     OpenAlexApi(client(tr), contact_email="someone@example.org").work_by_doi("10.5555/oa.2024.1")

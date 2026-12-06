@@ -116,7 +116,7 @@
    "url": "https://api.openalex.org/works",
    "params": {
     "per-page": "200",
-    "cursor": "*",
+    "page": "1",
     "filter": "primary_location.source.id:S42|S43,from_publication_date:2024-01-01,to_publication_date:2024-12-31",
     "search": "membrane"
    }
@@ -169,7 +169,7 @@
      }
     ],
     "meta": {
-     "next_cursor": "CUR2"
+     "count": 2
     }
    }
   }
@@ -180,7 +180,7 @@
    "url": "https://api.openalex.org/works",
    "params": {
     "per-page": "200",
-    "cursor": "CUR2",
+    "page": "2",
     "filter": "primary_location.source.id:S42|S43,from_publication_date:2024-01-01,to_publication_date:2024-12-31",
     "search": "membrane"
    }
@@ -222,7 +222,7 @@
      }
     ],
     "meta": {
-     "next_cursor": null
+     "count": 2
     }
    }
   }
