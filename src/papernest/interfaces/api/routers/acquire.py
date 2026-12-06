@@ -13,6 +13,7 @@ from papernest.interfaces.api.deps import CtxDep, RunnerDep
 from papernest.interfaces.api.schemas import JobAccepted
 from papernest.interfaces.shared import install_acquire_ingest
 from papernest.services import acquire as svc
+from papernest.services import acquire_assist as assist_svc
 from papernest.services import acquire_wanted as wanted_svc
 from papernest.services.acquire import (
     AcquireParams,
@@ -21,6 +22,7 @@ from papernest.services.acquire import (
     LogoutPlan,
     LogoutResult,
 )
+from papernest.services.acquire_assist import AssistParams, AssistPlan
 from papernest.services.acquire_wanted import WantedAddResult
 
 router = APIRouter(tags=["acquire"])
@@ -105,6 +107,18 @@ def plan(body: AcquireParams, ctx: CtxDep) -> AcquirePlan:
 @router.post("/acquire", response_model=JobAccepted, status_code=202)
 def start_acquire(body: AcquireParams, runner: RunnerDep, response: Response) -> JobAccepted:
     job_id = runner.submit("acquire", body.model_dump(mode="json"))
+    response.headers["Location"] = f"/api/v1/jobs/{job_id}"
+    return JobAccepted(job_id=job_id)
+
+
+@router.post("/acquire/assist/plan", response_model=AssistPlan)
+def assist_plan(body: AssistParams, ctx: CtxDep) -> AssistPlan:
+    return assist_svc.plan_assist(ctx, body)
+
+
+@router.post("/acquire/assist", response_model=JobAccepted, status_code=202)
+def start_assist(body: AssistParams, runner: RunnerDep, response: Response) -> JobAccepted:
+    job_id = runner.submit("acquire_assist", body.model_dump(mode="json"))
     response.headers["Location"] = f"/api/v1/jobs/{job_id}"
     return JobAccepted(job_id=job_id)
 

@@ -254,3 +254,56 @@ def test_rate_limited_maps_to_429(client: TestClient, monkeypatch: pytest.Monkey
     resp = client.post("/api/v1/acquire/plan", json={})
     assert resp.status_code == 429
     assert resp.json()["error"]["code"] == "rate_limited"
+
+
+# ---- 协助下载（规格 08 第 13.2 节） ----
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    monkeypatch.setattr("papernest.adapters.desktop.open_url", seen.append)
+    return seen
+
+
+def test_assist_plan(client: TestClient, tmp_path: Path) -> None:
+    _add_doi(client, DOI)
+    resp = client.post("/api/v1/acquire/assist/plan", json={"watch_dir": str(tmp_path)})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["items"][0]["landing_url"] == f"https://doi.org/{DOI}"
+    assert body["watch_dir"] == str(tmp_path) and body["skipped"] == []
+    assert client.get("/api/v1/wanted").json()[0]["status"] == "wanted"  # 预览不动清单
+    assert client.post("/api/v1/acquire/assist/plan", json={"tabs": 0}).status_code == 422
+
+
+def test_assist_job_fills_ingest_job_id(
+    client: TestClient, app: FastAPI, tmp_path: Path, opened: list[str]
+) -> None:
+    _add_doi(client, DOI)
+    dl = tmp_path / "dl"
+    dl.mkdir()
+    (dl / "got.pdf").write_bytes(pdf_for(DOI, TITLE))
+    resp = client.post("/api/v1/acquire/assist", json={"watch_dir": str(dl), "timeout_minutes": 1})
+    assert resp.status_code == 202, resp.text
+    job_id = resp.json()["job_id"]
+    assert resp.headers["location"] == f"/api/v1/jobs/{job_id}"
+    job = _wait(client, job_id)
+    assert job["kind"] == "acquire_assist" and job["status"] == "succeeded", job
+    result = job["result"]
+    assert result["caught"] == 1 and result["ingest_ready"] is True
+    ing_id = result["ingest_job_id"]
+    assert ing_id and client.get(f"/api/v1/jobs/{ing_id}").json()["kind"] == "ingest"
+    _wait(client, ing_id)
+    assert opened == [f"https://doi.org/{DOI}"]
+    assert (dl / "got.pdf").exists()
+
+
+def test_assist_missing_watch_dir_fails_job(
+    client: TestClient, tmp_path: Path, opened: list[str]
+) -> None:
+    _add_doi(client, DOI)
+    resp = client.post("/api/v1/acquire/assist", json={"watch_dir": str(tmp_path / "nope")})
+    job = _wait(client, resp.json()["job_id"])
+    assert job["status"] == "failed" and job["error"]["code"] == "invalid_argument"
+    assert opened == []

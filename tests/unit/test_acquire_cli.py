@@ -138,3 +138,56 @@ def test_status_and_job_resume_render(small_lib_path: Path) -> None:
     code, out, _ = run(small_lib_path, "acquire", "run", "--apply", "--json")
     result = j(out)["report"]
     assert "下载成功 1" in _render_resumed("acquire", result)
+
+
+# ---- 协助下载（规格 08 第 13.2 节） ----
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    monkeypatch.setattr("papernest.adapters.desktop.open_url", seen.append)
+    return seen
+
+
+def test_assist_preview_then_apply(small_lib_path: Path, tmp_path: Path, opened: list[str]) -> None:
+    dl = tmp_path / "dl"
+    dl.mkdir()
+    run(small_lib_path, "acquire", "add", "--doi", DOI)
+    code, out, err = run(small_lib_path, "acquire", "assist", "--watch-dir", str(dl))
+    assert code == 0, (out, err)
+    assert f"https://doi.org/{DOI}" in out and str(dl) in out and "加 --apply" in out
+    assert opened == []  # 预览不开浏览器
+    code, out, _ = run(small_lib_path, "acquire", "assist", "--watch-dir", str(dl), "--json")
+    assert j(out)["items"][0]["doi"] == DOI
+
+    (dl / "paper.pdf").write_bytes(pdf_for(DOI))
+    code, out, err = run(
+        small_lib_path, "acquire", "assist", "--watch-dir", str(dl), "--apply", "--timeout", "1"
+    )
+    assert code == 0, (out, err)
+    assert "接住 1 篇" in out and "设置密钥" in out  # 没有密钥：不自动入库
+    assert opened == [f"https://doi.org/{DOI}"]
+    assert (dl / "paper.pdf").exists()  # 下载目录的原文件不动
+    code, out, _ = run(small_lib_path, "acquire", "list", "--json")
+    assert j(out)[0]["status"] == "downloaded"
+
+
+def test_assist_bad_args_and_missing_dir(
+    small_lib_path: Path, tmp_path: Path, opened: list[str]
+) -> None:
+    code, out, _ = run(small_lib_path, "acquire", "assist", "--tabs", "0", "--json")
+    assert code == 1 and j(out)["error"]["code"] == "invalid_argument"
+    run(small_lib_path, "acquire", "add", "--doi", DOI)
+    code, out, err = run(
+        small_lib_path, "acquire", "assist", "--watch-dir", str(tmp_path / "nope"), "--apply"
+    )
+    assert code == 1 and "监视目录不存在" in err
+    assert opened == []
+
+
+def test_status_shows_watch_dir(small_lib_path: Path, tmp_path: Path) -> None:
+    code, out, _ = run(small_lib_path, "acquire", "status")
+    assert code == 0 and "watch_dir：" in out
+    code, out, _ = run(small_lib_path, "acquire", "status", "--json")
+    assert "watch_dir_exists" in j(out)

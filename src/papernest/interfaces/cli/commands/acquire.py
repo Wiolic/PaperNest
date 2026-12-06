@@ -25,6 +25,7 @@ from papernest.interfaces.cli.commands._common import (
 )
 from papernest.interfaces.cli.commands.ingest import _finish, _job_json, _render_report
 from papernest.services import acquire as svc
+from papernest.services import acquire_assist as assist_svc
 from papernest.services.ingest import IngestParams, IngestReport
 from papernest.services.jobs import run_foreground
 
@@ -186,7 +187,9 @@ def acquire_reset(
         )
 
 
-def _ingest_after(sc: Any, rec_result: svc.AcquireResult, as_json: bool) -> Any:
+def _ingest_after(
+    sc: Any, rec_result: svc.AcquireResult | assist_svc.AssistResult, as_json: bool
+) -> Any:
     params = IngestParams(sources=[Path(p) for p in rec_result.ingest_sources])
     return run_foreground(sc, "ingest", params.model_dump(mode="json"), console=not as_json)
 
@@ -229,21 +232,105 @@ def acquire_run(
             _finish(rec, as_json, "")
             return
         result = svc.AcquireResult.model_validate(rec.result)
-        text = "\n".join(result_lines(result))
-        ing = _ingest_after(sc, result, as_json) if result.ingest_ready else None
-        if as_json:
-            doc = _job_json(rec)
-            doc["ingest"] = _job_json(ing) if ing is not None else None
-            typer.echo(_dump(doc))
+        _finish_with_ingest(sc, rec, result, result_lines(result), as_json)
+
+
+def _finish_with_ingest(
+    sc: Any,
+    rec: Any,
+    result: svc.AcquireResult | assist_svc.AssistResult,
+    lines: list[str],
+    as_json: bool,
+) -> None:
+    """输出任务结果；有新文件且有密钥时接着前台跑入库（acquire run 与 acquire assist 共用）。"""
+    text = "\n".join(lines)
+    ing = _ingest_after(sc, result, as_json) if result.ingest_ready else None
+    if as_json:
+        doc = _job_json(rec)
+        doc["ingest"] = _job_json(ing) if ing is not None else None
+        typer.echo(_dump(doc))
+    else:
+        typer.echo(text)
+        if ing is not None and ing.result:
+            typer.echo(_render_report(IngestReport.model_validate(ing.result)))
+    if ing is not None and ing.status != "succeeded":
+        if not as_json:
+            msg = (ing.error or {}).get("message", "入库任务未完成")
+            typer.echo(f"错误：{msg}", err=True)
+        raise typer.Exit(1)
+
+
+def assist_plan_lines(plan: assist_svc.AssistPlan) -> list[str]:
+    lines = [f"共 {len(plan.items)} 篇；监视目录：{plan.watch_dir}"]
+    lines += [f"  {i.title or i.doi}  {i.landing_url}" for i in plan.items]
+    lines += [f"  跳过 {x}" for x in plan.skipped]
+    lines += [f"警告：{w}" for w in plan.warnings]
+    return lines
+
+
+def assist_result_lines(r: assist_svc.AssistResult) -> list[str]:
+    lines = [f"接住 {r.caught} 篇，没接住 {r.left} 篇；监视目录：{r.watch_dir}"]
+    for i in r.items:
+        if i.status == "caught":
+            lines.append(f"  [已接住] {i.wanted_id}  {i.file} → {i.inbox_path}")
         else:
-            typer.echo(text)
-            if ing is not None and ing.result:
-                typer.echo(_render_report(IngestReport.model_validate(ing.result)))
-        if ing is not None and ing.status != "succeeded":
-            if not as_json:
-                msg = (ing.error or {}).get("message", "入库任务未完成")
-                typer.echo(f"错误：{msg}", err=True)
-            raise typer.Exit(1)
+            lines.append(f"  [没接住] {i.wanted_id}")
+    if r.unmatched_files:
+        lines.append("下载目录里对不上清单的 PDF（原样未动）：")
+        lines += [f"  {f}" for f in r.unmatched_files]
+    lines += [f"警告：{w}" for w in r.warnings]
+    if r.ingest_hint:
+        lines.append(r.ingest_hint)
+    return lines
+
+
+@acquire_app.command("assist")
+def acquire_assist(
+    ctx: typer.Context,
+    ids: IdsArg = None,
+    watch_dir: Annotated[
+        str | None,
+        typer.Option(
+            "--watch-dir", help="监视的下载目录；缺省读配置 watch_dir，再缺省 ~/Downloads"
+        ),
+    ] = None,
+    tabs: Annotated[int, typer.Option("--tabs", help="同时打开的落地页数（1-10）")] = 3,
+    timeout: Annotated[int, typer.Option("--timeout", help="最长等待分钟数（1-240）")] = 30,
+    no_ingest: Annotated[bool, typer.Option("--no-ingest", help="接住后不自动入库")] = False,
+    apply: Annotated[bool, typer.Option("--apply", help="开始协助；缺省只输出预览")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """在你自己的浏览器里下载，软件按 DOI 接住（缺省只预览；`--apply` 前台运行，Ctrl-C 结束）。"""
+    with _guard(as_json), _context(ctx, library, "online") as sc:
+        try:
+            params = assist_svc.AssistParams(
+                wanted_ids=ids or [],
+                watch_dir=watch_dir,
+                tabs=tabs,
+                timeout_minutes=timeout,
+                ingest_after=not no_ingest,
+            )
+        except ValueError as e:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "--tabs 须在 1-10，--timeout 须在 1-240"
+            ) from e
+        if not apply:
+            plan = assist_svc.plan_assist(sc, params)
+            _emit(
+                plan,
+                as_json,
+                lambda: "\n".join([*assist_plan_lines(plan), "（预览；加 --apply 开始）"]),
+            )
+            return
+        rec = run_foreground(
+            sc, "acquire_assist", params.model_dump(mode="json"), console=not as_json
+        )
+        if rec.status != "succeeded" or not rec.result:
+            _finish(rec, as_json, "")
+            return
+        result = assist_svc.AssistResult.model_validate(rec.result)
+        _finish_with_ingest(sc, rec, result, assist_result_lines(result), as_json)
 
 
 @acquire_app.command("status")
@@ -262,6 +349,7 @@ def acquire_status(
                 f"Edge：{st.edge_path or '未找到'}",
                 f"今日机构请求 {st.today_institutional}/{st.daily_limit}；"
                 f"开放获取下载 {st.today_oa}",
+                f"watch_dir：{st.watch_dir}（{'存在' if st.watch_dir_exists else '不存在'}）",
                 f"最近一次机构请求：{st.last_institutional_at or '无'}",
                 "清单："
                 + ("、".join(f"{k} {v}" for k, v in sorted(st.wanted_counts.items())) or "空"),

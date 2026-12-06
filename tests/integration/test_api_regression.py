@@ -62,6 +62,8 @@ ALLOWED: set[tuple[str, str]] = {
     ("POST", "/api/v1/wanted/reset"),
     ("POST", "/api/v1/acquire/plan"),
     ("POST", "/api/v1/acquire"),
+    ("POST", "/api/v1/acquire/assist/plan"),
+    ("POST", "/api/v1/acquire/assist"),
     ("GET", "/api/v1/acquire/status"),
     ("POST", "/api/v1/acquire/login"),
     ("DELETE", "/api/v1/acquire/session"),

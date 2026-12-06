@@ -241,6 +241,18 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("acquire.plan", ("acquire", "run"), [("POST", "/api/v1/acquire/plan")], ["acquire"]),
     ("acquire.run", ("acquire", "run"), [("POST", "/api/v1/acquire")], ["acquire"]),
     (
+        "acquire.assist.plan",
+        ("acquire", "assist"),
+        [("POST", "/api/v1/acquire/assist/plan")],
+        [],
+    ),
+    (
+        "acquire.assist",
+        ("acquire", "assist"),
+        [("POST", "/api/v1/acquire/assist")],
+        [],
+    ),
+    (
         "acquire.status",
         ("acquire", "status"),
         [("GET", "/api/v1/acquire/status")],
