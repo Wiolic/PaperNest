@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import threading
 from collections.abc import Callable, Sequence
@@ -80,6 +81,7 @@ __all__ = [
     "run_ingest",
 ]
 
+_log = logging.getLogger(__name__)
 _CREDENTIAL_CODES = CREDENTIAL_CODES
 # pdfium 不是线程安全的；文字抽取串行化，耗时的 LLM 调用仍然并行
 _PDF_LOCK = threading.Lock()
@@ -516,7 +518,20 @@ def run_ingest(ctx: ServiceContext, params: IngestParams, job: JobHandle) -> Ing
         ctx.llm = real_llm
     builder.report.llm_calls = counting.calls
     builder.report.llm_repair_rounds = counting.repair_rounds
+    _reconcile_wanted_quietly(ctx, job)
     return builder.report
+
+
+def _reconcile_wanted_quietly(ctx: ServiceContext, job: JobHandle) -> None:
+    """入库结束后回写待下载清单（规格 08 第 5.4 节）；出错只记日志，不影响入库结果。"""
+    try:
+        # 函数内 import：acquire 依赖本模块的 add_to_inbox，顶层互相 import 会成环
+        from papernest.services.acquire import reconcile_wanted
+
+        reconcile_wanted(ctx)
+    except Exception as e:  # noqa: BLE001 - 回写失败不能让已完成的入库失败
+        _log.warning("待下载清单回写失败", exc_info=True)
+        job.log(f"待下载清单回写失败（入库结果不受影响）：{type(e).__name__}")
 
 
 register(JobKind(name="ingest", params_model=IngestParams, fn=run_ingest, resumable=True))
@@ -569,10 +584,32 @@ def max_upload_bytes(ctx: ServiceContext) -> int:
     return ctx.library.config.ingest.max_upload_mb * 1024 * 1024
 
 
-def add_to_inbox(ctx: ServiceContext, filename: str, data: bytes) -> Path:
-    """把上传的文件放进 inbox/：文件名净化、相同内容不重复写、同名不同内容加 (2)、(3)。"""
+def _safe_subdir(subdir: str) -> Path:
+    """inbox 下的相对子目录；绝对路径、盘符、`..` 与非法字符一律拒绝。"""
+    parts = [p for p in re.split(r"[\\/]", subdir) if p not in ("", ".")]
+    bad = (
+        not parts
+        or subdir.startswith(("/", "\\"))
+        or re.match(r"^[A-Za-z]:", subdir) is not None
+        or any(p == ".." or _BAD_CHARS.search(p) or p != p.strip(" .") for p in parts)
+    )
+    if bad:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, f"inbox 子目录不合法：{subdir!r}", {"subdir": subdir}
+        )
+    return Path(*parts)
+
+
+def add_to_inbox(
+    ctx: ServiceContext, filename: str, data: bytes, *, subdir: str | None = None
+) -> Path:
+    """把文件放进 inbox/（或其下的 `subdir`）：文件名净化、不重复写、同名加 (2)、(3)。
+
+    "相同内容"的判定始终扫整个 inbox，不限于 `subdir`；命中时返回已有文件的路径。
+    """
     lib = ctx.library
     inbox = lib.root / "inbox"
+    folder = inbox if subdir is None else inbox / _safe_subdir(subdir)
     name = sanitize_filename(filename, data)
     digest = hashlib.sha256(data).hexdigest()
     with lib.write_lock():
@@ -587,10 +624,10 @@ def add_to_inbox(ctx: ServiceContext, filename: str, data: bytes) -> Path:
         stem, dot, ext = name.rpartition(".")
         if not dot:
             stem, ext = name, ""
-        target = inbox / name
+        target = folder / name
         n = 2
         while target.exists():
-            target = inbox / (f"{stem} ({n})" + (f".{ext}" if ext else ""))
+            target = folder / (f"{stem} ({n})" + (f".{ext}" if ext else ""))
             n += 1
         lib.atomic_write(target, data)
     return target

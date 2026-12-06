@@ -90,10 +90,26 @@ def test_crossref_network_failure_propagates() -> None:
     assert ei.value.code == ErrorCode.EXTERNAL_SERVICE
 
 
-def test_doi_normalization_for_candidates() -> None:
+def test_doi_normalization_for_candidates(small_lib_path: Path) -> None:
     w = OpenAlexApi(client(load_replay("openalex"))).work_by_doi("10.5555/oa.2024.1")
     assert w is not None and w.doi == "10.5555/oa.2024.1"
     assert normalize_doi("https://doi.org/10.5555/OA.2024.1.") == "10.5555/oa.2024.1"
+    # 贴 DOI 列表（规格 08 第 5.3 节）：前缀、尾标点、URL 编码都归一到同一个 DOI
+    from papernest.services.acquire import wanted_from_dois
+    from papernest.services.context import ServiceContext
+
+    ctx = ServiceContext.open(small_lib_path)
+    res = wanted_from_dois(
+        ctx,
+        [
+            "https://doi.org/10.5555/OA.2024.1.",
+            "doi:10.5555/oa.2024.1,",
+            "10.5555%2Foa.2024.1",
+            "10.5555/b.2)",
+        ],
+    )
+    assert [x.doi for x in res.added] == ["10.5555/oa.2024.1", "10.5555/b.2"]
+    assert res.invalid == []
 
 
 def test_openalex_work_conversion() -> None:
