@@ -1,0 +1,138 @@
+[
+  {
+    "input": "10.1021/jacs.1c01234",
+    "expected": "10.1021/jacs.1c01234"
+  },
+  {
+    "input": "https://doi.org/10.1021/JACS.1c01234",
+    "expected": "10.1021/jacs.1c01234"
+  },
+  {
+    "input": "http://dx.doi.org/10.1002/Adma.202100001.",
+    "expected": "10.1002/adma.202100001"
+  },
+  {
+    "input": "doi:10.1038/s41586-020-2649-2",
+    "expected": "10.1038/s41586-020-2649-2"
+  },
+  {
+    "input": "DOI 10.1016/S0000-0000(00)00000-0",
+    "expected": "10.1016/s0000-0000(00)00000-0"
+  },
+  {
+    "input": "doi.org/10.1000/abc%2Fdef",
+    "expected": "10.1000/abc/def"
+  },
+  {
+    "input": "10.1000/a%20b",
+    "expected": "10.1000/a b"
+  },
+  {
+    "input": "  <10.1000/XYZ>  ",
+    "expected": "10.1000/xyz"
+  },
+  {
+    "input": "\"10.1000/xyz\"",
+    "expected": "10.1000/xyz"
+  },
+  {
+    "input": "10.1000/xyz)",
+    "expected": "10.1000/xyz"
+  },
+  {
+    "input": "10.1000/(xyz)",
+    "expected": "10.1000/(xyz)"
+  },
+  {
+    "input": "10.1000/[xyz]]",
+    "expected": "10.1000/[xyz]"
+  },
+  {
+    "input": "10.1000/xyz;",
+    "expected": "10.1000/xyz"
+  },
+  {
+    "input": "10.1000/xyz.,:",
+    "expected": "10.1000/xyz"
+  },
+  {
+    "input": "https://doi.org/doi:10.1000/xyz",
+    "expected": "10.1000/xyz"
+  },
+  {
+    "input": "DOI: 10.1000/ABC",
+    "expected": "10.1000/abc"
+  },
+  {
+    "input": "10.1000/caf%C3%A9",
+    "expected": "10.1000/café"
+  },
+  {
+    "input": "10.1000/bad%E9",
+    "expected": "10.1000/bad�"
+  },
+  {
+    "input": "10.1000/%zz",
+    "expected": "10.1000/%zz"
+  },
+  {
+    "input": "",
+    "expected": null
+  },
+  {
+    "input": "n/a",
+    "expected": null
+  },
+  {
+    "input": "N/A",
+    "expected": null
+  },
+  {
+    "input": "unknown",
+    "expected": null
+  },
+  {
+    "input": "None",
+    "expected": null
+  },
+  {
+    "input": "null",
+    "expected": null
+  },
+  {
+    "input": "na",
+    "expected": null
+  },
+  {
+    "input": "not available",
+    "expected": null
+  },
+  {
+    "input": "'unknown'",
+    "expected": null
+  },
+  {
+    "input": "   ",
+    "expected": null
+  },
+  {
+    "input": "doi:",
+    "expected": null
+  },
+  {
+    "input": "https://doi.org/",
+    "expected": null
+  },
+  {
+    "input": "10.1002/(SICI)1521-3773(19980504)37:8<1015::AID-ANIE1015>3.0.CO;2-A",
+    "expected": "10.1002/(sici)1521-3773(19980504)37:8<1015::aid-anie1015>3.0.co;2-a"
+  },
+  {
+    "input": "10.1000/a.b.",
+    "expected": "10.1000/a.b"
+  },
+  {
+    "input": "10.1000/xyz/",
+    "expected": "10.1000/xyz/"
+  }
+]
