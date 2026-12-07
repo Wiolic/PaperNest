@@ -52,6 +52,17 @@ def test_classify_category_no_substring_false_positive() -> None:
     assert classify("Platinum nanoparticles", None, RULES, "title") == "Unclear"
 
 
+def test_classify_fused_alloy_formulas() -> None:
+    assert classify("RuIrOx nanoparticles", None, RULES, "title") == "Ir-Ru-mixed"
+    assert classify("IrRuOx for OER", None, RULES, "title") == "Ir-Ru-mixed"
+    assert classify("Ru0.5Ir0.5O2 solid solution", None, RULES, "title") == "Ir-Ru-mixed"
+    assert classify("NiIrOx catalyst", None, RULES, "title") == "Ir-based"
+    assert classify("CoRuOx catalyst", None, RULES, "title") == "Ru-based"
+    # 拆不成元素序列的词仍不中
+    for t in ("Iron", "Irradiation", "Irregular", "Ruddlesden", "Rubber"):
+        assert classify(t, None, RULES, "title") not in ("Ir-based", "Ru-based", "Ir-Ru-mixed"), t
+
+
 def test_classify_on_title_abstract() -> None:
     assert classify("A catalyst", "uses IrO2", RULES, "title") == "Unclear"
     assert classify("A catalyst", "uses IrO2", RULES, "title_abstract") == "Ir-based"

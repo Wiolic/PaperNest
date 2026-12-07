@@ -393,8 +393,32 @@ _QUERY_MAX_LEN = 200
 _UNCLEAR = "Unclear"
 DISCOVERY_FILE = "discovery.yaml"
 
-_IR = r"(?<![A-Za-z])(Ir|(?i:iridium))(?![a-z])"
-_RU = r"(?<![A-Za-z])(Ru|(?i:ruthenium))(?![a-z])"
+_ELEMENT_TABLE = """
+H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se
+Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb
+Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm
+Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og
+"""
+_ELEMENT_SYMBOLS = _ELEMENT_TABLE.split()
+# 规则正则里的占位符，编译时展开成"任一元素符号"（保持规则本身短于长度上限）
+_EL = "@EL@"
+_EL_ALT = "|".join(sorted(_ELEMENT_SYMBOLS, key=len, reverse=True))
+_FORMULA_TAIL = r"(?:\d+(?:\.\d+)?)?[xδ]?"  # 化学计量数、小数、x、δ
+
+
+def _expand(pattern: str) -> str:
+    return pattern.replace(_EL, f"(?:{_EL_ALT})")
+
+
+def _alloy(sym: str) -> str:
+    # 连写合金（RuIrOx、Ru0.5Ir0.5O2）：整词须能拆成元素符号序列，其中含 sym 才算命中；
+    # 靠回溯找拆法，Iron、Irradiation 拆不成，所以不中
+    seg = rf"(?:{_EL}){_FORMULA_TAIL}"
+    return rf"(?<![A-Za-z])(?:{seg})*?{sym}{_FORMULA_TAIL}(?:{seg})*(?![A-Za-z])"
+
+
+_IR = rf"(?<![A-Za-z])(Ir|(?i:iridium))(?![a-z])|{_alloy('Ir')}"
+_RU = rf"(?<![A-Za-z])(Ru|(?i:ruthenium))(?![a-z])|{_alloy('Ru')}"
 _NON_PGM = (
     r"(?i)\b(cobalt|nickel|manganese|iron|non-?PGM|non-?precious|earth-abundant"
     r"|platinum-group-metal-free|PGM-free)\b|(?<![A-Za-z])(CoO|NiO|MnO|FeO)"
@@ -427,7 +451,7 @@ class CategoryRule(_Entry):
             if len(p) > _REGEX_MAX_LEN:
                 raise ValueError(f"类别「{self.name}」的正则超过 {_REGEX_MAX_LEN} 字符")
             try:
-                re.compile(p)
+                re.compile(_expand(p))
             except re.error as e:
                 raise ValueError(f"类别「{self.name}」的正则无法编译：{p!r}（{e}）") from e
         return self
@@ -542,7 +566,7 @@ def save_discovery(vocab_dir: Path, cfg: DiscoveryConfig) -> None:
 
 @lru_cache(maxsize=512)
 def _compiled(pattern: str) -> re.Pattern[str]:
-    return re.compile(pattern)
+    return re.compile(_expand(pattern))
 
 
 def classify(title: str, abstract: str | None, rules: list[CategoryRule], on: str) -> str:
