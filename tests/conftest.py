@@ -5,7 +5,10 @@ import socket
 import sys
 from pathlib import Path
 
+import keyring
 import pytest
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SMALL = FIXTURES / "library_small"
@@ -61,3 +64,32 @@ def _isolated_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
     d = tmp_path / "_user_config"
     monkeypatch.setenv("PAPERNEST_CONFIG_DIR", str(d))
     return d
+
+
+class _MemoryKeyring(KeyringBackend):
+    priority = 1  # type: ignore[assignment]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.store: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.store.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.store[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        if (service, username) not in self.store:
+            raise PasswordDeleteError("missing")
+        del self.store[(service, username)]
+
+
+@pytest.fixture(autouse=True)
+def _isolated_keyring() -> object:
+    """凭据库换成内存后端：测试不读写真实凭据（含扩展配对令牌），也就不会误开真实接收端。"""
+    old = keyring.get_keyring()
+    backend = _MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(old)

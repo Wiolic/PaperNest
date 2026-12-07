@@ -363,6 +363,8 @@ class AcquireCfg(_Model):
     challenge_wait_minutes: int = 5
     max_pdf_mb: int = 100
     watch_dir: str = ""  # 协助下载监视的目录；空 = <用户主目录>/Downloads
+    extension_port: int = Field(default=47615, ge=1, le=65535)  # 扩展接收端端口（仅 127.0.0.1）
+    claim_wait_seconds: int = Field(default=60, ge=1, le=600)  # 扩展 claim 最多阻塞多久
 
 
 class DiscoveryCfg(_Model):

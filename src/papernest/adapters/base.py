@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal, Protocol, TypeVar
+from typing import Any, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -215,3 +215,86 @@ class BrowserSession(Protocol):
     ) -> BrowserFetch: ...
 
     def close(self) -> None: ...
+
+
+# ---- 浏览器扩展的本机接收端（阶段 8b，规格 8b 第 3 节；真实实现是 adapters/receiver.py） ----
+
+ExtItemState = Literal["pending", "claimed", "caught", "done"]
+ExtMethod = Literal["meta", "template"]
+ExtOutcome = Literal[
+    "challenge",
+    "login_required",
+    "no_access",
+    "no_pdf_link",
+    "not_pdf",
+    "too_large",
+    "timeout",
+    "network",
+    "handoff",
+]
+
+
+class SessionItem(_Frozen):
+    doi: str
+    state: ExtItemState
+
+
+class SessionPause(_Frozen):
+    reason: str
+    hint: str
+
+
+class SessionInfo(_Frozen):
+    """GET /v1/session 的内容。`rules` 是 publisher_rules.yaml 的子集（规则只有一份）。"""
+
+    session: str
+    items: list[SessionItem]
+    rules: list[dict[str, Any]] = []
+    max_bytes: int
+    challenge_wait_s: int
+    paused: SessionPause | None = None
+
+
+class ClaimDecision(_Frozen):
+    go: bool
+    retry_after_s: int | None = None
+    stop: str | None = None  # 暂停原因，或 "quota"
+
+
+class ExtReport(_Frozen):
+    outcome: ExtOutcome
+    host: str
+    method: ExtMethod | None = None
+    http_status: int | None = None
+    detail: str | None = None  # 至多 200 字符的固定短语
+
+
+class ExtDelivery(_Frozen):
+    method: ExtMethod
+    host: str  # PDF 地址的主机
+
+
+class DeliverOutcome(_Frozen):
+    result: Literal["caught", "mismatch", "duplicate"]
+
+
+class ExtensionHandler(Protocol):
+    """服务层实现；接收端只负责协议与安全检查，不认识清单、闸门与库。"""
+
+    def session(self) -> SessionInfo: ...
+
+    def claim(self, doi: str, host: str) -> ClaimDecision:
+        """可阻塞至多 claim_wait_s。"""
+        ...
+
+    def report(self, doi: str, report: ExtReport) -> None: ...
+
+    def deliver(self, doi: str, meta: ExtDelivery, data: bytes) -> DeliverOutcome: ...
+
+
+class PdfReceiver(Protocol):
+    def start(self, handler: ExtensionHandler, *, token: str, port: int, max_bytes: int) -> bool:
+        """开始监听 127.0.0.1:port；False = 端口被占用。"""
+        ...
+
+    def stop(self) -> None: ...

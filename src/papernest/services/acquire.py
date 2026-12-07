@@ -18,11 +18,13 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from papernest.adapters import secrets
 from papernest.adapters.base import BrowserFetch, OaLocation, OaResult
 from papernest.adapters.browser import find_edge, playwright_installed
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import AcquireOutcome, WantedItem
 from papernest.services.acquire_support import (
+    GATED_ROUTES,
     AcquireRuntime,
     build_filename,
     default_watch_dir,
@@ -168,6 +170,8 @@ class AcquireStatus(_Model):
     wanted_counts: dict[str, int]
     playwright_installed: bool = False
     edge_path: str | None = None
+    extension_paired: bool = False  # 凭据库里有扩展配对令牌（令牌本身从不外露）
+    extension_port: int = 47615
     hints: list[str] = Field(default_factory=list)
 
 
@@ -334,7 +338,7 @@ def plan_acquire(
     rt = runtime or AcquireRuntime()
     cfg = ctx.library.config.acquire
     routed, warnings = _route_all(ctx, params)
-    today = ctx.state.acquire_count("institutional", _day_start(rt.now()))
+    today = ctx.state.acquire_count(GATED_ROUTES, _day_start(rt.now()))
     inst = sum(1 for r in routed if r.item.route == "institutional")
     oa = sum(1 for r in routed if r.item.route == "oa")
     if inst and today + inst > cfg.daily_limit:
@@ -356,7 +360,7 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
     cfg = ctx.library.config.acquire
     start = _day_start(rt.now())
     avail = ctx.browser is not None and ctx.browser.is_available()
-    last = ctx.state.acquire_last_at("institutional")
+    last = ctx.state.acquire_last_at(GATED_ROUTES)
     counts: dict[str, int] = {}
     for w in ctx.state.wanted_list():
         counts[w.status] = counts.get(w.status, 0) + 1
@@ -378,7 +382,7 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         browser_attached=ctx.browser is not None,
         browser_available=avail,
         contact_email_set=bool(ctx.library.config.network.contact_email),
-        today_institutional=ctx.state.acquire_count("institutional", start),
+        today_institutional=ctx.state.acquire_count(GATED_ROUTES, start),
         daily_limit=cfg.daily_limit,
         today_oa=ctx.state.acquire_count("oa", start),
         watch_dir=str(watch),
@@ -387,6 +391,8 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         wanted_counts=counts,
         playwright_installed=has_pw,
         edge_path=str(edge) if edge is not None else None,
+        extension_paired=secrets.get_extension_token() is not None,
+        extension_port=cfg.extension_port,
         hints=hints,
     )
 
@@ -520,7 +526,7 @@ def _attempt_oa(
 
 def _wait_interval(ctx: ServiceContext, rt: AcquireRuntime, job: JobHandle) -> None:
     """距上一次机构请求至少 min_interval + 随机抖动；1 秒一段，每段检查取消。"""
-    last = ctx.state.acquire_last_at("institutional")
+    last = ctx.state.acquire_last_at(GATED_ROUTES)
     if last is None:
         return
     cfg = ctx.library.config.acquire
@@ -542,7 +548,7 @@ def _gate(
 ) -> Literal["go", "stop", "defer"]:
     cfg = ctx.library.config.acquire
     now = rt.now()
-    used = ctx.state.acquire_count("institutional", _day_start(now))
+    used = ctx.state.acquire_count(GATED_ROUTES, _day_start(now))
     if used >= cfg.daily_limit:
         batch.notes.append(f"今日额度已用完（{used}/{cfg.daily_limit}），剩余篇目留在清单")
         return "stop"
@@ -550,7 +556,7 @@ def _gate(
         batch.notes.append(f"本批机构请求已达上限 {cfg.batch_limit}，剩余篇目留在清单")
         return "stop"
     if host and (
-        ctx.state.acquire_count("institutional", now - timedelta(minutes=60), host)
+        ctx.state.acquire_count(GATED_ROUTES, now - timedelta(minutes=60), host)
         >= cfg.per_host_hourly_limit
     ):
         return "defer"
@@ -641,7 +647,7 @@ def _check_rate_limited(
     if not all(r.item.route == "institutional" for r in routed):
         return
     limit = ctx.library.config.acquire.daily_limit
-    used = ctx.state.acquire_count("institutional", _day_start(rt.now()))
+    used = ctx.state.acquire_count(GATED_ROUTES, _day_start(rt.now()))
     if used >= limit:
         raise PaperNestError(
             ErrorCode.RATE_LIMITED,
@@ -814,7 +820,7 @@ def run_acquire(
         manual=sum(1 for i in items if i.status == "manual"),
         paused=batch.paused,
         notes=batch.notes,
-        institutional_today=ctx.state.acquire_count("institutional", _day_start(rt.now())),
+        institutional_today=ctx.state.acquire_count(GATED_ROUTES, _day_start(rt.now())),
         daily_limit=cfg.daily_limit,
         subdir=subdir if new_files else None,
         new_files=new_files,

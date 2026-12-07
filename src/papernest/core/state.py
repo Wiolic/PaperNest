@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal, get_args
 
@@ -118,7 +118,7 @@ WantedStatus = Literal["wanted", "downloading", "downloaded", "ingested", "faile
 HitStatus = Literal["new", "in_library", "in_inbox", "excluded", "wanted", "dismissed"]
 RunStatus = Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
 DiscoveryMode = Literal["backfill", "incremental"]
-AcquireRoute = Literal["oa", "institutional", "assist"]
+AcquireRoute = Literal["oa", "institutional", "assist", "extension"]
 AcquireMethod = Literal["direct", "meta", "template", "click", "user"]
 AcquireOutcome = Literal[
     "ok",
@@ -132,6 +132,7 @@ AcquireOutcome = Literal[
     "timeout",
     "network",
     "mismatch",
+    "handoff",  # 扩展把 PDF 交给浏览器下载（规格 8b 第 5.4 节），由监视目录接住
 ]
 
 # 心跳超过这个时间没刷新的 queued/running 任务视为已中断（DATA_MODEL 第 8 节）
@@ -1482,24 +1483,68 @@ class State:
             row = conn.execute("SELECT * FROM acquire_log WHERE id=?", (cur.lastrowid,)).fetchone()
         return AcquireLogRow.model_validate(dict(row))
 
-    def acquire_count(self, route: AcquireRoute, since: datetime, host: str | None = None) -> int:
-        sql = "SELECT COUNT(*) FROM acquire_log WHERE route=? AND at>=?"
-        args: list[Any] = [route, since.replace(microsecond=0).isoformat()]
+    def acquire_count(
+        self,
+        route: AcquireRoute | Sequence[AcquireRoute],
+        since: datetime,
+        host: str | None = None,
+    ) -> int:
+        """route 可给多个：机构日限额与主机小时上限合并计 institutional 与 extension（8b）。"""
+        routes = [route] if isinstance(route, str) else list(route)
+        marks = ",".join("?" * len(routes))
+        sql = f"SELECT COUNT(*) FROM acquire_log WHERE route IN ({marks}) AND at>=?"
+        args: list[Any] = [*routes, since.replace(microsecond=0).isoformat()]
         if host is not None:
             sql += " AND host=?"
             args.append(host)
         with self._lock:
             return int(self._connect().execute(sql, args).fetchone()[0])
 
-    def acquire_last_at(self, route: AcquireRoute) -> datetime | None:
-        """该路线最近一次请求的时间（节奏间隔判断用）。"""
+    def acquire_last_at(self, route: AcquireRoute | Sequence[AcquireRoute]) -> datetime | None:
+        """这些路线最近一次请求的时间（节奏间隔判断用）。"""
+        routes = [route] if isinstance(route, str) else list(route)
+        marks = ",".join("?" * len(routes))
         with self._lock:
             row = (
                 self._connect()
-                .execute("SELECT MAX(at) FROM acquire_log WHERE route=?", (route,))
+                .execute(f"SELECT MAX(at) FROM acquire_log WHERE route IN ({marks})", routes)
                 .fetchone()
             )
         return None if row[0] is None else datetime.fromisoformat(row[0])
+
+    def acquire_log_update(
+        self,
+        row_id: int,
+        *,
+        outcome: AcquireOutcome,
+        method: AcquireMethod | None = None,
+        http_status: int | None = None,
+        bytes: int | None = None,
+        detail: str | None = None,
+    ) -> AcquireLogRow:
+        """就地改一行的结果（扩展 claim 先插入、交付或报告时再更新；每次 claim 恰好一行）。"""
+        if outcome not in _OUTCOMES:
+            raise _bad(f"未知的下载结果：{outcome!r}", outcome=outcome)
+        if method is not None and method not in _METHODS:
+            raise _bad(f"未知的下载方式：{method!r}", method=method)
+        cols = ["outcome=?"]
+        args: list[Any] = [outcome]
+        for name, value in (
+            ("method", method),
+            ("http_status", http_status),
+            ("bytes", bytes),
+            ("detail", detail),
+        ):
+            if value is not None:
+                cols.append(f"{name}=?")
+                args.append(value)
+        args.append(row_id)
+        with self._tx() as conn:
+            cur = conn.execute(f"UPDATE acquire_log SET {', '.join(cols)} WHERE id=?", args)
+            if cur.rowcount == 0:
+                raise _missing(f"找不到下载记录：{row_id}", id=row_id)
+            row = conn.execute("SELECT * FROM acquire_log WHERE id=?", (row_id,)).fetchone()
+        return AcquireLogRow.model_validate(dict(row))
 
     def usage_add(
         self,

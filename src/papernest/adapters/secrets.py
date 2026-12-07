@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets as _stdlib_secrets
 from typing import Literal
 
 import keyring
@@ -13,6 +14,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 SERVICE = "papernest"
 ENV_LLM_KEY = "PAPERNEST_LLM_API_KEY"
 LLM_KEY_NAME = "llm_api_key"
+EXTENSION_TOKEN_NAME = "extension_token"  # 浏览器扩展配对令牌（规格 8b 第 3.2 节）
 
 
 def get_secret(name: str) -> str | None:
@@ -59,3 +61,14 @@ def llm_key_source() -> Literal["env", "keyring", "none"]:
     if get_secret(LLM_KEY_NAME):
         return "keyring"
     return "none"
+
+
+def get_extension_token() -> str | None:
+    return get_secret(EXTENSION_TOKEN_NAME) or None
+
+
+def new_extension_token() -> str:
+    """生成并存入凭据库，返回新令牌（只有调用方的终端会看到它）。"""
+    token = _stdlib_secrets.token_urlsafe(32)
+    set_secret(EXTENSION_TOKEN_NAME, token)
+    return token

@@ -1,32 +1,58 @@
-"""协助下载（规格 08 第 13.2 节）：用户在自己的浏览器里点下载。
+"""协助下载（规格 08 第 13.2 节）：用户在自己的浏览器里下载，软件接住。
 
-软件只做三件事：打开落地页、监视下载目录、接住。
+软件做三件事：打开落地页、监视下载目录、接住。
 
 软件不驱动浏览器、不读浏览器的 cookie 与数据、不点击任何东西。下载目录在库外，属于用户：
 只复制进 inbox，原文件不删、不动。对不上清单的 PDF 记进 `unmatched_files`，也原样不动。
+
+阶段 8b（规格 8b 第 4 节）：已配对浏览器扩展时，任务期间在 127.0.0.1 开接收端，扩展在落地页上
+自动取 PDF 交来；本模块里的内部处理器 `_ExtHandler` 实现 `ExtensionHandler`，负责闸门
+（与机构路线合并计数）、审计行与校验。用户手动下载经监视目录接住的路径照常保留。
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import math
+import threading
+import uuid
 from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from papernest.adapters import secrets
+from papernest.adapters.base import (
+    ClaimDecision,
+    DeliverOutcome,
+    ExtDelivery,
+    ExtItemState,
+    ExtReport,
+    PdfReceiver,
+    SessionInfo,
+    SessionItem,
+    SessionPause,
+)
+from papernest.adapters.browser import load_rules
 from papernest.adapters.pdf_text import find_dois
+from papernest.adapters.receiver import HttpPdfReceiver
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.state import WantedItem
+from papernest.core.models import normalize_doi
+from papernest.core.state import AcquireMethod, AcquireOutcome, WantedItem
+from papernest.services.acquire import AcquirePaused
 from papernest.services.acquire_support import (
+    GATED_ROUTES,
     AcquireRuntime,
     build_filename,
     default_watch_dir,
     ingest_sources_for,
     safe_url,
+    scrub_urls,
     text_matches,
+    validate_pdf,
 )
 from papernest.services.acquire_wanted import _revive, reconcile_wanted
 from papernest.services.context import ServiceContext
@@ -48,6 +74,16 @@ POLL_SECONDS = 2.0  # 扫描下载目录的间隔
 OPEN_GAP_SECONDS = 3.0  # 两次打开网址的最短间隔
 STALE_SECONDS = 5  # 修改时间早于任务开始这么久的文件视为旧文件
 _PARTIAL_SUFFIXES = (".crdownload", ".part", ".tmp")
+EXTENSION_SUBDIR = "PaperNest"  # 扩展 download 取法落在下载目录下的这个子文件夹（5.4），只看这一层
+WARN_NO_TOKEN = "扩展未配对，运行 `acquire extension pair`"
+WARN_PORT_BUSY = "扩展接收端未启动（端口被占用），本次只能手动点下载"
+_EXT_PAUSE_HINT = {
+    "challenge": "出版商要求人机验证，请在 Edge 里处理后重新运行 `acquire assist`",
+    "login_required": "出版商要求登录，请在 Edge 里登录后重新运行 `acquire assist`",
+    "consecutive_failures": "扩展连续 3 篇失败，请检查 Edge 的登录状态后重新运行 `acquire assist`",
+}
+_MAX_FAILURES = 3
+_DETAIL_MAX = 200
 
 
 class _Model(BaseModel):
@@ -62,6 +98,7 @@ class AssistParams(_Model):
     tabs: int = Field(default=3, ge=1, le=10)  # 同时打开的落地页数
     timeout_minutes: int = Field(default=30, ge=1, le=240)
     ingest_after: bool = True
+    extension: bool = True  # 已配对则启动扩展接收端；False 等同旧行为（纯手动接住）
 
 
 class AssistPlanItem(_Model):
@@ -76,13 +113,15 @@ class AssistPlan(_Model):
     skipped: list[str]
     watch_dir: str
     warnings: list[str] = Field(default_factory=list)
+    extension: Literal["ready", "unpaired", "disabled"] = "disabled"
 
 
 class AssistItemResult(_Model):
     wanted_id: str
     status: Literal["caught", "left"]
-    file: str | None = None  # 下载目录里的文件名
+    file: str | None = None  # 下载目录里的文件名（扩展交付的没有）
     inbox_path: str | None = None  # 相对库根，正斜杠
+    via: Literal["watch", "extension"] | None = None
 
 
 class AssistResult(_Model):
@@ -96,6 +135,8 @@ class AssistResult(_Model):
     ingest_sources: list[str] = Field(default_factory=list)
     ingest_job_id: str | None = None
     ingest_hint: str | None = None
+    extension_used: bool = False  # 接收端确实启动过
+    paused: AcquirePaused | None = None  # 扩展一侧的整批暂停（人机验证、登录、连续失败）
 
 
 def _landing(doi: str) -> str:
@@ -139,6 +180,10 @@ def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
         warnings.append(
             f"监视目录不存在：{watch}（运行时会报错；可用 --watch-dir 或配置 watch_dir）"
         )
+    ext: Literal["ready", "unpaired", "disabled"] = "disabled"
+    if params.extension:
+        # 未配对的提示由 extension 字段表达，不进 warnings
+        ext = "ready" if secrets.get_extension_token() else "unpaired"
     return AssistPlan(
         items=[
             AssistPlanItem(
@@ -152,7 +197,302 @@ def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
         skipped=skipped,
         watch_dir=str(watch),
         warnings=warnings,
+        extension=ext,
     )
+
+
+class _CatchFn(Protocol):
+    """run_assist 里的"接住"闭包签名：调用方须已持有会话锁。"""
+
+    def __call__(
+        self,
+        w: WantedItem,
+        data: bytes,
+        name: str | None,
+        *,
+        via: Literal["watch", "extension"],
+        row_id: int | None = None,
+        method: AcquireMethod | None = None,
+        pdf_host: str | None = None,
+    ) -> None: ...
+
+
+def _clean_detail(text: str | None, token: str) -> str | None:
+    """进 acquire_log 前的清洗：去查询串、抹掉令牌、限长。"""
+    if not text:
+        return None
+    out = scrub_urls(text)
+    if token:
+        out = out.replace(token, "***")
+    return out[:_DETAIL_MAX] or None
+
+
+def _inbox_has(ctx: ServiceContext, data: bytes) -> bool:
+    """inbox 里（含子目录）是否已有相同内容的文件；`add_to_inbox` 命中时不会再写一份。"""
+    digest = hashlib.sha256(data).hexdigest()
+    inbox = ctx.library.root / "inbox"
+    if not inbox.is_dir():
+        return False
+    for p in inbox.rglob("*"):
+        try:
+            if (
+                p.is_file()
+                and p.stat().st_size == len(data)
+                and hashlib.sha256(p.read_bytes()).hexdigest() == digest
+            ):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+class _ExtHandler:
+    """`ExtensionHandler` 的实现（规格 8b 第 4.2 节）。
+
+    接收端的服务线程会并发调用；`lock` 保护清单状态，同时与监视目录一侧串行（pdfium 不是线程安全
+    的）。claim 的等待发生在 `lock` 之外，由 `gate` 串行化，这样多个标签页的 claim 依次排队、
+    间隔从上一次 claim 写下的那一行起算。
+    """
+
+    def __init__(
+        self,
+        ctx: ServiceContext,
+        rt: AcquireRuntime,
+        job: JobHandle,
+        *,
+        job_id: str,
+        items: list[WantedItem],
+        pending: dict[str, WantedItem],
+        caught: dict[str, tuple[str | None, str]],
+        lock: threading.RLock,
+        catch: _CatchFn,
+        token: str,
+        warnings: list[str],
+    ) -> None:
+        self.ctx = ctx
+        self.rt = rt
+        self.job = job
+        self.job_id = job_id
+        self.cfg = ctx.library.config.acquire
+        self.max_bytes = self.cfg.max_pdf_mb * 1024 * 1024
+        self.pending = pending
+        self.caught = caught
+        self.lock = lock
+        self.catch = catch
+        self.token = token
+        self.warnings = warnings
+        self.session_id = uuid.uuid4().hex[:12]
+        self.by_doi = {d: w for w in items if (d := normalize_doi(w.doi))}
+        self.dois = list(self.by_doi)
+        self.ext_state: dict[str, ExtItemState] = {w.id: "pending" for w in items}
+        self.rows: dict[str, int] = {}  # wanted_id -> acquire_log 行（每次 claim 恰好一行）
+        self.claims = 0
+        self.last_grant: datetime | None = None
+        self.consecutive_fail = 0
+        self.paused: AcquirePaused | None = None
+        self.closed = threading.Event()
+        self.gate = threading.Lock()
+        self._quota_noted = False
+
+    # ---- 内部辅助（调用方须持有 lock） ----
+
+    def _state(self, w: WantedItem) -> ExtItemState:
+        return "caught" if w.id in self.caught else self.ext_state.get(w.id, "done")
+
+    def _find(self, doi: str) -> WantedItem | None:
+        return self.by_doi.get(normalize_doi(doi) or "")
+
+    def _now_iso(self) -> str:
+        return self.rt.now().replace(microsecond=0).isoformat()
+
+    def _pause(self, reason: str, wanted_id: str) -> None:
+        if self.paused is None:
+            self.paused = AcquirePaused(
+                reason=reason,  # type: ignore[arg-type]
+                at_wanted_id=wanted_id,
+                hint=_EXT_PAUSE_HINT[reason],
+            )
+            self.job.log(f"扩展已暂停（{reason}）：{_EXT_PAUSE_HINT[reason]}")
+
+    def _fail(self, w: WantedItem, outcome: str) -> None:
+        """一次失败：该篇 attempts+1、failure_reason 记结果；连续失败计数与整批暂停。"""
+        fresh = self.ctx.state.wanted_get(w.id)
+        attempts = (fresh.attempts if fresh is not None else w.attempts) + 1
+        self.ctx.state.wanted_update(
+            w.id, failure_reason=outcome, attempts=attempts, last_attempt_at=self._now_iso()
+        )
+        self.consecutive_fail += 1
+        if outcome in ("challenge", "login_required"):
+            self._pause(outcome, w.id)
+        elif self.consecutive_fail >= _MAX_FAILURES:
+            self._pause("consecutive_failures", w.id)
+
+    def _note_quota(self, text: str) -> None:
+        if not self._quota_noted:
+            self._quota_noted = True
+            self.warnings.append(text)
+            self.job.log(text)
+
+    # ---- ExtensionHandler ----
+
+    def session(self) -> SessionInfo:
+        with self.lock:
+            items = [SessionItem(doi=d, state=self._state(w)) for d, w in self.by_doi.items()]
+            paused = (
+                SessionPause(reason=self.paused.reason, hint=self.paused.hint)
+                if self.paused is not None
+                else None
+            )
+        rules = [
+            r.model_dump(
+                include={"name", "hosts", "pdf_url_template", "denied_markers", "login_markers"}
+            )
+            for r in load_rules()
+        ]
+        return SessionInfo(
+            session=self.session_id,
+            items=items,
+            rules=rules,
+            max_bytes=self.max_bytes,
+            challenge_wait_s=self.cfg.challenge_wait_minutes * 60,
+            paused=paused,
+        )
+
+    def _pre_gate(self, w: WantedItem | None, host: str) -> ClaimDecision | None:
+        """不需要等待就能定的结果；None 表示可以去等间隔。调用方须持有 lock。"""
+        if self.paused is not None:
+            return ClaimDecision(go=False, stop=self.paused.reason)
+        if w is None or self._state(w) != "pending":
+            return ClaimDecision(go=False, stop="not_in_session")
+        cfg = self.cfg
+        now = self.rt.now()
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        used = self.ctx.state.acquire_count(GATED_ROUTES, day)
+        if used >= cfg.daily_limit:
+            self._note_quota(f"今日额度已用完（{used}/{cfg.daily_limit}），剩余篇目留在清单")
+            return ClaimDecision(go=False, stop="quota")
+        if self.claims >= cfg.batch_limit:
+            self._note_quota(f"本批扩展请求已达上限 {cfg.batch_limit}，剩余篇目留在清单")
+            return ClaimDecision(go=False, stop="quota")
+        hourly = self.ctx.state.acquire_count(GATED_ROUTES, now - timedelta(minutes=60), host)
+        if hourly >= cfg.per_host_hourly_limit:
+            return ClaimDecision(go=False, retry_after_s=60)  # 规格：至少 60 秒
+        return None
+
+    def claim(self, doi: str, host: str) -> ClaimDecision:
+        cfg = self.cfg
+        w = self._find(doi)
+        with self.lock:
+            early = self._pre_gate(w, host)
+        if early is not None:
+            return early
+        assert w is not None
+        wait_s = float(cfg.claim_wait_seconds)
+        if not self.gate.acquire(timeout=wait_s):
+            return ClaimDecision(go=False, retry_after_s=max(1, cfg.min_interval_seconds))
+        try:
+            jitter = cfg.jitter_seconds * self.rt.random()
+            while True:
+                if self.closed.is_set():
+                    return ClaimDecision(go=False, stop="session_closed")
+                with self.lock:
+                    early = self._pre_gate(w, host)
+                    if early is not None:
+                        return early
+                    last = self.ctx.state.acquire_last_at(GATED_ROUTES)  # 库里的时间只到秒
+                    if self.last_grant is not None and (last is None or self.last_grant > last):
+                        last = self.last_grant  # 本任务自己放行的，用不截断的时刻
+                    remaining = (
+                        0.0
+                        if last is None
+                        else (
+                            last
+                            + timedelta(seconds=cfg.min_interval_seconds + jitter)
+                            - self.rt.now()
+                        ).total_seconds()
+                    )
+                    if remaining <= 0:
+                        return self._grant(w, host)
+                if remaining > wait_s:  # 等不到：直接告诉扩展多久之后再来
+                    return ClaimDecision(go=False, retry_after_s=max(1, math.ceil(remaining)))
+                self.rt.sleep(min(1.0, remaining))
+        finally:
+            self.gate.release()
+
+    def _grant(self, w: WantedItem, host: str) -> ClaimDecision:
+        """放行：先写那一行 acquire_log（outcome 暂记 network，扩展崩溃也计入限额）。"""
+        row = self.ctx.state.acquire_log_add(
+            route="extension",
+            method="meta",
+            outcome="network",
+            job_id=self.job_id,
+            wanted_id=w.id,
+            host=host,
+            detail="扩展请求（claim）",
+            at=self.rt.now(),
+        )
+        self.rows[w.id] = row.id
+        self.last_grant = self.rt.now()
+        self.ext_state[w.id] = "claimed"
+        self.claims += 1
+        return ClaimDecision(go=True)
+
+    def report(self, doi: str, report: ExtReport) -> None:
+        w = self._find(doi)
+        if w is None:
+            return
+        with self.lock:
+            st = self._state(w)
+            if st not in ("pending", "claimed"):
+                return
+            row_id = self.rows.get(w.id) if st == "claimed" else None  # claim 前的不写日志
+            if row_id is not None:
+                self.ctx.state.acquire_log_update(
+                    row_id,
+                    outcome=report.outcome,
+                    method=report.method,
+                    http_status=report.http_status,
+                    detail=_clean_detail(report.detail, self.token),
+                )
+            if report.outcome == "handoff":
+                if st == "claimed":
+                    self.ext_state[w.id] = "done"  # 交给浏览器下载，由监视目录接住
+                self.job.log(f"扩展交给浏览器下载：{w.title or w.doi}")
+                return
+            self._fail(w, report.outcome)
+            if st == "claimed":
+                self.ext_state[w.id] = "done"  # 同一篇只 claim 一次；仍留在 pending 等手动下载
+            self.job.log(f"扩展未能取到：{w.title or w.doi}（{report.outcome}）")
+
+    def deliver(self, doi: str, meta: ExtDelivery, data: bytes) -> DeliverOutcome:
+        w = self._find(doi)
+        if w is None:
+            raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "不在本次会话清单内")
+        with self.lock:
+            if self._state(w) != "claimed":
+                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "该篇不处于 claimed 状态")
+            row_id = self.rows[w.id]
+            v = validate_pdf(self.ctx, data, doi=w.doi, title=w.title, max_bytes=self.max_bytes)
+            if v.outcome != "ok":
+                outcome: AcquireOutcome = v.outcome
+                self.ctx.state.acquire_log_update(
+                    row_id,
+                    outcome=outcome,
+                    method=meta.method,
+                    bytes=len(data),
+                    detail=_clean_detail(v.note, self.token),
+                )
+                self._fail(w, outcome)
+                self.ext_state[w.id] = "done"
+                self.job.log(f"扩展交来的文件不对：{w.title or w.doi}（{outcome}）")
+                return DeliverOutcome(result="mismatch")
+            dup = _inbox_has(self.ctx, data)
+            self.catch(
+                w, data, None, via="extension", row_id=row_id, method=meta.method,
+                pdf_host=meta.host,
+            )  # fmt: skip
+            self.consecutive_fail = 0
+            return DeliverOutcome(result="duplicate" if dup else "caught")
 
 
 def run_assist(
@@ -161,6 +501,8 @@ def run_assist(
     job: JobHandle,
     *,
     runtime: AcquireRuntime | None = None,
+    receiver: PdfReceiver | None = None,
+    token: str | None = None,
 ) -> AssistResult:
     rt = runtime or AcquireRuntime()
     cfg = ctx.library.config.acquire
@@ -189,11 +531,15 @@ def run_assist(
     deadline = start + timedelta(minutes=params.timeout_minutes)
     stale_before = start - timedelta(seconds=STALE_SECONDS)
     pending: dict[str, WantedItem] = {w.id: w for w in mine}
-    caught: dict[str, tuple[str, str]] = {}  # wanted_id -> (下载目录里的文件名, inbox 相对路径)
+    # wanted_id -> (下载目录里的文件名；扩展交付的为 None, inbox 相对路径)
+    caught: dict[str, tuple[str | None, str]] = {}
+    via_of: dict[str, Literal["watch", "extension"]] = {}
+    lock = threading.RLock()  # 接收端线程与监视目录一侧共用；也让 pdfium 不被并发调用
+    ext_handler: _ExtHandler | None = None
     to_open = deque(mine)
     opened: set[str] = set()
     last_open: list[datetime | None] = [None]
-    sizes: dict[str, int] = {}  # 文件名 -> 上一次扫描的大小
+    sizes: dict[str, int] = {}  # 完整路径 -> 上一次扫描的大小
     handled: set[str] = set()
     unmatched: list[str] = []
 
@@ -228,32 +574,85 @@ def run_assist(
     def stable_pdfs() -> list[Path]:
         """本轮"大小与上一轮一致"的新 PDF；第一次见到只记大小。"""
         ready: list[Path] = []
-        try:
-            entries = sorted(watch.iterdir(), key=lambda p: p.name)
-        except OSError:
-            return ready
-        for p in entries:
-            name = p.name
-            low = name.lower()
-            if name in handled or not low.endswith(".pdf") or low.endswith(_PARTIAL_SUFFIXES):
-                continue
+        # 下载目录本身，加扩展 download 取法的 PaperNest/ 子文件夹（只这一层，不递归）；
+        # 子文件夹可能在任务中途才出现，所以每轮都看
+        for folder in (watch, watch / EXTENSION_SUBDIR):
             try:
-                if not p.is_file():
-                    continue
-                st = p.stat()
+                entries = sorted(folder.iterdir(), key=lambda p: p.name)
             except OSError:
                 continue
-            if datetime.fromtimestamp(st.st_mtime) < stale_before:
-                handled.add(name)  # 旧文件：不看，也不再扫
-                continue
-            if sizes.get(name) != st.st_size:
-                sizes[name] = st.st_size
-                continue
-            ready.append(p)
+            for p in entries:
+                name = p.name
+                low = name.lower()
+                key = str(p)
+                if key in handled or not low.endswith(".pdf") or low.endswith(_PARTIAL_SUFFIXES):
+                    continue
+                try:
+                    if not p.is_file():
+                        continue
+                    st = p.stat()
+                except OSError:
+                    continue
+                if datetime.fromtimestamp(st.st_mtime) < stale_before:
+                    handled.add(key)  # 旧文件：不看，也不再扫
+                    continue
+                if sizes.get(key) != st.st_size:
+                    sizes[key] = st.st_size
+                    continue
+                ready.append(p)
         return ready
 
+    def catch(
+        w: WantedItem,
+        data: bytes,
+        name: str | None,
+        *,
+        via: Literal["watch", "extension"],
+        row_id: int | None = None,
+        method: AcquireMethod | None = None,
+        pdf_host: str | None = None,
+    ) -> None:
+        """接住一篇（调用方持有 lock）：入 inbox、清单置 downloaded、审计行；两条路径共用。"""
+        path = add_to_inbox(ctx, build_filename(w, data), data, subdir=subdir)
+        rel = path.relative_to(ctx.library.root).as_posix()
+        ctx.state.wanted_update(
+            w.id,
+            status="downloaded",
+            inbox_path=rel,
+            sha256=hashlib.sha256(data).hexdigest(),
+            failure_reason=None,
+            detail=None,
+            attempts=w.attempts + 1,
+            last_attempt_at=rt.now().replace(microsecond=0).isoformat(),
+        )
+        if row_id is None:
+            ctx.state.acquire_log_add(
+                route="assist",
+                method="user",
+                outcome="ok",
+                job_id=job_id,
+                wanted_id=w.id,
+                host="doi.org",
+                bytes=len(data),
+                detail=f"文件 {name}",
+                at=rt.now(),
+            )
+        else:
+            ctx.state.acquire_log_update(
+                row_id,
+                outcome="ok",
+                method=method,
+                bytes=len(data),
+                detail=f"PDF 主机 {pdf_host}" if pdf_host else None,
+            )
+        del pending[w.id]
+        caught[w.id] = (name, rel)
+        via_of[w.id] = via
+        job.log(f"已接住：{w.title or w.doi}（{name or '浏览器扩展'}）")
+        say_progress()
+
     def examine(p: Path) -> None:
-        handled.add(p.name)
+        handled.add(str(p))
         if p.stat().st_size > max_bytes:
             out.warnings.append(f"忽略过大的文件（超过 {cfg.max_pdf_mb} MB）：{p.name}")
             return
@@ -287,52 +686,48 @@ def run_assist(
             unmatched.append(p.name)
             job.log(f"{p.name}：{'对不上清单里的任何一篇' if not hits else '同时匹配多篇'}，不处理")
             return
-        w = hits[0]
-        path = add_to_inbox(ctx, build_filename(w, data), data, subdir=subdir)
-        rel = path.relative_to(ctx.library.root).as_posix()
-        ctx.state.wanted_update(
-            w.id,
-            status="downloaded",
-            inbox_path=rel,
-            sha256=hashlib.sha256(data).hexdigest(),
-            failure_reason=None,
-            detail=None,
-            attempts=w.attempts + 1,
-            last_attempt_at=rt.now().replace(microsecond=0).isoformat(),
-        )
-        ctx.state.acquire_log_add(
-            route="assist",
-            method="user",
-            outcome="ok",
-            job_id=job_id,
-            wanted_id=w.id,
-            host="doi.org",
-            bytes=len(data),
-            detail=f"文件 {p.name}",
-            at=rt.now(),
-        )
-        del pending[w.id]
-        caught[w.id] = (p.name, rel)
-        job.log(f"已接住：{w.title or w.doi}（{p.name}）")
-        say_progress()
+        catch(hits[0], data, p.name, via="watch")
         fill_window()
 
+    receiver_used = False
+    tok = token if token is not None else secrets.get_extension_token()
     try:
+        if params.extension:
+            if not tok:
+                out.warnings.append(WARN_NO_TOKEN)
+            else:
+                ext_handler = _ExtHandler(
+                    ctx, rt, job, job_id=job_id, items=mine, pending=pending, caught=caught,
+                    lock=lock, catch=catch, token=tok, warnings=out.warnings,
+                )  # fmt: skip
+                rcv = receiver if receiver is not None else HttpPdfReceiver()
+                receiver = rcv
+                receiver_used = rcv.start(
+                    ext_handler, token=tok, port=cfg.extension_port, max_bytes=max_bytes
+                )
+                if not receiver_used:
+                    out.warnings.append(WARN_PORT_BUSY)
         say_progress()
         fill_window()
         while pending and rt.now() < deadline:
             job.check_cancelled()
             rt.sleep(POLL_SECONDS)
-            for p in stable_pdfs():
-                if p.name in handled:
-                    continue
-                examine(p)
-                if not pending:
-                    break
+            with lock:
+                for p in stable_pdfs():
+                    if str(p) in handled:
+                        continue
+                    examine(p)
+                    if not pending:
+                        break
+                fill_window()  # 扩展接住后腾出的名额，补开下一篇
     except PaperNestError as e:
         if e.code != ErrorCode.CANCELLED:  # 取消视为正常结束，已接住的保留
             raise
     finally:
+        if ext_handler is not None:
+            ext_handler.closed.set()  # 让还在等间隔的 claim 尽快退出
+        if receiver is not None:
+            receiver.stop()  # 仍是 claimed 未交付的篇目随清单一起放回；acquire_log 那行保留
         ctx.state.wanted_release(job_id)
         for wid in pending:  # failed 的还原为 failed（release 把它们放成了 wanted）
             old = original[wid]
@@ -352,11 +747,15 @@ def run_assist(
         if w.id in caught:
             name, rel = caught[w.id]
             out.items.append(
-                AssistItemResult(wanted_id=w.id, status="caught", file=name, inbox_path=rel)
+                AssistItemResult(
+                    wanted_id=w.id, status="caught", file=name, inbox_path=rel, via=via_of.get(w.id)
+                )
             )
         else:
             out.items.append(AssistItemResult(wanted_id=w.id, status="left"))
     out.caught, out.left = len(caught), len(pending)
+    out.extension_used = receiver_used
+    out.paused = ext_handler.paused if ext_handler is not None else None
     out.unmatched_files = unmatched
     new_files = [rel for _, rel in caught.values()]
     if new_files and params.ingest_after:

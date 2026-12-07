@@ -23,12 +23,13 @@ from rapidfuzz import fuzz
 from papernest.adapters import desktop
 from papernest.adapters.pdf_text import find_dois
 from papernest.core.errors import PaperNestError
-from papernest.core.state import WantedItem
+from papernest.core.state import AcquireRoute, WantedItem
 from papernest.core.textsim import normalize_title, strip_html
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import sanitize_filename
 
 __all__ = [
+    "GATED_ROUTES",
     "AcquireRuntime",
     "Validation",
     "build_filename",
@@ -41,6 +42,8 @@ __all__ = [
 ]
 
 TITLE_RATIO = 0.90
+# 机构日限额、主机每小时上限与最小间隔的计数口径（8b 第 6 节）；用户手动接住的 assist 不计
+GATED_ROUTES: tuple[AcquireRoute, ...] = ("institutional", "extension")
 _URL_RE = re.compile(r"https?://[^\s\"'<>)\]]+")
 
 
