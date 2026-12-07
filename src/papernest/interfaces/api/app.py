@@ -27,6 +27,7 @@ from papernest.interfaces.api.routers import (
     knowledge,
     library,
     maintenance,
+    overview,
     papers,
     reviews,
     usage,
@@ -188,6 +189,7 @@ def create_app(
 
     for module in (
         library,
+        overview,
         maintenance,
         papers,
         index_router,

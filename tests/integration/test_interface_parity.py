@@ -27,6 +27,11 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("library.info", ("library", "info"), [("GET", "/api/v1/library")], ["library_info"]),
     ("Library.create", ("library", "init"), [("POST", "/api/v1/library/init")], ["library_init"]),
     ("library.open", None, [("POST", "/api/v1/library/open")], []),
+    # 阶段 9（规格 09 第 4 节）：前端补口；CLI 的 `config show` 已含最近使用列表，MCP 不提供
+    ("library.recent", ("config", "show"), [("GET", "/api/v1/library/recent")], []),
+    ("overview", None, [("GET", "/api/v1/overview")], []),
+    ("paper.facets", None, [("GET", "/api/v1/papers/facets")], []),
+    ("paper.open", ("paper", "open"), [("POST", "/api/v1/papers/{ck}/open")], []),
     ("paper.list", ("paper", "list"), [("GET", "/api/v1/papers")], ["paper_list"]),
     ("paper.show", ("paper", "show"), [("GET", "/api/v1/papers/{ck}")], ["paper_show"]),
     ("paper.file", ("paper", "open"), [("GET", "/api/v1/papers/{ck}/files/{name}")], []),
@@ -260,8 +265,18 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ),
     ("acquire.login", ("acquire", "login"), [("POST", "/api/v1/acquire/login")], []),
     ("acquire.logout", ("acquire", "logout"), [("DELETE", "/api/v1/acquire/session")], []),
-    # 扩展配对令牌只在用户终端里显示（规格 8b 第 7 节），所以只有 CLI；状态字段在 acquire.status 里
-    ("acquire.extension.pair", ("acquire", "extension", "pair"), [], []),
+    # 扩展配对令牌只给用户本人看一次：CLI 在终端显示；阶段 9 起界面经 REST 的 pair/apply 在对话框
+    # 里显示（规格 09 第 7 节，唯一含令牌的响应）。MCP 仍没有配对工具，agent 不经手凭据。
+    (
+        "acquire.extension.pair",
+        ("acquire", "extension", "pair"),
+        [
+            ("POST", "/api/v1/acquire/extension/pair/plan"),
+            ("POST", "/api/v1/acquire/extension/pair/apply"),
+        ],
+        [],
+    ),
+    ("acquire.extension.reveal", None, [("POST", "/api/v1/acquire/extension/reveal")], []),
     ("acquire.extension.status", ("acquire", "extension", "status"), [], []),
     ("acquire.extension.path", ("acquire", "extension", "path"), [], []),
 ]

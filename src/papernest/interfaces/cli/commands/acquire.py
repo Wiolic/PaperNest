@@ -406,7 +406,7 @@ def extension_pair(
             tail = "" if plan.action == "keep" else "（预览；加 --apply 执行）"
             _emit(plan, as_json, lambda: f"{plan.message}；端口 {plan.port}{tail}")
             return
-        token = ext_svc.apply_pair(sc)
+        token = ext_svc.apply_pair(sc, reset=reset)
         port = plan.port
         if as_json:
             typer.echo(_dump({"paired": True, "port": port}))

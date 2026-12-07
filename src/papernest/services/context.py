@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypeVar
@@ -18,6 +19,7 @@ from papernest.adapters.base import (
     UsageRecord,
 )
 from papernest.adapters.http import HttpClient
+from papernest.adapters.opener import open_path
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import Index
 from papernest.core.library import Library, load_user_config, save_user_config
@@ -74,6 +76,8 @@ class ServiceContext:
     browser: BrowserSession | None = None  # online 装配时构造 EdgeSession，但不启动浏览器
     http: HttpClient | None = None
     online: bool = False
+    # 用系统程序打开文件；测试注入替身，不真的启动外部程序
+    opener: Callable[[Path], None] = open_path
 
     @classmethod
     def open(cls, root: Path, *, adapters: AdapterMode = "none") -> ServiceContext:

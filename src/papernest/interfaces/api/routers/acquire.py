@@ -14,6 +14,7 @@ from papernest.interfaces.api.schemas import JobAccepted
 from papernest.interfaces.shared import install_acquire_ingest
 from papernest.services import acquire as svc
 from papernest.services import acquire_assist as assist_svc
+from papernest.services import acquire_extension as ext_svc
 from papernest.services import acquire_wanted as wanted_svc
 from papernest.services.acquire import (
     AcquireParams,
@@ -23,6 +24,7 @@ from papernest.services.acquire import (
     LogoutResult,
 )
 from papernest.services.acquire_assist import AssistParams, AssistPlan
+from papernest.services.acquire_extension import PairPlan, RevealResult
 from papernest.services.acquire_wanted import WantedAddResult
 
 router = APIRouter(tags=["acquire"])
@@ -67,6 +69,18 @@ class LoginBody(BaseModel):
 
 class LoginOpened(BaseModel):
     opened: bool = True
+
+
+class PairBody(BaseModel):
+    reset: bool = False
+
+
+class PairApplied(BaseModel):
+    """配对结果。整个 REST 里只有这一个响应含令牌（规格 09 第 7.1 节），响应头 no-store。"""
+
+    paired: bool = True
+    port: int
+    token: str
 
 
 @router.post("/wanted", response_model=WantedAddResult)
@@ -140,3 +154,21 @@ def logout(ctx: CtxDep, apply: bool = False) -> LogoutPlan | LogoutResult:
     if apply:
         return svc.apply_logout(ctx)
     return svc.plan_logout(ctx)
+
+
+@router.post("/acquire/extension/pair/plan", response_model=PairPlan)
+def pair_plan(ctx: CtxDep, body: PairBody | None = None) -> PairPlan:
+    return ext_svc.plan_pair(ctx, reset=body.reset if body else False)
+
+
+@router.post("/acquire/extension/pair/apply", response_model=PairApplied)
+def pair_apply(ctx: CtxDep, response: Response, body: PairBody | None = None) -> PairApplied:
+    response.headers["Cache-Control"] = "no-store"
+    token = ext_svc.apply_pair(ctx, reset=body.reset if body else False)
+    return PairApplied(port=ctx.library.config.acquire.extension_port, token=token)
+
+
+@router.post("/acquire/extension/reveal", response_model=RevealResult)
+def reveal_extension(ctx: CtxDep) -> RevealResult:
+    """在运行 serve 的机器上打开扩展目录。"""
+    return ext_svc.reveal_dir(ctx)

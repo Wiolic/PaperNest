@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.index import PaperRow, SearchQuery, SearchResult, SyncReport
+from papernest.core.index import Facets, PaperRow, SearchQuery, SearchResult, SyncReport
 from papernest.core.models import Note, Status
 from papernest.core.note_io import read_note
 from papernest.services.context import ServiceContext
@@ -38,6 +39,12 @@ def search_papers(
     return ctx.index.search(
         SearchQuery(text=text, include_fulltext=include_fulltext, sort="relevance", limit=limit)
     )
+
+
+def facets(ctx: ServiceContext, query: SearchQuery) -> Facets:
+    """当前筛选下各标签、期刊、年份、类型、状态的计数（排序与分页忽略）。"""
+    ctx.index.sync()
+    return ctx.index.facets(query)
 
 
 def _require_note(ctx: ServiceContext, citekey: str) -> Path:
@@ -88,6 +95,31 @@ def paper_file_path(ctx: ServiceContext, citekey: str, *, si: int | None = None)
             {"citekey": citekey, "si": si, "available": len(files)},
         )
     return files[si - 1]
+
+
+class OpenResult(BaseModel):
+    opened: str  # 只给文件名，不返回绝对路径
+
+
+def open_file(
+    ctx: ServiceContext, citekey: str, which: Literal["pdf", "note", "si"], si: int | None = None
+) -> OpenResult:
+    """用系统默认程序打开主文件、笔记或第 si 个 SI；路径一律由 Library 的精确匹配方法给出。
+
+    只在运行本服务的机器上打开；没有对应文件时报 source_missing（与 paper_file_path 一致）。
+    """
+    if which == "note":
+        path = _require_note(ctx, citekey)
+    elif which == "si":
+        if si is None:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "which=si 时需要给出 si 序号（从 1 起）"
+            )
+        path = paper_file_path(ctx, citekey, si=si)
+    else:
+        path = paper_file_path(ctx, citekey)
+    ctx.opener(path)
+    return OpenResult(opened=path.name)
 
 
 def paper_file_by_name(ctx: ServiceContext, citekey: str, name: str) -> Path:

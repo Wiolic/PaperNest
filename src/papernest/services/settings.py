@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from papernest.adapters import secrets
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.library import CONFIG_NAME, Library, render_config
+from papernest.core.library import CONFIG_NAME, Library, load_user_config, render_config
 from papernest.core.models import LibraryConfig
 from papernest.core.state import UsageSummaryRow
 from papernest.core.vocab import Vocab, parse_discovery
@@ -86,6 +86,20 @@ def library_info(ctx: ServiceContext) -> LibraryInfo:
             characterization=len(ctx.vocab.methods),
         ),
     )
+
+
+class RecentLibrary(BaseModel):
+    path: str
+    exists: bool  # 该位置现在是否仍有文献库
+
+
+def recent_libraries() -> list[RecentLibrary]:
+    """用户级配置里的最近使用列表（最近的在前），附每个路径是否仍存在。"""
+    cfg = load_user_config()
+    return [
+        RecentLibrary(path=p, exists=(Path(p) / CONFIG_NAME).is_file())
+        for p in cfg.recent_libraries
+    ]
 
 
 def init_library(path: Path, name: str) -> LibraryInfo:

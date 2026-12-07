@@ -2,20 +2,54 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
-from papernest.core.index import SearchQuery, SearchResult, SortKey
+from papernest.core.index import Facets, SearchQuery, SearchResult, SortKey
 from papernest.core.models import PaperType, Status
 from papernest.interfaces.api.deps import CtxDep
 from papernest.services import enrich as enrich_service
 from papernest.services import papers as papers_service
 from papernest.services.enrich import EnrichOutcome, EnrichPlan, EnrichRequest
-from papernest.services.papers import PaperDetail
+from papernest.services.papers import OpenResult, PaperDetail
 
 router = APIRouter(tags=["papers"])
+
+
+class OpenBody(BaseModel):
+    which: Literal["pdf", "note", "si"]
+    si: int | None = None  # which="si" 时必填，从 1 起
+
+
+def _filters(
+    text: str | None,
+    fulltext: bool,
+    tag: list[str] | None,
+    tag_all: list[str] | None,
+    journal: list[str] | None,
+    top_only: bool,
+    year_from: int | None,
+    year_to: int | None,
+    type: list[PaperType] | None,
+    status: list[Status] | None,
+    has_pdf: bool | None,
+) -> SearchQuery:
+    return SearchQuery(
+        text=text,
+        include_fulltext=fulltext,
+        tags_any=tag or [],
+        tags_all=tag_all or [],
+        journals=journal or [],
+        top_journals_only=top_only,
+        year_from=year_from,
+        year_to=year_to,
+        types=type or [],
+        status=status or [],
+        has_pdf=has_pdf,
+    )
 
 
 @router.get("/papers", response_model=SearchResult)
@@ -36,23 +70,44 @@ def list_papers(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1)] = 50,
 ) -> SearchResult:
-    return papers_service.list_papers(
+    query = _filters(
+        text, fulltext, tag, tag_all, journal, top_only, year_from, year_to, type, status, has_pdf
+    )
+    query.sort, query.offset, query.limit = sort, offset, limit
+    return papers_service.list_papers(ctx, query)
+
+
+# 固定路径放在 /papers/{ck} 之前
+@router.get("/papers/facets", response_model=Facets)
+def paper_facets(
+    ctx: CtxDep,
+    text: str | None = None,
+    fulltext: bool = False,
+    tag: Annotated[list[str] | None, Query(description="含任一标签，可重复")] = None,
+    tag_all: Annotated[list[str] | None, Query(description="同时含全部标签，可重复")] = None,
+    journal: Annotated[list[str] | None, Query()] = None,
+    top_only: bool = False,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    type: Annotated[list[PaperType] | None, Query()] = None,
+    status: Annotated[list[Status] | None, Query()] = None,
+    has_pdf: bool | None = None,
+) -> Facets:
+    """参数同 GET /papers 的筛选部分；返回当前筛选下各维度的计数。"""
+    return papers_service.facets(
         ctx,
-        SearchQuery(
-            text=text,
-            include_fulltext=fulltext,
-            tags_any=tag or [],
-            tags_all=tag_all or [],
-            journals=journal or [],
-            top_journals_only=top_only,
-            year_from=year_from,
-            year_to=year_to,
-            types=type or [],
-            status=status or [],
-            has_pdf=has_pdf,
-            sort=sort,
-            offset=offset,
-            limit=limit,
+        _filters(
+            text,
+            fulltext,
+            tag,
+            tag_all,
+            journal,
+            top_only,
+            year_from,
+            year_to,
+            type,
+            status,
+            has_pdf,
         ),
     )
 
@@ -81,6 +136,12 @@ def enrich_apply(body: EnrichRequest, ctx: CtxDep) -> EnrichOutcome:
 @router.get("/papers/{ck}", response_model=PaperDetail)
 def show_paper(ck: str, ctx: CtxDep) -> PaperDetail:
     return papers_service.show_paper(ctx, ck)
+
+
+@router.post("/papers/{ck}/open", response_model=OpenResult)
+def open_paper_file(ck: str, body: OpenBody, ctx: CtxDep) -> OpenResult:
+    """在运行 serve 的机器上用系统默认程序打开；只返回文件名。"""
+    return papers_service.open_file(ctx, ck, body.which, body.si)
 
 
 @router.get("/papers/{ck}/files/{name}", response_class=FileResponse, response_model=None)

@@ -23,6 +23,7 @@ from papernest.adapters.base import BrowserFetch, OaLocation, OaResult
 from papernest.adapters.browser import find_edge, playwright_installed
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import AcquireOutcome, WantedItem
+from papernest.services.acquire_extension import extension_dir
 from papernest.services.acquire_support import (
     GATED_ROUTES,
     AcquireRuntime,
@@ -172,6 +173,7 @@ class AcquireStatus(_Model):
     edge_path: str | None = None
     extension_paired: bool = False  # 凭据库里有扩展配对令牌（令牌本身从不外露）
     extension_port: int = 47615
+    extension_dir: str | None = None  # 扩展目录（安装包内或源码仓库里）；找不到为 None
     hints: list[str] = Field(default_factory=list)
 
 
@@ -367,6 +369,7 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
     has_pw = playwright_installed()
     edge = find_edge()
     watch = default_watch_dir(ctx)
+    ext_dir = extension_dir()
     hints: list[str] = []
     if not ctx.library.config.network.contact_email:
         hints.append("填写联系邮箱后才能查开放获取")
@@ -393,6 +396,7 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         edge_path=str(edge) if edge is not None else None,
         extension_paired=secrets.get_extension_token() is not None,
         extension_port=cfg.extension_port,
+        extension_dir=str(ext_dir) if ext_dir is not None else None,
         hints=hints,
     )
 

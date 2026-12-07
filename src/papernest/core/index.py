@@ -613,82 +613,86 @@ class Index:
             row = conn.execute("SELECT * FROM papers WHERE citekey=?", (citekey,)).fetchone()
             return self._load_rows(conn, [row])[0] if row else None
 
+    def _filter(self, query: SearchQuery) -> tuple[str, str, list[str], dict[str, Any]]:
+        """把筛选条件翻成 (CTE 前缀, 相关度 JOIN, WHERE 子句列表, 参数)；search 与 facets 共用。"""
+        vocab = Vocab.load(self.library.root / "vocab")
+        where: list[str] = []
+        params: dict[str, Any] = {}
+        ctes = ""
+        fts = _fts_query(query.text) if query.text else None
+        score_join = ""
+        if query.text and query.text.strip():
+            if fts is None:
+                where.append("0")
+            else:
+                params["q"] = fts
+                hit_sql = (
+                    "SELECT p.citekey AS citekey, f.score AS score FROM fts_hits f "
+                    "JOIN papers p ON p.rowid = f.rid"
+                )
+                if query.include_fulltext:
+                    hit_sql += (
+                        " UNION ALL SELECT citekey, 0.0 FROM fulltext_fts "
+                        "WHERE fulltext_fts MATCH :q"
+                    )
+                # bm25() 只能在直接查询 FTS 表的语句里用，所以单独成一个 CTE
+                ctes = (
+                    "WITH fts_hits AS MATERIALIZED "
+                    "(SELECT rowid AS rid, bm25(notes_fts) AS score "
+                    "FROM notes_fts WHERE notes_fts MATCH :q), "
+                    f"hits AS (SELECT citekey, MIN(score) AS score FROM ({hit_sql}) "
+                    "GROUP BY citekey) "
+                )
+                score_join = "JOIN hits ON hits.citekey = p.citekey"
+        for i, tag in enumerate(query.tags_all):
+            params[f"ta{i}"] = tag
+            where.append(
+                f"EXISTS (SELECT 1 FROM paper_tags t WHERE t.citekey=p.citekey AND t.tag=:ta{i})"
+            )
+        if query.tags_any:
+            names = []
+            for i, tag in enumerate(query.tags_any):
+                params[f"tn{i}"] = tag
+                names.append(f":tn{i}")
+            where.append(
+                "EXISTS (SELECT 1 FROM paper_tags t WHERE t.citekey=p.citekey AND t.tag IN "
+                f"({','.join(names)}))"
+            )
+        if query.journals:
+            keys = []
+            for i, j in enumerate(query.journals):
+                params[f"j{i}"] = vocab.journal_key(j)
+                keys.append(f":j{i}")
+            where.append(f"p.journal_norm IN ({','.join(keys)})")
+        if query.top_journals_only:
+            where.append("p.is_top_journal = 1")
+        if query.year_from is not None:
+            params["yf"] = query.year_from
+            where.append("p.year >= :yf")
+        if query.year_to is not None:
+            params["yt"] = query.year_to
+            where.append("p.year <= :yt")
+        if query.types:
+            names = []
+            for i, t in enumerate(query.types):
+                params[f"ty{i}"] = t.value
+                names.append(f":ty{i}")
+            where.append(f"p.type IN ({','.join(names)})")
+        if query.status:
+            names = []
+            for i, s in enumerate(query.status):
+                params[f"st{i}"] = s.value
+                names.append(f":st{i}")
+            where.append(f"p.status IN ({','.join(names)})")
+        if query.has_pdf is not None:
+            params["hp"] = int(query.has_pdf)
+            where.append("p.has_pdf = :hp")
+        return ctes, score_join, where, params
+
     def search(self, query: SearchQuery) -> SearchResult:
         with self._lock:
             conn = self._connect()
-            vocab = Vocab.load(self.library.root / "vocab")
-            where: list[str] = []
-            params: dict[str, Any] = {}
-            ctes = ""
-            fts = _fts_query(query.text) if query.text else None
-            score_join = ""
-            if query.text and query.text.strip():
-                if fts is None:
-                    where.append("0")
-                else:
-                    params["q"] = fts
-                    hit_sql = (
-                        "SELECT p.citekey AS citekey, f.score AS score FROM fts_hits f "
-                        "JOIN papers p ON p.rowid = f.rid"
-                    )
-                    if query.include_fulltext:
-                        hit_sql += (
-                            " UNION ALL SELECT citekey, 0.0 FROM fulltext_fts "
-                            "WHERE fulltext_fts MATCH :q"
-                        )
-                    # bm25() 只能在直接查询 FTS 表的语句里用，所以单独成一个 CTE
-                    ctes = (
-                        "WITH fts_hits AS MATERIALIZED "
-                        "(SELECT rowid AS rid, bm25(notes_fts) AS score "
-                        "FROM notes_fts WHERE notes_fts MATCH :q), "
-                        f"hits AS (SELECT citekey, MIN(score) AS score FROM ({hit_sql}) "
-                        "GROUP BY citekey) "
-                    )
-                    score_join = "JOIN hits ON hits.citekey = p.citekey"
-            for i, tag in enumerate(query.tags_all):
-                params[f"ta{i}"] = tag
-                where.append(
-                    "EXISTS (SELECT 1 FROM paper_tags t "
-                    f"WHERE t.citekey=p.citekey AND t.tag=:ta{i})"
-                )
-            if query.tags_any:
-                names = []
-                for i, tag in enumerate(query.tags_any):
-                    params[f"tn{i}"] = tag
-                    names.append(f":tn{i}")
-                where.append(
-                    "EXISTS (SELECT 1 FROM paper_tags t WHERE t.citekey=p.citekey AND t.tag IN "
-                    f"({','.join(names)}))"
-                )
-            if query.journals:
-                keys = []
-                for i, j in enumerate(query.journals):
-                    params[f"j{i}"] = vocab.journal_key(j)
-                    keys.append(f":j{i}")
-                where.append(f"p.journal_norm IN ({','.join(keys)})")
-            if query.top_journals_only:
-                where.append("p.is_top_journal = 1")
-            if query.year_from is not None:
-                params["yf"] = query.year_from
-                where.append("p.year >= :yf")
-            if query.year_to is not None:
-                params["yt"] = query.year_to
-                where.append("p.year <= :yt")
-            if query.types:
-                names = []
-                for i, t in enumerate(query.types):
-                    params[f"ty{i}"] = t.value
-                    names.append(f":ty{i}")
-                where.append(f"p.type IN ({','.join(names)})")
-            if query.status:
-                names = []
-                for i, s in enumerate(query.status):
-                    params[f"st{i}"] = s.value
-                    names.append(f":st{i}")
-                where.append(f"p.status IN ({','.join(names)})")
-            if query.has_pdf is not None:
-                params["hp"] = int(query.has_pdf)
-                where.append("p.has_pdf = :hp")
+            ctes, score_join, where, params = self._filter(query)
 
             sort = query.sort
             if sort == "relevance" and not score_join:
@@ -715,26 +719,39 @@ class Index:
         conn = self._connect()
         return [FacetCount(value=r[0], count=r[1]) for r in conn.execute(sql)]
 
-    def facets(self) -> Facets:
+    def facets(self, query: SearchQuery | None = None) -> Facets:
+        """各维度的计数；给 query 时只统计满足该筛选的文献（排序与分页忽略）。"""
         with self._lock:
+            ctes, score_join, where, params = self._filter(query or SearchQuery())
+            clause = (" WHERE " + " AND ".join(where)) if where else ""
+            matched = f"(SELECT p.citekey FROM papers p {score_join}{clause})"
+            pm = f"p.citekey IN {matched}"
+
+            def counts(sql: str) -> list[FacetCount]:
+                rows = self._connect().execute(f"{ctes}{sql}", params)
+                return [FacetCount(value=r[0], count=r[1]) for r in rows]
+
             return Facets(
-                tags=self._counts(
-                    "SELECT tag, count(*) c FROM paper_tags GROUP BY tag ORDER BY c DESC, tag"
+                tags=counts(
+                    f"SELECT tag, count(*) c FROM paper_tags p WHERE {pm} "
+                    "GROUP BY tag ORDER BY c DESC, tag"
                 ),
-                journals=self._counts(
-                    "SELECT MIN(journal), count(*) c FROM papers WHERE journal_norm IS NOT NULL "
+                journals=counts(
+                    "SELECT MIN(journal), count(*) c FROM papers p "
+                    f"WHERE journal_norm IS NOT NULL AND {pm} "
                     "GROUP BY journal_norm ORDER BY c DESC, MIN(journal)"
                 ),
-                years=self._counts(
-                    "SELECT year, count(*) c FROM papers WHERE year IS NOT NULL "
+                years=counts(
+                    f"SELECT year, count(*) c FROM papers p WHERE year IS NOT NULL AND {pm} "
                     "GROUP BY year ORDER BY year DESC"
                 ),
-                types=self._counts(
-                    "SELECT type, count(*) c FROM papers WHERE type IS NOT NULL "
+                types=counts(
+                    f"SELECT type, count(*) c FROM papers p WHERE type IS NOT NULL AND {pm} "
                     "GROUP BY type ORDER BY c DESC, type"
                 ),
-                status=self._counts(
-                    "SELECT status, count(*) c FROM papers GROUP BY status ORDER BY c DESC, status"
+                status=counts(
+                    f"SELECT status, count(*) c FROM papers p WHERE {pm} "
+                    "GROUP BY status ORDER BY c DESC, status"
                 ),
             )
 

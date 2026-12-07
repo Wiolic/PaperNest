@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from papernest.interfaces.api import deps
 from papernest.interfaces.api.deps import CtxDep
 from papernest.services import settings
-from papernest.services.settings import LibraryInfo
+from papernest.services.settings import LibraryInfo, RecentLibrary
 
 router = APIRouter(tags=["library"])
 
@@ -28,6 +28,11 @@ class OpenBody(BaseModel):
 @router.get("/library", response_model=LibraryInfo)
 def get_library(ctx: CtxDep) -> LibraryInfo:
     return settings.library_info(ctx)
+
+
+@router.get("/library/recent", response_model=list[RecentLibrary])
+def recent_libraries() -> list[RecentLibrary]:
+    return settings.recent_libraries()
 
 
 @router.post("/library/init", response_model=LibraryInfo)

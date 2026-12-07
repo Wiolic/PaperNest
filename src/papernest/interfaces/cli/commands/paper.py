@@ -166,8 +166,9 @@ def paper_open(
     with _guard(as_json):
         with _context(ctx, library) as sc:
             path = papers.paper_file_path(sc, citekey, si=si)
-        if not print_only:
-            open_path(path)
+            if not print_only:
+                sc.opener = open_path
+                papers.open_file(sc, citekey, "si" if si is not None else "pdf", si)
         _emit({"path": str(path)}, as_json, lambda: str(path))
 
 
