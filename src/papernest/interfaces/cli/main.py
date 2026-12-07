@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -8,6 +9,17 @@ import typer
 
 from papernest import __version__
 from papernest.interfaces.cli import commands
+
+
+def ensure_safe_output() -> None:
+    """stdout/stderr 的编码装不下某些字符（GBK 管道遇 U+2011 等）时用 ? 代替，不要崩溃。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+
+
+ensure_safe_output()
 
 app = typer.Typer(help="PaperNest：文献精读笔记库", no_args_is_help=True, add_completion=False)
 

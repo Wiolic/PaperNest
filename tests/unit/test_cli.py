@@ -105,3 +105,31 @@ def test_doctor_json_and_text(small_lib_path: Path) -> None:
     (small_lib_path / "notes" / "2024-JACS-Broken-Note.md").write_text("oops", "utf-8")
     code, out = _run("--library", lib, "doctor", "--json")
     assert code == 1 and json.loads(out)["ok"] is False
+
+
+def test_ensure_safe_output_replaces_unencodable_chars() -> None:
+    import io
+    import sys
+
+    from papernest.interfaces.cli.main import ensure_safe_output
+
+    out = io.TextIOWrapper(io.BytesIO(), encoding="gbk", newline="\n")
+    err = io.TextIOWrapper(io.BytesIO(), encoding="gbk", newline="\n")
+    old = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = out, err
+    try:
+        ensure_safe_output()
+        print("non‑breaking")
+        print("e‑rr", file=sys.stderr)
+        out.flush()
+        err.flush()
+    finally:
+        sys.stdout, sys.stderr = old
+    assert out.buffer.getvalue() == b"non?breaking\n"  # type: ignore[attr-defined]
+    assert err.buffer.getvalue() == b"e?rr\n"  # type: ignore[attr-defined]
+
+
+def test_acquire_login_logout_help_marked_experimental() -> None:
+    for cmd in ("login", "logout"):
+        res = CliRunner().invoke(app, ["acquire", cmd, "--help"])
+        assert "实验性" in res.output and "Cloudflare" in res.output

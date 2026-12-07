@@ -372,7 +372,7 @@ def acquire_login(
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """打开 Edge 窗口，由你自己登录学校统一认证。"""
+    """打开 Edge 窗口，由你自己登录学校统一认证（实验性，对 Cloudflare 站点无效）。"""
     with _guard(as_json), _context(ctx, library, "online") as sc:
         svc.open_login(sc, url)
         if as_json:
@@ -396,7 +396,7 @@ def acquire_logout(
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """清除浏览器登录会话（直接删除，不进回收区）。"""
+    """清除浏览器登录会话（直接删除，不进回收区）（实验性，对 Cloudflare 站点无效）。"""
     with _guard(as_json), _context(ctx, library, "online") as sc:
         plan = svc.plan_logout(sc)
         if not apply:
