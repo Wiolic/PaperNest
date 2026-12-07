@@ -23,6 +23,7 @@ class StepParams(BaseModel):
     gate: str | None = None
     fail: bool = False  # 做完全部步骤后失败
     hold: bool = False  # 不做步骤，一直等到被取消（最多 15 秒）
+    live: bool = False  # 每步写一个 live 快照 {"kind": "test_steps", "step": i}
 
 
 class StepResult(BaseModel):
@@ -41,6 +42,8 @@ def run_steps(ctx: ServiceContext, p: StepParams, job: JobHandle) -> StepResult:
     for i in range(1, p.steps + 1):
         job.check_cancelled()
         job.log(f"step {i}")
+        if p.live:
+            job.snapshot({"kind": KIND, "step": i})
         job.progress(i, p.steps, f"step {i}")
         if i <= len(gates):
             assert gates[i - 1].wait(15), f"gate {i} never opened"

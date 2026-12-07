@@ -28,13 +28,14 @@ def _progress(rec: JobRecord) -> tuple[int, int, str]:
 
 
 async def job_events(ctx: ServiceContext, job_id: str, after_seq: int) -> AsyncIterator[str]:
-    """先发当前进度与 after_seq 之后的日志，再每个轮询周期推增量，终态推 status 后结束。
+    """先发当前进度、live 快照与 after_seq 之后的日志，再每个轮询周期推增量，终态推 status 后结束。
 
     state 读取是同步的 sqlite 小查询（毫秒级），直接在事件循环里调；换线程反而让
     客户端断开时的取消更难收尾。客户端断开时 Starlette 会取消本生成器，finally 里无需清理。
     """
     last_seq = after_seq
     last_progress: tuple[int, int, str] | None = None
+    last_live: dict[str, Any] | None = None  # 连接时 None：已有快照会先补发一次
     last_out = time.monotonic()
     while True:
         try:
@@ -53,6 +54,10 @@ async def job_events(ctx: ServiceContext, job_id: str, after_seq: int) -> AsyncI
         for line in logs:
             last_seq = line.seq
             yield _frame("log", {"seq": line.seq, "at": line.at, "text": line.text}, line.seq)
+            last_out = time.monotonic()
+        if rec.live is not None and rec.live != last_live:
+            last_live = rec.live
+            yield _frame("snapshot", rec.live)
             last_out = time.monotonic()
         if rec.status in _TERMINAL:
             yield _frame("status", {"status": rec.status, "result": rec.result, "error": rec.error})

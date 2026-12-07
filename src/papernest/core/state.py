@@ -24,7 +24,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 from papernest.core.models import normalize_doi
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS jobs(
     id TEXT PRIMARY KEY, kind TEXT, params_json TEXT, status TEXT,
     progress_done INTEGER, progress_total INTEGER, message TEXT,
     result_json TEXT, error_json TEXT, created_at TEXT, started_at TEXT, finished_at TEXT,
-    heartbeat_at TEXT);
+    heartbeat_at TEXT, live_json TEXT);
 CREATE TABLE IF NOT EXISTS job_logs(job_id TEXT, seq INTEGER, at TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS review_items(
     id TEXT PRIMARY KEY, kind TEXT, job_id TEXT, payload_json TEXT, status TEXT,
@@ -155,6 +155,7 @@ _JOB_FIELDS = frozenset(
         "started_at",
         "finished_at",
         "heartbeat_at",
+        "live",
     }
 )
 
@@ -225,6 +226,7 @@ class JobRecord(_Model):
     started_at: str | None = None
     finished_at: str | None = None
     heartbeat_at: str | None = None
+    live: dict[str, Any] | None = None  # 任务的结构化实时状态（阶段 9，JobHandle.snapshot 写）
 
 
 class JobLogLine(_Model):
@@ -418,7 +420,7 @@ class State:
     @staticmethod
     def _upgrade(conn: sqlite3.Connection) -> None:
         """旧版 state.db 的纯增量升级（新表已由 _SCHEMA 补建，这里补列并记版本）。"""
-        State._add_columns(conn, "jobs", {"heartbeat_at": "TEXT"})
+        State._add_columns(conn, "jobs", {"heartbeat_at": "TEXT", "live_json": "TEXT"})
         State._add_columns(conn, "wanted", _WANTED_NEW_COLUMNS)
         conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),))
 
@@ -856,6 +858,7 @@ class State:
             started_at=row["started_at"],
             finished_at=row["finished_at"],
             heartbeat_at=row["heartbeat_at"],
+            live=json.loads(row["live_json"]) if row["live_json"] else None,
         )
 
     def job_create(self, kind: str, params: dict[str, Any]) -> JobRecord:
@@ -954,7 +957,7 @@ class State:
             cols: list[str] = []
             args: list[Any] = []
             for name, value in fields.items():
-                if name in ("result", "error"):
+                if name in ("result", "error", "live"):
                     cols.append(f"{name}_json=?")
                     args.append(
                         None

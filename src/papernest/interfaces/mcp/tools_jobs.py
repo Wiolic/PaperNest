@@ -41,6 +41,7 @@ def snapshot(ctx: ServiceContext, job_id: str, log_after: int) -> dict[str, Any]
             "total": rec.progress_total,
             "message": rec.message,
         },
+        "live": rec.live,
         "logs": [line.model_dump(mode="json") for line in logs],
         "next_log_after": logs[-1].seq if logs else log_after,
         "result": rec.result if finished else None,

@@ -48,9 +48,9 @@ def _cols(db: Path, table: str) -> set[str]:
 # ---- 建表与升级 ----
 
 
-def test_schema_version_is_4_and_fresh_db_has_everything(state: State) -> None:
-    assert SCHEMA_VERSION == 4
-    assert state.schema_version() == 4
+def test_schema_version_is_5_and_fresh_db_has_everything(state: State) -> None:
+    assert SCHEMA_VERSION == 5
+    assert state.schema_version() == 5
     with sqlite3.connect(state.db_path) as c:
         names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"discovery_runs", "discovery_hits", "acquire_log", "wanted"} <= names
@@ -78,7 +78,7 @@ def test_upgrade_from_v3_is_lossless_and_idempotent(lib: Library) -> None:
     db = _build_v3(lib)
     s = State(lib)
     try:
-        assert s.schema_version() == 4
+        assert s.schema_version() == 5
         item = s.wanted_get("w-old")
         assert item is not None
         assert item.title == "旧标题" and item.doi == "10.1/x"
@@ -92,7 +92,7 @@ def test_upgrade_from_v3_is_lossless_and_idempotent(lib: Library) -> None:
         s.close()
     s2 = State(lib)  # 再次打开：不重复加列、不丢数据
     try:
-        assert s2.schema_version() == 4
+        assert s2.schema_version() == 5
         got = s2.wanted_get("w-old")
         assert got is not None and got.attempts == 2 and got.citekey == "ck"
     finally:
@@ -106,7 +106,7 @@ def test_upgrade_when_columns_already_present_is_safe(lib: Library) -> None:
         c.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
     s = State(lib)
     try:
-        assert s.schema_version() == 4
+        assert s.schema_version() == 5
     finally:
         s.close()
 

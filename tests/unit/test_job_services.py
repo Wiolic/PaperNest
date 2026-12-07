@@ -217,6 +217,18 @@ def test_cli_job_show_log_after(small_lib_path: Path) -> None:
     assert code == 1 and json.loads(out)["error"]["code"] == "job_not_found"
 
 
+def test_cli_job_show_carries_live(small_lib_path: Path) -> None:
+    c = ServiceContext.open(small_lib_path)
+    try:
+        job = c.state.job_create("svc_demo", {})
+        c.state.job_update(job.id, status="running")
+        c.state.job_update(job.id, live={"kind": "x", "n": 1})
+    finally:
+        c.close()
+    code, out = _run(small_lib_path, "job", "show", job.id, "--json")
+    assert code == 0 and json.loads(out)["live"] == {"kind": "x", "n": 1}
+
+
 def test_cli_job_list_and_cancel(small_lib_path: Path) -> None:
     c = ServiceContext.open(small_lib_path)
     try:

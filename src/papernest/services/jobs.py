@@ -24,6 +24,7 @@ from papernest.core.state import JobLogLine, JobRecord, State
 from papernest.services.context import ServiceContext
 
 PROGRESS_MIN_INTERVAL = 0.5  # 同一任务两次写 state 的最小间隔（秒）
+LIVE_MIN_INTERVAL = 1.0  # 同一任务两次写 live 快照的最小间隔（秒）
 HEARTBEAT_INTERVAL = 10.0
 CANCEL_POLL_INTERVAL = 0.5  # 轮询 state 里跨进程取消请求的最小间隔（秒）
 RESUMED_FROM = "resumed_from"
@@ -40,6 +41,10 @@ class JobHandle(Protocol):
         """已取消则抛 PaperNestError(CANCELLED)。"""
         ...
 
+    def snapshot(self, data: dict[str, Any]) -> None:
+        """写任务的结构化实时状态（给界面看；不得含令牌、cookie、带查询串的 URL）。"""
+        ...
+
 
 class NullJob:
     """什么都不做，测试与小操作用。"""
@@ -53,6 +58,9 @@ class NullJob:
         return None
 
     def check_cancelled(self) -> None:
+        return None
+
+    def snapshot(self, data: dict[str, Any]) -> None:
         return None
 
 
@@ -79,6 +87,9 @@ class ConsoleJob:
 
     def log(self, text: str) -> None:
         self._emit(text)
+
+    def snapshot(self, data: dict[str, Any]) -> None:
+        return None  # 终端不展示结构化快照
 
     def cancel(self) -> None:
         self._cancelled.set()
@@ -165,6 +176,7 @@ class StateJob:
         mirror: JobHandle | None = None,
         min_interval: float = PROGRESS_MIN_INTERVAL,
         heartbeat_interval: float = HEARTBEAT_INTERVAL,
+        live_min_interval: float = LIVE_MIN_INTERVAL,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.job_id: str | None = job_id
@@ -178,6 +190,9 @@ class StateJob:
         self._last_write: float | None = None
         self._last_cancel_poll: float | None = None
         self._pending: tuple[int, int, str] | None = None
+        self._live_min_interval = live_min_interval
+        self._live_pending: dict[str, Any] | None = None
+        self._last_live_write: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -195,6 +210,19 @@ class StateJob:
                 or (total > 0 and done >= total)
             ):
                 self._write_pending(now)
+
+    def snapshot(self, data: dict[str, Any]) -> None:
+        """节流写 live_json：两次写至少间隔 live_min_interval，最后一次由 flush 保证写入。"""
+        if self._mirror is not None:
+            self._mirror.snapshot(data)
+        with self._lock:
+            self._live_pending = scrub(data)
+            now = self._clock()
+            if (
+                self._last_live_write is None
+                or now - self._last_live_write >= self._live_min_interval
+            ):
+                self._write_live(now)
 
     def log(self, text: str) -> None:
         text = scrub_text(text)
@@ -235,10 +263,20 @@ class StateJob:
             self.job_id, progress_done=done, progress_total=total, message=message
         )
 
+    def _write_live(self, now: float) -> None:
+        if self._live_pending is None or self.job_id is None:
+            return
+        live = self._live_pending
+        self._live_pending = None
+        self._last_live_write = now
+        self._state.job_update(self.job_id, live=live)
+
     def flush(self) -> None:
-        """把还没写进 state 的最后一次进度写出去。"""
+        """把还没写进 state 的最后一次进度与快照写出去。"""
         with self._lock:
-            self._write_pending(self._clock())
+            now = self._clock()
+            self._write_pending(now)
+            self._write_live(now)
 
     def start(self) -> None:
         if self._thread is not None:

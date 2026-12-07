@@ -42,6 +42,16 @@ def test_wait_until_succeeded(env: McpEnv) -> None:
     assert again["logs"] == [] and again["next_log_after"] == res["next_log_after"]
 
 
+def test_show_and_wait_carry_live(env: McpEnv) -> None:
+    job_id = submit(env, steps=2, live=True)
+    res = env.ok("job_wait", job_id=job_id, timeout_seconds=15)
+    assert res["live"] == {"kind": step_job.KIND, "step": 2}
+    shown = env.ok("job_show", job_id=job_id)
+    assert shown["job"]["live"] == {"kind": step_job.KIND, "step": 2}
+    plain = submit(env, steps=1)
+    assert env.ok("job_wait", job_id=plain, timeout_seconds=15)["live"] is None
+
+
 def test_wait_terminal_failure(env: McpEnv) -> None:
     job_id = submit(env, steps=1, fail=True)
     res = env.ok("job_wait", job_id=job_id, timeout_seconds=15)

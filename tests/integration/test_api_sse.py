@@ -211,3 +211,48 @@ def test_generator_exits_cleanly_on_disconnect(app: FastAPI) -> None:
         anyio.run(drive)
     finally:
         gates[0].set()
+
+
+# ---- snapshot 事件（规格 09 第 4.2 节） ----
+
+
+def test_snapshot_event_pushed_and_replayed_on_connect(client: TestClient, app: FastAPI) -> None:
+    job_id = submit(app, steps=3, live=True)
+    events = read_events(client, job_id)
+    snaps = [e[1] for e in events if e[0] == "snapshot"]
+    assert snaps and snaps[-1] == {"kind": step_job.KIND, "step": 3}  # 最后一次必写
+    assert events[-1][0] == "status"
+    # 任务结束后新连接：已有快照先补发一次
+    again = read_events(client, job_id)
+    assert [e[1] for e in again if e[0] == "snapshot"] == [{"kind": step_job.KIND, "step": 3}]
+    # 通用 GET 也带 live
+    body = client.get(f"/api/v1/jobs/{job_id}").json()
+    assert body["live"] == {"kind": step_job.KIND, "step": 3}
+
+
+def test_no_snapshot_event_without_live(client: TestClient, app: FastAPI) -> None:
+    job_id = submit(app, steps=2)
+    events = read_events(client, job_id)
+    assert all(e[0] != "snapshot" for e in events)
+    assert client.get(f"/api/v1/jobs/{job_id}").json()["live"] is None
+
+
+def test_snapshot_pushed_when_it_changes(app: FastAPI) -> None:
+    gates = step_job.make_gate("snap", 1)  # 只卡第 1 步：之后的快照受 1 秒节流，不能当放行条件
+    job_id = submit(app, steps=3, gate="snap", live=True)
+    seen: list[Event] = []
+
+    async def drive() -> None:
+        with anyio.fail_after(30):
+            async for frame in frames_of(app, job_id):
+                for ev in parse(frame)[0]:
+                    seen.append(ev)
+                    if ev[0] == "snapshot":
+                        step = ev[1]["step"]
+                        if step <= len(gates):
+                            gates[step - 1].set()
+
+    anyio.run(drive)
+    steps = [e[1]["step"] for e in seen if e[0] == "snapshot"]
+    assert steps[0] == 1 and steps[-1] == 3 and steps == sorted(set(steps))
+    assert [e[0] for e in seen][-1] == "status"
