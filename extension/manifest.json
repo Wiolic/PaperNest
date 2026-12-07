@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "PaperNest 下载助手",
+  "version": "0.1.0",
+  "description": "在 PaperNest 协助下载会话里，用你自己的 Edge 登录状态取回出版商声明的 PDF，交给本机软件。",
+  "permissions": ["storage", "scripting", "webNavigation", "notifications", "downloads"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://doi.org/*",
+    "https://pubs.acs.org/*",
+    "https://onlinelibrary.wiley.com/*",
+    "https://www.sciencedirect.com/*",
+    "https://www.nature.com/*",
+    "https://link.springer.com/*",
+    "https://pubs.rsc.org/*",
+    "https://www.science.org/*",
+    "https://www.cell.com/*"
+  ],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "options_page": "options.html",
+  "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"}
+}
