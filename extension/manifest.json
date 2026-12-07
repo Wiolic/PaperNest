@@ -7,17 +7,18 @@
   "host_permissions": [
     "http://127.0.0.1/*",
     "https://doi.org/*",
-    "https://pubs.acs.org/*",
-    "https://onlinelibrary.wiley.com/*",
-    "https://www.sciencedirect.com/*",
-    "https://www.nature.com/*",
-    "https://link.springer.com/*",
-    "https://pubs.rsc.org/*",
-    "https://www.science.org/*",
-    "https://www.cell.com/*"
+    "https://*.pubs.acs.org/*",
+    "https://*.onlinelibrary.wiley.com/*",
+    "https://*.sciencedirect.com/*",
+    "https://*.nature.com/*",
+    "https://*.link.springer.com/*",
+    "https://*.pubs.rsc.org/*",
+    "https://*.science.org/*",
+    "https://*.cell.com/*"
   ],
   "optional_host_permissions": ["https://*/*"],
   "background": {"service_worker": "background.js", "type": "module"},
+  "action": {"default_title": "PaperNest 下载助手"},
   "options_page": "options.html",
   "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"}
 }

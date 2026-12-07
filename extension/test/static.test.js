@@ -39,6 +39,8 @@ test("manifest：MV3、模块化 service worker、选项页", () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.background, { service_worker: "background.js", type: "module" });
   assert.equal(manifest.options_page, "options.html");
+  // 角标要用 chrome.action，必须声明 action 键；不带弹出页
+  assert.deepEqual(manifest.action, { default_title: "PaperNest 下载助手" });
   for (const f of ["background.js", "options.html"]) assert.ok(existsSync(new URL(f, EXT)));
 });
 
@@ -50,18 +52,19 @@ test("manifest 权限是白名单，逐项比对", () => {
   assert.deepEqual(manifest.optional_host_permissions, ["https://*/*"]);
 });
 
+// 规则主机按"本身及子域"匹配（matchRule），主机权限用 *. 写法保持同一口径：Wiley 落地页在 advanced.onlinelibrary.wiley.com 等子域上
 test("manifest 主机权限：固定清单", () => {
   assert.deepEqual([...manifest.host_permissions].sort(), [
     "http://127.0.0.1/*",
     "https://doi.org/*",
-    "https://link.springer.com/*",
-    "https://onlinelibrary.wiley.com/*",
-    "https://pubs.acs.org/*",
-    "https://pubs.rsc.org/*",
-    "https://www.cell.com/*",
-    "https://www.nature.com/*",
-    "https://www.sciencedirect.com/*",
-    "https://www.science.org/*",
+    "https://*.cell.com/*",
+    "https://*.link.springer.com/*",
+    "https://*.nature.com/*",
+    "https://*.onlinelibrary.wiley.com/*",
+    "https://*.pubs.acs.org/*",
+    "https://*.pubs.rsc.org/*",
+    "https://*.science.org/*",
+    "https://*.sciencedirect.com/*",
   ].sort());
 });
 
@@ -80,7 +83,7 @@ test("必需主机权限与 publisher_rules.yaml 的主机一致", () => {
   const rules = ruleHosts();
   assert.ok(rules.length >= 8);
   const origins = /** @type {string[]} */ (manifest.host_permissions)
-    .map((p) => new URL(p.replace("*", "x").replace("/x", "/")).hostname)
+    .map((p) => new URL(p.replace("://*.", "://")).hostname)
     .filter((h) => h !== "127.0.0.1" && h !== "doi.org");
   const covers = (/** @type {string} */ h, /** @type {string} */ r) => h === r || h.endsWith("." + r);
   for (const r of rules) assert.ok(origins.some((h) => covers(h, r)), `规则主机 ${r} 没有主机权限`);

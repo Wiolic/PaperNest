@@ -9,6 +9,7 @@
  * @property {string} name
  * @property {string[]} hosts
  * @property {string | null} [pdf_url_template]
+ * @property {boolean} [prefer_template]  先试模板地址（Wiley：citation_pdf_url 是网页版阅读器）
  * @property {string[]} [denied_markers]
  * @property {string[]} [login_markers]
  */
@@ -304,7 +305,11 @@ export function analyzePage(html, url, rules, doi) {
   const tpl = rule?.pdf_url_template;
   if (tpl && doi) {
     const filled = tpl.split("{doi}").join(doi);
-    if (!pdfUrls.some((c) => c.url === filled)) pdfUrls.push({ url: filled, method: "template" });
+    if (!pdfUrls.some((c) => c.url === filled)) {
+      const cand = /** @type {PdfCandidate} */ ({ url: filled, method: "template" });
+      if (rule?.prefer_template) pdfUrls.unshift(cand);
+      else pdfUrls.push(cand);
+    }
   }
   return { kind: "ok", pdfUrls };
 }

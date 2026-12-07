@@ -12,12 +12,14 @@ async function getConfig() {
   return {
     port: Number(c.port) || DEFAULT_PORT,
     token: String(c.token),
-    fetchMode: c.fetchMode === "download" ? "download" : "fetch",
+    // 默认 download：★ 验收实测后台 fetch 带不上出版商会话（Wiley、ACS 均 403），规格 5.4
+    fetchMode: c.fetchMode === "fetch" ? "fetch" : "download",
   };
 }
 
 const orchestrator = createOrchestrator({
   getConfig,
+  log: (msg) => console.info(msg),
   fetch: (input, init) => fetch(input, init),
   storage: {
     get: async (key) => (await chrome.storage.session.get(key))[key],
@@ -44,7 +46,12 @@ const orchestrator = createOrchestrator({
     });
   },
   setBadge: async (text) => {
-    await chrome.action.setBadgeText({ text });
+    // 角标只是提示，失败不能打断编排（8b ★ 验收：缺 action 键时这里抛错，ACS 那篇卡在人机验证判定后）
+    try {
+      await chrome.action.setBadgeText({ text });
+    } catch {
+      /* 忽略 */
+    }
   },
   // 定时用 chrome.alarms：service worker 被回收后闹钟仍在，到点唤醒，状态由 storage.session 恢复
   timers: {

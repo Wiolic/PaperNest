@@ -118,3 +118,14 @@ test("registrableDomain", () => {
   assert.equal(registrableDomain("a.b.example.co.uk"), "example.co.uk");
   assert.equal(registrableDomain("127.0.0.1"), "127.0.0.1");
 });
+
+test("prefer_template：模板地址排在 citation_pdf_url 前面（Wiley 的 /doi/pdf/ 是阅读器页面）", () => {
+  const html = '<html><head><title>A</title><meta name="citation_pdf_url" content="https://onlinelibrary.wiley.com/doi/pdf/10.1/x"></head><body>x</body></html>';
+  const rule = { name: "W", hosts: ["onlinelibrary.wiley.com"], pdf_url_template: "https://onlinelibrary.wiley.com/doi/pdfdirect/{doi}", denied_markers: [], login_markers: [] };
+  const url = "https://advanced.onlinelibrary.wiley.com/doi/10.1/x";
+  const plain = analyzePage(html, url, [rule], "10.1/x");
+  assert.deepEqual(plain.pdfUrls.map((c) => c.method), ["meta", "template"]);
+  const pref = analyzePage(html, url, [{ ...rule, prefer_template: true }], "10.1/x");
+  assert.deepEqual(pref.pdfUrls.map((c) => c.method), ["template", "meta"]);
+  assert.equal(pref.pdfUrls[0].url, "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1/x");
+});

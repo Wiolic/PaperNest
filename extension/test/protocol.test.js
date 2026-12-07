@@ -116,3 +116,11 @@ test("describeProbe 的四种文字", () => {
   assert.equal(describeProbe({ hasToken: true, status: 200, body: goodSession() }), "已配对，软件正在等待 1 篇");
   assert.equal(describeProbe({ hasToken: true, status: 500 }), "连不上");
 });
+
+test("parseSession：prefer_template 只收布尔值，缺省 false", () => {
+  const s = goodSession();
+  const ok = parseSession({ ...s, rules: [{ ...s.rules[0], prefer_template: true }] });
+  assert.equal(ok?.rules[0].prefer_template, true);
+  assert.equal(parseSession(s)?.rules[0].prefer_template, false);
+  assert.equal(parseSession({ ...s, rules: [{ ...s.rules[0], prefer_template: "yes" }] }), null);
+});

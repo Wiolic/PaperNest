@@ -233,6 +233,7 @@ export function parseSession(v) {
     if (!isObj(r) || typeof r.name !== "string" || !isStrArray(r.hosts)) return null;
     const tpl = r.pdf_url_template;
     if (tpl !== undefined && tpl !== null && typeof tpl !== "string") return null;
+    if (r.prefer_template !== undefined && typeof r.prefer_template !== "boolean") return null;
     for (const k of ["denied_markers", "login_markers"]) {
       if (r[k] !== undefined && !isStrArray(r[k])) return null;
     }
@@ -240,6 +241,7 @@ export function parseSession(v) {
       name: r.name,
       hosts: r.hosts,
       pdf_url_template: tpl ?? null,
+      prefer_template: r.prefer_template === true,
       denied_markers: /** @type {string[]} */ (r.denied_markers ?? []),
       login_markers: /** @type {string[]} */ (r.login_markers ?? []),
     });

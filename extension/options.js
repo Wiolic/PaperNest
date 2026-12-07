@@ -14,7 +14,7 @@ async function load() {
   const c = await chrome.storage.local.get(["token", "port", "fetchMode"]);
   $("port").value = String(c.port || DEFAULT_PORT);
   $("token").value = c.token || "";
-  $("mode").value = c.fetchMode === "download" ? "download" : "fetch";
+  $("mode").value = c.fetchMode === "fetch" ? "fetch" : "download";
 }
 
 async function save() {
@@ -22,7 +22,7 @@ async function save() {
   await chrome.storage.local.set({
     port,
     token: $("token").value.trim(),
-    fetchMode: $("mode").value === "download" ? "download" : "fetch",
+    fetchMode: $("mode").value === "fetch" ? "fetch" : "download",
   });
   say("已保存");
 }

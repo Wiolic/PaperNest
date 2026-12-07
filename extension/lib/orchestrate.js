@@ -39,6 +39,7 @@ export const MIN_RETRY_S = 30; // MV3 定时器的实际下限，也避免对软
  * @property {(text: string) => Promise<void>} setBadge
  * @property {{set: (name: string, delayMs: number) => void, clear: (name: string) => void}} timers
  * @property {() => number} [now]
+ * @property {(msg: string) => void} [log]  诊断日志：只写 DOI、主机、步骤与判定，不写令牌、页面内容与查询串
  */
 
 /**
@@ -62,6 +63,8 @@ export const MIN_RETRY_S = 30; // MV3 定时器的实际下限，也避免对软
 export function createOrchestrator(deps) {
   /** @type {Promise<State> | null} */
   let statePromise = null;
+
+  const log = (/** @type {string} */ msg) => deps.log?.(`[PaperNest] ${msg}`);
 
   const getState = () => {
     statePromise ??= deps.storage.get(STATE_KEY).then(
@@ -152,6 +155,7 @@ export function createOrchestrator(deps) {
     }
     st.tracked[String(tabId)] = { doi, session: s.session, stage: "landing" };
     await save();
+    log(`跟踪 tab=${tabId} ${doi}`);
   }
 
   /**
@@ -165,6 +169,7 @@ export function createOrchestrator(deps) {
     if (!e) return;
     const host = hostOf(url);
     if (!host || host === "doi.org") return;
+    log(`页面完成 tab=${tabId} ${e.doi} host=${host} stage=${e.stage}`);
     if (e.stage === "working" || e.stage === "waiting") return;
     await process(tabId, url);
   }
@@ -184,13 +189,16 @@ export function createOrchestrator(deps) {
     const s = await fetchSession(cfg);
     const item = s?.items.find((i) => i.doi === e.doi);
     if (!s || s.paused || s.session !== e.session || !item || item.state !== "pending") {
+      log(`停止跟踪 tab=${tabId} ${e.doi}：会话已变（paused=${Boolean(s?.paused)} state=${item?.state}）`);
       return untrack(tabId);
     }
     if (!(await deps.hasHostAccess(url))) {
+      log(`未授权主机 tab=${tabId} ${host}`);
       await report(cfg, e, host, "no_pdf_link", { detail: "该网站未授权" });
       return untrack(tabId);
     }
     if (st.challenge && st.challenge.tabId !== tabId) {
+      log(`等待人机验证解除 tab=${tabId} ${e.doi}（验证页在 tab=${st.challenge.tabId}）`);
       e.stage = "held"; // 全局暂停期间其他标签页不 claim、不请求
       return save();
     }
@@ -206,6 +214,7 @@ export function createOrchestrator(deps) {
     const rule = matchRule(landingHost, s.rules);
     const label = rule?.name ?? landingHost;
     const res = analyzePage(snap.html, snap.url, s.rules, e.doi);
+    log(`判定 tab=${tabId} ${e.doi} host=${landingHost} kind=${res.kind} 候选=${res.pdfUrls.length} 标题=${(/<title[^>]*>([^<]{0,60})/i.exec(snap.html)?.[1] ?? "").trim()}`);
 
     if (res.kind === "challenge") {
       if (!st.challenge) {
@@ -266,6 +275,7 @@ export function createOrchestrator(deps) {
     await save();
     const r = await api(cfg, "POST", "/v1/claim", buildClaim(e.doi, landingHost));
     const decision = r && r.status === 200 ? parseClaim(r.json) : null;
+    log(`claim tab=${tabId} ${e.doi} → ${r ? r.status : "连不上"} ${JSON.stringify(decision)}`);
     if (!decision) return untrack(tabId); // 没有拿到 go：不 fetch
     if (decision.go) return fetchPdfs(cfg, tabId, e);
     if ("stop" in decision) {
@@ -392,6 +402,7 @@ export function createOrchestrator(deps) {
     const tabId = Number(idText);
     const e = st.tracked[idText];
     const cfg = await deps.getConfig();
+    log(`定时器 ${name} stage=${e?.stage}`);
     if (kind === "claim") {
       if (!e || e.stage !== "waiting" || !cfg) return;
       const s = await fetchSession(cfg);
