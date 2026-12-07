@@ -176,12 +176,18 @@ def test_1_bad_host_421(rig: Rig) -> None:
         assert resp.status_code == 421 and err(resp) == "bad_host"
 
 
-def test_2_bad_or_missing_origin_403(rig: Rig) -> None:
+def test_2_bad_origin_403(rig: Rig) -> None:
     for origin in ("https://evil.example", "http://127.0.0.1", "null", "chrome-extension:/x"):
         resp = rig.get("/v1/session", Origin=origin)
         assert resp.status_code == 403 and err(resp) == "bad_origin"
+
+
+def test_2_missing_origin_goes_to_token_check(rig: Rig) -> None:
+    # Edge 扩展 service worker 的 GET 不带 Origin（8b ★ 验收实测）：放行到令牌检查
     resp = rig.get("/v1/session", Origin=None)
-    assert resp.status_code == 403 and err(resp) == "bad_origin"
+    assert resp.status_code == 200
+    resp = rig.get("/v1/session", Origin=None, Authorization=None)
+    assert resp.status_code == 401 and err(resp) == "unauthorized"
 
 
 def test_3_missing_or_wrong_token_401(rig: Rig) -> None:

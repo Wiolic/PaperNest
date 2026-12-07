@@ -6,8 +6,10 @@
 
 接收端不做的事（评审时逐条核对，`tests/integration/test_receiver.py` 各有测试）：
 - 不对外：只绑 127.0.0.1，从不绑 0.0.0.0 或其他网卡；
-- 不信任网页：`Host` 必须是 127.0.0.1:<端口>（防 DNS 重绑定），`Origin` 必须以
-  `chrome-extension://` 开头（网页的 http(s) Origin 与无 Origin 一律拒绝），再核对令牌；
+- 不信任网页：`Host` 必须是 127.0.0.1:<端口>（防 DNS 重绑定），带 `Origin` 时必须以
+  `chrome-extension://` 开头（网页的 http(s) Origin 一律拒绝），再核对令牌。无 `Origin`
+  放行到令牌检查：Edge 扩展 service worker 的 GET 请求不带 `Origin`（8b ★ 验收实测）；
+  网页要带 `Authorization` 头必经 CORS 预检，预检一定带 `Origin`，所以网页仍进不来；
 - 不设 CORS 响应头：扩展靠主机权限访问，网页拿不到响应；
 - 不回显请求内容：错误响应体只有 `{"error": "<code>"}`；
 - 不写访问日志到文件：日志只含"方法 路径 状态码"，不含头、体、查询串；
@@ -209,7 +211,9 @@ class _Request(BaseHTTPRequestHandler):
         if self.headers.get("Host") != f"{BIND_HOST}:{self.server.bound_port}":
             raise _Reject(421, "bad_host")
         origin = self.headers.get("Origin")
-        if origin is None or not origin.startswith(_ORIGIN_PREFIX):
+        # 无 Origin 不拒绝：扩展 service worker 的 GET 不带它；
+        # 网页带不了 Authorization 而不带 Origin（预检必带）
+        if origin is not None and not origin.startswith(_ORIGIN_PREFIX):
             raise _Reject(403, "bad_origin")
         auth = self.headers.get("Authorization") or ""
         scheme, _, given = auth.partition(" ")
