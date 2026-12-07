@@ -288,3 +288,26 @@ def test_browser_module_imports_only_allowed() -> None:
             mods.update(a.name for a in node.names)
     mine = {m for m in mods if m.startswith("papernest")}
     assert mine <= {"papernest.adapters.base", "papernest.core.errors"}
+
+
+def test_unretrieved_future_noise_is_filtered() -> None:
+    import logging
+
+    from papernest.adapters.browser import silence_unretrieved_future_noise
+
+    silence_unretrieved_future_noise()
+    silence_unretrieved_future_noise()  # 幂等
+    log = logging.getLogger("asyncio")
+    noise = logging.LogRecord(
+        "asyncio",
+        logging.ERROR,
+        __file__,
+        1,
+        "Future exception was never retrieved\nfoo",
+        None,
+        None,
+    )
+    other = logging.LogRecord("asyncio", logging.ERROR, __file__, 1, "other error", None, None)
+    assert not log.filter(noise)
+    assert log.filter(other)
+    assert len([f for f in log.filters if type(f).__name__ == "_UnretrievedFutureFilter"]) == 1

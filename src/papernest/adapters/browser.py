@@ -23,6 +23,7 @@ import copy
 import importlib.resources
 import importlib.util
 import json
+import logging
 import os
 import queue
 import shutil
@@ -356,6 +357,22 @@ class _Where:
     status: int | None = None
 
 
+class _UnretrievedFutureFilter(logging.Filter):
+    """丢掉 asyncio 的 "Future exception was never retrieved"。
+
+    Ctrl-C 关闭时 Playwright 内部还有没人取回的 Future，只是显示噪音，不影响结果。
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "Future exception was never retrieved" not in record.getMessage()
+
+
+def silence_unretrieved_future_noise() -> None:
+    log = logging.getLogger("asyncio")
+    if not any(isinstance(f, _UnretrievedFutureFilter) for f in log.filters):
+        log.addFilter(_UnretrievedFutureFilter())
+
+
 class EdgeSession:  # pragma: no cover
     """实现 `BrowserSession`。构造时不启动任何东西；首次需要时才起专用线程与浏览器。
 
@@ -444,6 +461,7 @@ class EdgeSession:  # pragma: no cover
         return cast(T, fut.result())
 
     def _run(self, q: queue.Queue[tuple[Callable[[], object], Future[object]] | None]) -> None:
+        silence_unretrieved_future_noise()
         while True:
             item = q.get()
             if item is None:
