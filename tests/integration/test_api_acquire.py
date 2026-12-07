@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from papernest.adapters import secrets
 from tests.helpers.acquire_env import (
     FakeCrossref,
     FakeUnpaywall,
@@ -159,6 +161,12 @@ def test_plan_status(client: TestClient) -> None:
     st = client.get("/api/v1/acquire/status")
     assert st.status_code == 200
     assert st.json()["wanted_counts"] == {"wanted": 1} and st.json()["browser_attached"] is True
+    assert st.json()["extension_paired"] is False and st.json()["extension_port"] == 47615
+    assert "token" not in st.text.lower()
+    secrets.set_secret(secrets.EXTENSION_TOKEN_NAME, "paired-token-value")
+    st = client.get("/api/v1/acquire/status").json()
+    assert st["extension_paired"] is True
+    assert "paired-token-value" not in json.dumps(st)  # 令牌从不经 REST 外露
 
 
 def test_acquire_job_fills_ingest_job_id(client: TestClient, app: FastAPI) -> None:
@@ -275,6 +283,14 @@ def test_assist_plan(client: TestClient, tmp_path: Path) -> None:
     assert body["watch_dir"] == str(tmp_path) and body["skipped"] == []
     assert client.get("/api/v1/wanted").json()[0]["status"] == "wanted"  # 预览不动清单
     assert client.post("/api/v1/acquire/assist/plan", json={"tabs": 0}).status_code == 422
+    assert body["extension"] == "unpaired"
+    off = client.post(
+        "/api/v1/acquire/assist/plan", json={"watch_dir": str(tmp_path), "extension": False}
+    )
+    assert off.json()["extension"] == "disabled"
+    secrets.set_secret(secrets.EXTENSION_TOKEN_NAME, "t")
+    on = client.post("/api/v1/acquire/assist/plan", json={"watch_dir": str(tmp_path)})
+    assert on.json()["extension"] == "ready"
 
 
 def test_assist_job_fills_ingest_job_id(

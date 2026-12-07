@@ -1,4 +1,4 @@
-"""acquire add / list / dismiss / reset / run / status / login / logout（规格 08 第 9 节）。
+"""acquire add / list / dismiss / reset / run / assist / status / login / logout / extension。
 
 `run` 缺省只预览，`--apply` 前台跑下载任务，有新文件且有密钥时接着前台跑入库。
 业务在 `services.acquire`，这里只做参数与输出。
@@ -26,10 +26,22 @@ from papernest.interfaces.cli.commands._common import (
 from papernest.interfaces.cli.commands.ingest import _finish, _job_json, _render_report
 from papernest.services import acquire as svc
 from papernest.services import acquire_assist as assist_svc
+from papernest.services import acquire_extension as ext_svc
 from papernest.services.ingest import IngestParams, IngestReport
 from papernest.services.jobs import run_foreground
 
 acquire_app = typer.Typer(help="待下载清单与下载", no_args_is_help=True)
+
+extension_app = typer.Typer(
+    help=(
+        "浏览器扩展（Edge，开发者模式加载）：在 acquire assist 打开的页面上自动取 PDF。\n\n"
+        "安装：1) `acquire extension path` 记下目录；2) Edge 打开 edge://extensions，打开"
+        "“开发人员模式”，“加载解压缩的扩展”选该目录；3) `acquire extension pair` 生成令牌"
+        "（只显示一次）；4) 在扩展的“选项”页粘贴令牌、确认端口。"
+    ),
+    no_args_is_help=True,
+)
+acquire_app.add_typer(extension_app, name="extension")
 
 IdsArg = Annotated[list[str] | None, typer.Argument(help="待下载条目编号（acquire list 里看）")]
 
@@ -260,11 +272,19 @@ def _finish_with_ingest(
         raise typer.Exit(1)
 
 
+_EXT_PLAN_TEXT = {
+    "ready": "已配对，将在任务期间接收扩展交来的 PDF",
+    "unpaired": "未配对（运行 `acquire extension pair`）",
+    "disabled": "已关闭（--no-extension）",
+}
+
+
 def assist_plan_lines(plan: assist_svc.AssistPlan) -> list[str]:
     lines = [f"共 {len(plan.items)} 篇；监视目录：{plan.watch_dir}"]
     lines += [f"  {i.title or i.doi}  {i.landing_url}" for i in plan.items]
     lines += [f"  跳过 {x}" for x in plan.skipped]
     lines += [f"警告：{w}" for w in plan.warnings]
+    lines.append(f"扩展：{_EXT_PLAN_TEXT[plan.extension]}")
     return lines
 
 
@@ -272,13 +292,16 @@ def assist_result_lines(r: assist_svc.AssistResult) -> list[str]:
     lines = [f"接住 {r.caught} 篇，没接住 {r.left} 篇；监视目录：{r.watch_dir}"]
     for i in r.items:
         if i.status == "caught":
-            lines.append(f"  [已接住] {i.wanted_id}  {i.file} → {i.inbox_path}")
+            src = i.file or "浏览器扩展"
+            lines.append(f"  [已接住] {i.wanted_id}  {src}（{i.via or '-'}）→ {i.inbox_path}")
         else:
             lines.append(f"  [没接住] {i.wanted_id}")
     if r.unmatched_files:
         lines.append("下载目录里对不上清单的 PDF（原样未动）：")
         lines += [f"  {f}" for f in r.unmatched_files]
     lines += [f"警告：{w}" for w in r.warnings]
+    if r.paused is not None:
+        lines.append(f"扩展已暂停（{r.paused.reason}）：{r.paused.hint}")
     if r.ingest_hint:
         lines.append(r.ingest_hint)
     return lines
@@ -297,6 +320,9 @@ def acquire_assist(
     tabs: Annotated[int, typer.Option("--tabs", help="同时打开的落地页数（1-10）")] = 3,
     timeout: Annotated[int, typer.Option("--timeout", help="最长等待分钟数（1-240）")] = 30,
     no_ingest: Annotated[bool, typer.Option("--no-ingest", help="接住后不自动入库")] = False,
+    no_extension: Annotated[
+        bool, typer.Option("--no-extension", help="不启动扩展接收端，只监视下载目录")
+    ] = False,
     apply: Annotated[bool, typer.Option("--apply", help="开始协助；缺省只输出预览")] = False,
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
@@ -310,6 +336,7 @@ def acquire_assist(
                 tabs=tabs,
                 timeout_minutes=timeout,
                 ingest_after=not no_ingest,
+                extension=not no_extension,
             )
         except ValueError as e:
             raise PaperNestError(
@@ -351,12 +378,75 @@ def acquire_status(
                 f"开放获取下载 {st.today_oa}",
                 f"watch_dir：{st.watch_dir}（{'存在' if st.watch_dir_exists else '不存在'}）",
                 f"最近一次机构请求：{st.last_institutional_at or '无'}",
+                f"扩展：{'已配对' if st.extension_paired else '未配对'}"
+                f"（端口 {st.extension_port}）",
                 "清单："
                 + ("、".join(f"{k} {v}" for k, v in sorted(st.wanted_counts.items())) or "空"),
             ]
             return "\n".join([*lines, *(f"提示：{h}" for h in st.hints)])
 
         _emit(st, as_json, text)
+
+
+@extension_app.command("pair")
+def extension_pair(
+    ctx: typer.Context,
+    reset: Annotated[bool, typer.Option("--reset", help="换新令牌（旧令牌立即作废）")] = False,
+    apply: Annotated[bool, typer.Option("--apply", help="与 --reset 合用：真正换新令牌")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """生成配对令牌并显示一次（令牌只在你的终端出现，不进库、不进日志）。
+
+    已配对时只显示"已配对"；`--reset` 预览，`--reset --apply` 换新令牌。
+    """
+    with _guard(as_json), _context(ctx, library) as sc:
+        plan = ext_svc.plan_pair(sc, reset=reset)
+        if plan.action == "keep" or (plan.action == "reset" and not apply):
+            tail = "" if plan.action == "keep" else "（预览；加 --apply 执行）"
+            _emit(plan, as_json, lambda: f"{plan.message}；端口 {plan.port}{tail}")
+            return
+        token = ext_svc.apply_pair(sc)
+        port = plan.port
+        if as_json:
+            typer.echo(_dump({"paired": True, "port": port}))
+            typer.echo(f"token: {token}", err=True)  # 令牌只给终端，不进 stdout 的 JSON
+        else:
+            typer.echo(f"配对令牌（只显示这一次，请粘贴到扩展的选项页）：{token}")
+            typer.echo(f"端口：{port}")
+
+
+@extension_app.command("status")
+def extension_status(
+    ctx: typer.Context, library: LibraryOpt = None, as_json: JsonOpt = False
+) -> None:
+    """是否已配对、端口、扩展目录。"""
+    with _guard(as_json), _context(ctx, library) as sc:
+        st = ext_svc.extension_status(sc)
+        _emit(
+            st,
+            as_json,
+            lambda: "\n".join(
+                [
+                    f"扩展：{'已配对' if st.paired else '未配对'}",
+                    f"端口：{st.port}",
+                    f"扩展目录：{st.path or '未找到'}",
+                ]
+            ),
+        )
+
+
+@extension_app.command("path")
+def extension_path(as_json: JsonOpt = False) -> None:
+    """打印扩展目录（Edge 的“加载解压缩的扩展”选它）。"""
+    with _guard(as_json):
+        d = ext_svc.extension_dir()
+        if d is None:
+            raise PaperNestError(ErrorCode.NOT_FOUND, "找不到扩展目录（安装包里没有 extension/）")
+        if as_json:
+            typer.echo(_dump({"path": str(d)}))
+        else:
+            typer.echo(str(d))
 
 
 def _stdin_is_tty() -> bool:

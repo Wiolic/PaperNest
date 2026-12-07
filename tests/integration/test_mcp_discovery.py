@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -180,6 +181,8 @@ def test_acquire_apply_downloads_and_submits_ingest(env: McpEnv) -> None:
     _wait(env, ing_id)
     status = env.ok("acquire_status")
     assert status["today_oa"] >= 1 and status["browser_attached"] is True
+    assert status["extension_paired"] is False and status["extension_port"] == 47615
+    assert "token" not in json.dumps(status).lower()
 
 
 def test_acquire_no_ingest(env: McpEnv) -> None:

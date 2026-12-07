@@ -260,6 +260,10 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ),
     ("acquire.login", ("acquire", "login"), [("POST", "/api/v1/acquire/login")], []),
     ("acquire.logout", ("acquire", "logout"), [("DELETE", "/api/v1/acquire/session")], []),
+    # 扩展配对令牌只在用户终端里显示（规格 8b 第 7 节），所以只有 CLI；状态字段在 acquire.status 里
+    ("acquire.extension.pair", ("acquire", "extension", "pair"), [], []),
+    ("acquire.extension.status", ("acquire", "extension", "status"), [], []),
+    ("acquire.extension.path", ("acquire", "extension", "path"), [], []),
 ]
 
 # 不在表里、但合法存在的 REST 路由。
