@@ -57,5 +57,15 @@ dev = [
 packages = ["src/papernest"]
 artifacts = ["src/papernest/web_dist"]
 
+# 浏览器扩展随 wheel 分发（不含 test/）；新增顶层条目要同步这里，static.test.js 会检查
+[tool.hatch.build.targets.wheel.force-include]
+"extension/manifest.json" = "papernest/extension/manifest.json"
+"extension/background.js" = "papernest/extension/background.js"
+"extension/options.html" = "papernest/extension/options.html"
+"extension/options.js" = "papernest/extension/options.js"
+"extension/README.md" = "papernest/extension/README.md"
+"extension/lib" = "papernest/extension/lib"
+"extension/icons" = "papernest/extension/icons"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
