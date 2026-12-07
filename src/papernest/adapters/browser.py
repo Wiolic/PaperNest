@@ -65,6 +65,9 @@ class PublisherRule(BaseModel):
     click_selectors: list[str] = []
     denied_markers: list[str] = []
     login_markers: list[str] = []
+    # 扩展取 PDF 时先试模板、后试 citation_pdf_url。Wiley 的 citation_pdf_url（/doi/pdf/）是网页版
+    # 阅读器，交给浏览器下载会落成 .htm；真正的 PDF 在模板的 /doi/pdfdirect/（8b ★ 验收实测）
+    prefer_template: bool = False
     calibrated: bool = False
 
 

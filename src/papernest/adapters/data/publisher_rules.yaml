@@ -11,7 +11,9 @@
   click_selectors: ["a[href*='/doi/pdf/']"]
   denied_markers: ["Log in to access", "Purchase PDF"]
   login_markers: ["Log in to access"]
-  calibrated: false
+  # 8b ★ 验收（2026-12-08）：citation_pdf_url（/jacsat/article-pdf/…pdf）经浏览器下载取到真 PDF，2 篇；
+  # 已登录文章页不误判 denied。模板 /doi/pdf/ 只在后台 fetch 下试过（403，属取法问题）
+  calibrated: true
 
 - name: Wiley
   hosts: [onlinelibrary.wiley.com]
@@ -19,7 +21,10 @@
   click_selectors: ["a[href*='/doi/pdf/']"]
   denied_markers: ["Get access", "Log in to Wiley Online Library", "Institutional Login"]
   login_markers: ["Log in to Wiley Online Library"]
-  calibrated: false
+  prefer_template: true
+  # 8b ★ 验收（2026-12-08）：模板 /doi/pdfdirect/ 经浏览器下载取到真 PDF，2 篇（adma、anie 子域都可）；
+  # citation_pdf_url 的 /doi/pdf/ 是网页版阅读器，落成 .htm，故 prefer_template。已登录文章页不误判 denied
+  calibrated: true
 
 - name: Elsevier
   hosts: [sciencedirect.com]

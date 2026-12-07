@@ -174,7 +174,9 @@ def test_load_rules_packaged_file() -> None:
         assert vendor in names
     hosts = {h for r in rules for h in r.hosts}
     assert {"nature.com", "link.springer.com", "science.org", "cell.com"} <= hosts
-    assert all(r.calibrated is False for r in rules)
+    # 8b ★ 验收校准了 ACS、Wiley，其余仍未校准
+    assert {r.name for r in rules if r.calibrated} == {"ACS", "Wiley"}
+    assert [r.name for r in rules if r.prefer_template] == ["Wiley"]
     assert load_rules() == rules  # 缓存后内容不变
 
 
