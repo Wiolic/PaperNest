@@ -27,7 +27,8 @@
 - **阶段 8 已完成**（2026-12-07，用户在场）：13.3 补验通过（2 篇 Wiley 协助下载→接住→入库，无关 PDF 进 unmatched）；待定 1–8 已裁决。见"阶段 8 补验与 8b 规格"。
 - **阶段 8b 规格**（2026-12-07）：`docs/specs/08b-extension.md`，ARCHITECTURE、DATA_MODEL 已同步。
 - **阶段 8b 第 0、1、2 段**（2026-12-07，架构档指挥执行子代理）：阶段 8 遗留四项、软件侧接收端与服务、扩展侧（分支 `stage8b-ext` 已合并到 main），见"阶段 8b 第 0–2 段"。
-- **下一步**：阶段 8b ★ 验收（规格 08b 第 10 节，Opus 主持，用户在场，用户日常 Edge）。
+- **阶段 8b ★ 验收通过**（2026-12-08，用户在场，用户日常 Edge）：4 篇订阅文献（ACS 2、Wiley 2）由扩展自动下载、接住、入库，用户未点下载；默认取法改为 `download`；验收中修了 5 处（Origin、子域主机权限、`action` 键、Wiley 模板优先、handoff 记账）。**阶段 8b 完成**，见"阶段 8b ★ 验收"。
+- **下一步**：阶段 9 规格（Opus）。
 
 ## 待用户决定
 
@@ -74,6 +75,38 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 8b ★ 验收（架构档主持，用户在场，2026-12-08）
+
+前置：`state.db` 备份到 `D:\Dev\papernest-backup\state-before-stage8b-acceptance-20261207.db`。从查新 `r-5607e0c6513e` 加 4 篇进清单：Wiley `adma.75866`、`anie.3499419`，ACS `jacs.6c14585`、`jacs.6c19181`。
+
+**结论：通过。** 第 10 节逐项：
+1. 安装与配对：通过。Edge 权限页只列"阅读你的浏览历史记录"（Edge 对 `webNavigation` 的说法，不是 `history`）、"显示通知"、"管理下载"。
+2–3. 默认 `fetch` 取法：**不通过**。用户在 Edge 里已登录（Wiley、ACS 机构登录），扩展后台 `fetch` 对两家都 403（`acquire_log` 9–13 行），连续 3 篇失败后整批暂停（保护生效）。
+4. 切 `download` 取法：**通过**。第六、七轮：ACS 2 篇（8.4 MB、6.4 MB，meta）、Wiley 2 篇（3.7 MB、3.7 MB，template）交给 Edge 下载到 `D:\Downloads\PaperNest\` → 接住 → 自动入库 4 篇（`2026-JACS-Chloride-Free-RuO2-Stability`、`2026-JACS-Bond-Angle-Distorted-Co3O4`、`2026-AdvMater-Site-Centered-Ionomer-Integration-PEMWE`、`2026-AngewChemIntEd-Turing-MoOx-IrO2-OER`），LLM 4 次，无审核项；`acquire list` 四篇 `ingested`。相邻放行间隔 21–25 秒（≥ 20）。默认取法已改为 `download`（扩展、选项页、README、规格 5.4）。ACS 两篇的 `acquire_log` 还是旧记法（extension 行 `handoff` + assist/user 行 `ok`，17、20 行），Wiley 两篇是新记法（只一行 extension/template/ok，21、22 行），见下"修改 5"。
+5. 人机验证/登录即停：未刻意触发。附带观察：用户未登录时 Wiley 落地页仍有 `citation_pdf_url`，判 `ok` 后取到 403，靠"连续 3 篇失败"暂停，没有走 `login_required`。可以接受。
+6. 会话外：通过。assist 未运行时打开 `doi.org/10.1002/adma.75604`，service worker 只有一条连不上的 `session`，无 claim、无 PDF 请求、无下载。
+7. 合规：通过。`acquire_log`、`job_logs` 无带查询串的地址（`discovery_hits` 里有 OpenAlex 给的 `?ref=` OA 链接，是公开元数据）；用户在自己终端用脚本搜库目录，令牌命中 0 个；权限页见第 1 项。
+8. ACS、Wiley 规则标 `calibrated: true`，Wiley 加 `prefer_template: true`，注释写明校准依据。
+9. 阶段 8 遗留：真实 Edge 里 `acquire login` 按 Ctrl-C，不再出现 "Future exception was never retrieved"。
+
+**验收中改的代码**（未单独提交，随本次一起提交）：
+1. 接收端 Origin：Edge 扩展 service worker 的 GET 不带 `Origin`，`/v1/session` 全部 403。改为无 Origin 放行到令牌检查，带了非扩展 Origin 仍 403（网页带 `Authorization` 必经预检，预检必带 Origin）。规格 3.2 第 2 行已改。
+2. 主机权限改为 `https://*.<规则主机>/*`：Wiley 落地页在 `advanced.onlinelibrary.wiley.com`，原写法不覆盖。规格 5.1 已改。
+3. manifest 加 `"action": {"default_title": …}`：没有它 `chrome.action.setBadgeText` 抛错，扩展判出 Cloudflare 过渡页后卡住，ACS 两篇一直不动；`setBadge` 再包一层 try/catch。规格 5.1 已记。
+4. 规则新字段 `prefer_template`（Python 模型、会话下发、扩展 `analyzePage`/`parseSession`），Wiley 为 true：Wiley 的 `citation_pdf_url`（`/doi/pdf/`）是网页版阅读器，下载会落成 `.htm`。规格 3.3、5.3、6 已改。
+5. handoff 记账：交给浏览器下载、在 `PaperNest/` 子文件夹接住的，更新 claim 那一行为 `ok`（`via=extension`），不再另记 assist/user；在下载目录本身接住的仍算用户。规格 4.2 已改。
+6. 扩展加诊断日志（`deps.log` → service worker 控制台，以 `[PaperNest]` 开头，只记 DOI、主机、步骤、判定、页面标题前 60 字），保留。
+测试：node 73 项（+2），pytest 新增/改 4 例（receiver 无 Origin、handoff 记账两例、规则校准）。
+
+**遗留（下一次执行档做，规格 08b 补一节）**：
+- `download` 取法不确认下载结果：扩展交出去就报 `handoff`，下载 403 或落成 `.htm` 时软件只能等到超时。建议用 `downloads.onChanged` 等结束，`state=interrupted` 或文件 MIME 不是 PDF 时改报 `not_pdf`（`downloads` 权限已有，不新增权限）。
+- `D:\Downloads\PaperNest\` 里留着 4 个 PDF 与 2 个失败的 `.htm`（软件只复制、不删原文件，同 13.2），由用户自己清理。
+
+**踩的坑**：
+- 用户不在校园网、Edge 也没登录时，扩展取到的是 403，容易误判为取法问题；先确认用户在 Edge 里能手动打开 PDF。用户开着别的 VPN 时 EasyConnect 连不上，改用出版商"机构登录"即可。
+- 用 TaskStop 强停 assist 不走清理，清单条目停在 `downloading`，60 秒（`STALE_AFTER`）后自动回 `wanted`；已接住但未入库的文件会在下一次 assist 结束时随 inbox 子目录一起入库。
+- 扩展 service worker 空闲约 30 秒被 Edge 停掉，开发者工具会随之断开，需在扩展卡片上重新点"Service Worker"。
 
 ### 阶段 8b 第 0–2 段（架构档指挥执行子代理，2026-12-07）
 

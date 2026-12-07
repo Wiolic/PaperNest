@@ -263,6 +263,7 @@ source_overrides: {}         # 可选：期刊名 → OpenAlex source id
 - 阶段 8 之前没有代码读写过此文件（迁移只写出 `fields: []`），这里是第一次正式定义，**不递增 `format_version`**（见第 10 节）。除 `name`、`queries`、`journals` 外的键都可省略、取上面的默认值。
 - 由 `core.vocab.load_discovery` / `save_discovery` 读写，不属于 `Vocab` 对象，`Vocab.save()` 不碰它。
 - `pattern` 与 `patterns` 二选一；正则长度 ≤ 300 且必须能编译；类名不得为 `Unclear`；领域名唯一。
+- 正则里可写占位符 `@EL@`，编译时展开成元素符号表，用来命中连写合金（`RuIrOx`、`Ru0.5Ir0.5O2`）；内置与用户自定义规则都可用（阶段 8b 第 0 段）。
 
 `prefixes` 的元素也可以是纯字符串（等同于 `aliases: []`），读入时接受两种写法，写出一律用映射形式。前缀后可跟空格、连字符或直接粘连（中文前缀常见"原位Raman"）；归一化输出 `<规范前缀> <规范方法名>`。
 

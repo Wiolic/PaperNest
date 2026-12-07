@@ -76,7 +76,7 @@ class PdfReceiver(Protocol):
 | 序 | 检查 | 拒绝 |
 |---|---|---|
 | 1 | `Host` 头恰为 `127.0.0.1:<port>`（防 DNS 重绑定） | 421 `bad_host` |
-| 2 | `Origin` 头存在且以 `chrome-extension://` 开头（网页发来的 `http(s)://` Origin 一律拒绝；无 Origin 也拒绝） | 403 `bad_origin` |
+| 2 | 带 `Origin` 头时必须以 `chrome-extension://` 开头（网页发来的 `http(s)://` Origin 一律拒绝）；**无 Origin 放行到第 3 行**——★ 验收实测 Edge 扩展 service worker 的 GET 不带 Origin；网页要带 `Authorization` 必经 CORS 预检，预检必带 Origin，所以网页仍进不来（2026-12-08 改） | 403 `bad_origin` |
 | 3 | `Authorization: Bearer <令牌>`，用 `hmac.compare_digest` 比较 | 401 `unauthorized` |
 | 4 | 路径与方法在第 3.3 节表内 | 404 / 405 |
 | 5 | 请求体：JSON 端点 ≤ 64 KiB；`/v1/pdf` 先看 `Content-Length` ≤ `max_bytes`（缺失 411），再按块读且累计不超过它 | 413 `too_large` |
@@ -96,7 +96,7 @@ class PdfReceiver(Protocol):
 | `POST /v1/report` | `{"doi", "outcome", "method"?, "host", "http_status"?, "detail"?}` | `{"ok": true}` |
 | `POST /v1/pdf` | 体为 PDF 字节；头 `X-PaperNest-Doi`、`X-PaperNest-Method`（`meta`·`template`）、`X-PaperNest-Host`（PDF 地址主机） | `{"result": "caught" \| "mismatch" \| "duplicate"}` |
 
-- `rules` 是 `publisher_rules.yaml` 的子集（`name`、`hosts`、`pdf_url_template`、`denied_markers`、`login_markers`），由接收端下发——**规则只有一份**，扩展里不存副本。
+- `rules` 是 `publisher_rules.yaml` 的子集（`name`、`hosts`、`pdf_url_template`、`prefer_template`、`denied_markers`、`login_markers`），由接收端下发——**规则只有一份**，扩展里不存副本。
 - `report.outcome` 取 `acquire_log.outcome` 的现有取值：`challenge`、`login_required`、`no_access`、`no_pdf_link`、`not_pdf`、`too_large`、`timeout`、`network`，另加 `handoff`（见 5.4）。
 - `detail` 至多 200 字符，扩展只填固定短语（如"人机验证未在时限内完成"），不填页面内容与 URL。
 
@@ -121,7 +121,7 @@ class PdfReceiver(Protocol):
   - claim 通过即写一条 `acquire_log`（route `extension`，outcome 暂记 `network`，`deliver`/`report` 到达时就地更新为最终 outcome）——这样请求发出后扩展崩溃也计入限额。实现可改为"先插入后更新"，必须保证**每次 claim 恰好一行**。
 - **report**：更新该行 outcome。**claim 之前的 report**（扩展在落地页判出 `challenge`/`login_required`/`no_access`/`no_pdf_link` 时尚未 claim，该篇仍是 `pending`）：不写 `acquire_log`、不计额度（扩展没有发出 PDF 请求），其余处理同下（暂停、`attempts`、`failure_reason`、连续失败计数）。（8b 第 2 段发现与 3.2 第 7 行矛盾，架构档 2026-12-07 裁定。）`challenge`、`login_required` → 整批暂停（`paused`），之后所有 claim 回 `stop`；连续 3 篇非 ok → 暂停 `consecutive_failures`。该篇回 `pending`（仍可被用户手动下载经监视目录接住），`attempts` +1、`failure_reason` 写 outcome。`handoff` 不算失败。
 - **deliver**：按 08 第 6.4 节校验**这一篇**（不是全清单匹配）：通过 → 与 13.2"接住"同路径（`add_to_inbox` 子目录、`downloaded`、`sha256`），行 outcome `ok`、`bytes`、`method`；`mismatch` → 行 outcome `mismatch`，字节丢弃不落盘，计一次失败；同内容已在 inbox → `duplicate`，按已接住处理。
-- 监视目录照常运行：用户手动下载的、`handoff` 交给浏览器下载的，都由 13.2 的匹配接住（`via="watch"`）。
+- 监视目录照常运行：用户手动下载的、`handoff` 交给浏览器下载的，都由 13.2 的匹配接住。`handoff` 过的篇目在 `PaperNest/` 子文件夹里接住时算扩展取到（`via="extension"`），就地更新 claim 那一行为 `ok`（带 `bytes`、`method`），不再另记 route `assist`/method `user`，并清零连续失败计数；在下载目录本身接住的仍按用户手动（`via="watch"`），扩展那行保持 `handoff`（★ 验收改，2026-12-08）。
 
 ### 4.3 结束
 
@@ -138,18 +138,20 @@ class PdfReceiver(Protocol):
   "name": "PaperNest 下载助手",
   "permissions": ["storage", "scripting", "webNavigation", "notifications", "downloads", "alarms"],
   "host_permissions": ["http://127.0.0.1/*", "https://doi.org/*",
-                       "https://pubs.acs.org/*", "https://onlinelibrary.wiley.com/*",
-                       "https://www.sciencedirect.com/*", "https://www.nature.com/*",
-                       "https://link.springer.com/*", "https://pubs.rsc.org/*",
-                       "https://www.science.org/*", "https://www.cell.com/*"],
+                       "https://*.pubs.acs.org/*", "https://*.onlinelibrary.wiley.com/*",
+                       "https://*.sciencedirect.com/*", "https://*.nature.com/*",
+                       "https://*.link.springer.com/*", "https://*.pubs.rsc.org/*",
+                       "https://*.science.org/*", "https://*.cell.com/*"],
   "optional_host_permissions": ["https://*/*"],
   "background": {"service_worker": "background.js", "type": "module"},
+  "action": {"default_title": "PaperNest 下载助手"},
   "options_page": "options.html"
 }
 ```
 
 - 权限集合是**白名单**，测试逐项比对；新增任何权限要改规格。尤其不申请 `cookies`、`webRequest`、`webRequestBlocking`、`declarativeNetRequest*`、`debugger`、`proxy`、`tabs`、`history`、`management`。
-- 必需主机权限 = 出版商规则覆盖的主机（随 `publisher_rules.yaml` 改动同步，测试比对）。其他出版商：选项页"也在其他出版商网站工作"按钮调用 `permissions.request`，用户逐站或一次性授权。
+- 必需主机权限 = 出版商规则覆盖的主机**及其子域**，写成 `https://*.<规则主机>/*`，与规则的"本身或子域"匹配口径一致（★ 验收：Wiley 落地页在 `advanced.onlinelibrary.wiley.com`，原写法不覆盖；随 `publisher_rules.yaml` 改动同步，测试比对）。
+- `action` 只为角标（`chrome.action.setBadgeText`）而声明，不带弹出页；缺了它角标调用抛错，★ 验收中 ACS 那篇因此卡在人机验证判定后。角标失败不得打断编排。其他出版商：选项页"也在其他出版商网站工作"按钮调用 `permissions.request`，用户逐站或一次性授权。
 
 ### 5.2 跟踪标签页（只在 assist 打开的页面上工作）
 
@@ -164,7 +166,7 @@ class PdfReceiver(Protocol):
 2. 纯函数 `analyzePage(html, url, rules) -> {kind, pdfUrls}`，`kind` ∈ `challenge`·`login`·`denied`·`ok`，口径与 Python `detect_challenge`、`classify_denied`、`extract_pdf_meta` 一致（第 9 节共享样例保证）：
    - `challenge`：进 5.5。
    - `login`/`denied`（拒绝标记命中且页面无 PDF 入口）：`report(login_required | no_access)`，停止跟踪。
-   - `ok`：`pdfUrls` = [`citation_pdf_url`（相对地址按页面地址解析）, 规则 `pdf_url_template` 填入 DOI]，去重；都没有 → `report(no_pdf_link)`。
+   - `ok`：`pdfUrls` = [`citation_pdf_url`（相对地址按页面地址解析）, 规则 `pdf_url_template` 填入 DOI]，去重；规则 `prefer_template: true` 时模板排在前面（Wiley 的 `citation_pdf_url` 是 `/doi/pdf/` 网页版阅读器，交给浏览器下载会落成 `.htm`；真 PDF 在 `/doi/pdfdirect/`）；都没有 → `report(no_pdf_link)`。
 3. **主机校验**（纯函数 `pdfUrlAllowed(pdfUrl, landingUrl, rule)`）：PDF 地址必须 `https`，且主机与落地页同一可注册域，或在该规则 `hosts` 内；否则丢弃该地址。
 4. `claim(doi, 落地页主机)`；`stop` → 停止跟踪（`quota` 时通知"今日额度已用完"）；`retry_after_s` → 用 `chrome.alarms` 到点再 claim（MV3 闹钟最小约 30 秒，实际间隔可能比 6.5 更长，可以接受；`alarms` 已列入 5.1 权限白名单，2026-12-07 裁定）。`challenge_wait_s` 计时同样用 `chrome.alarms`，service worker 被回收后由 `storage.session` 恢复状态。
 5. 依次请求 `pdfUrls`（至多 2 个）：service worker 里 `fetch(url, {credentials: "include", redirect: "follow"})`，带落地页为 `referrer`。逐块读取，超过 `max_bytes` 立即中止（`too_large`）；读完检查 `%PDF-` 魔数（不是 → 记 `not_pdf`，试下一个）。第一个通过的 → `POST /v1/pdf`。两个都不过 → `report(最后一个 outcome)`。
@@ -172,7 +174,7 @@ class PdfReceiver(Protocol):
 
 ### 5.4 取法备选：交给浏览器下载（`fetch_mode = "download"`）
 
-后台 `fetch` 能否带上出版商的会话 cookie，取决于 Edge 对扩展请求的第三方 cookie 处理，**★ 验收时实测决定默认值**。备选模式在选项页切换：第 5 步改为 `chrome.downloads.download({url, filename: "PaperNest/<DOI 净化>.pdf", conflictAction: "uniquify"})`，等同用户点下载链接；然后 `report(handoff, method)`。文件落在下载目录的 `PaperNest/` 子文件夹，由监视目录接住（13.2 监视范围加这一个子文件夹，仍不递归其他子目录）。两种模式都实现、都测。
+后台 `fetch` 能否带上出版商的会话 cookie，取决于 Edge 对扩展请求的第三方 cookie 处理。**★ 验收实测（2026-12-08）：后台 `fetch` 对 Wiley、ACS 均 403（用户已登录），默认取法定为 `download`**；`fetch` 保留为选项。`download` 模式：第 5 步改为 `chrome.downloads.download({url, filename: "PaperNest/<DOI 净化>.pdf", conflictAction: "uniquify"})`，等同用户点下载链接；然后 `report(handoff, method)`。文件落在下载目录的 `PaperNest/` 子文件夹，由监视目录接住（13.2 监视范围加这一个子文件夹，仍不递归其他子目录）。两种模式都实现、都测。
 
 ### 5.5 人机验证与登录页：即停
 
@@ -183,7 +185,7 @@ class PdfReceiver(Protocol):
 
 ### 5.6 选项页
 
-- 字段：端口（默认 47615）、令牌（密码框，存 `storage.local`）、取法（`fetch`/`download`）、"测试连接"按钮（`GET /v1/session`：200 → "已配对，软件正在等待 N 篇"；连不上 → "已配对（软件未在等待）"或"连不上"；401 → "令牌不对"）。
+- 字段：端口（默认 47615）、令牌（密码框，存 `storage.local`）、取法（`download` 默认 / `fetch`）、"测试连接"按钮（`GET /v1/session`：200 → "已配对，软件正在等待 N 篇"；连不上 → "已配对（软件未在等待）"或"连不上"；401 → "令牌不对"）。
 - "清除配对"按钮删掉令牌。没有导出、同步、遥测。
 
 ## 6. 配置与数据（已同步 DATA_MODEL、ARCHITECTURE）
@@ -192,6 +194,7 @@ class PdfReceiver(Protocol):
 - 凭据库新键 `extension_token`。
 - `acquire_log.route` 取值加 `extension`；`outcome` 取值加 `handoff`；`method` 在 `extension` 行取 `meta`·`template`。纯增量，state `schema_version` 不变（枚举型文本列新增取值，按 DATA_MODEL 第 10 节无需迁移；若实现有校验枚举的代码则同步）。
 - 机构日限额、每主机每小时的计数口径：route ∈ {`institutional`, `extension`}。`assist`（用户手动接住）仍不计。
+- 出版商规则（08 第 7.5 节）新字段 `prefer_template: bool = false`：扩展先试模板、后试 `citation_pdf_url`。Wiley 为 true（★ 验收，2026-12-08）。规则随包发布，用户不改。
 
 ## 7. 三入口
 
