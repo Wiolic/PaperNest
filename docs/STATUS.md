@@ -24,7 +24,9 @@
 - **阶段 8 第五段**（2026-12-07）：第 9 节 REST 18 条路由、MCP 12 个工具、三入口对照补齐；MCP 不能发起机构下载；第四段手工冒烟仍待做，见"阶段 8 第五段"。
 - **阶段 8 ★ 验收**（2026-12-07，用户在场）：11.1 查新**通过**；11.2 OA 下载→自动入库**通过**；机构路线（Playwright 驱动 Edge）被 Cloudflare 拦，改为规格 08 第 13 节"协助下载"并实现，实测 1 篇订阅文献（ACS）用户浏览器下载→接住→入库**通过**。见"阶段 8 ★ 验收"与"阶段 8 第 13 节修订"。
 - **计划调整**（2026-12-07，用户定）：新增阶段 8b"浏览器扩展自动下载"（PLAN 阶段表与"机构下载的边界"已写入）。
-- **下一步**：阶段 8b 规格（架构档）：写 `docs/specs/08b-extension.md`，同时补验 13.3 并裁决"阶段 8 ★ 验收"待定 1–8。
+- **阶段 8 已完成**（2026-12-07，用户在场）：13.3 补验通过（2 篇 Wiley 协助下载→接住→入库，无关 PDF 进 unmatched）；待定 1–8 已裁决。见"阶段 8 补验与 8b 规格"。
+- **阶段 8b 规格**（2026-12-07）：`docs/specs/08b-extension.md`，ARCHITECTURE、DATA_MODEL 已同步。
+- **下一步**：阶段 8b 第 0+1 段（Sonnet）：阶段 8 遗留四项 + 软件侧接收端与服务；第 2 段（扩展侧）可并行。
 
 ## 待用户决定
 
@@ -34,6 +36,8 @@
 - `performance.csv` 有 16 行指向 4 个不存在的 citekey（旧数据里 citekey 写短了，如 `2023-Science-La-Mn-Co-Spinel-OER` 实际是 `…-OER-PEMWE`），原样保留，待用户或后续工具改。
 - 本地仓库文件夹仍叫 `D:\Dev\papertrail`，是否改成 `D:\Dev\papernest`（需在会话外改，改后 `.venv` 要重建）。
 - 新库两篇的 PDF 错配（13.1 发现）：`2025-JACS-Single-Atom-Mn-RuO2-…` 挂的 PDF 实为 EDL 那篇（jacs.4c14511），真正的 Mn-RuO2 PDF 不在库里；`2025-JACS-Electric-Double-Layer-Surface-Oxophilicity-Hydrogen-Kinetics` 挂的 PDF 实为 Ni 等人的酸性水氧化综述。需用户找回正确 PDF 后手工换。
+- 新库标签 `催化剂层`、`水电解`（阶段 8 入库带出，unreviewed），并入上面的标签整理。
+- `vocab/journals.yaml` 里 JACS 有两条（`J. Am. Chem. Soc.` top:false 与全名 top:true），abbr 都是 JACS，建议删掉前者或合并（查新目前用 `source_overrides` 绕过）。
 - 旧 DeepSeek key 需要轮换（明文存在旧库的 `scripts/.local_config.json` 与 `.claude/settings.local.json`）。
 - **Word 引文转纯文本**（阶段 10 规格定）：EndNote/Word 域代码形式的引文，是否提供"转成纯文本、去掉域代码"的功能，以及转换后的格式（作者-年份还是编号）。
 - **导入 RIS/BibTeX 题录**（阶段 8 规格定）：是否支持把 EndNote/Zotero 导出的 RIS、BibTeX 题录导入为"想要的文献"（wanted）或直接建条目，以及缺 PDF 时如何处理。
@@ -69,6 +73,31 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 8 补验与 8b 规格（架构档，用户在场，2026-12-07）
+
+**13.3 补验：通过。阶段 8 完成。**
+- `acquire assist w-46f1070b1e1e w-91f57d2f2a8d --apply`：默认浏览器打开两页 Wiley（`adma.75989`、`anie.6281030`），用户各点一次下载；16:40:01、16:40:15 先后接住 → `inbox/acquired-20261207/` → 自动入库 `2026-AdvMater-lambda-IrO2-PEMWE-OER`、`2026-AngewChemIntEd-Ru-Mn-Dual-Site-Oxygen-Coupling`，LLM 2 次，无审核项；`acquire list` 两篇 `ingested`；`acquire_log` 两条 route=assist、method=user（2.59 MB、2.93 MB）；`D:\Downloads` 原文件仍在。笔记质量与阶段 5 同等（架构档过目）。
+- 往 `D:\Downloads` 放一个虚构 PDF（minipdf 生成，DOI `10.5555/…`）：判"对不上清单"，原文件不动；补验后已删除这个测试文件。
+- 13.3 第 1 项（OA 仓储副本）已在第 13 节修订时测过：PMC 对非浏览器客户端给 reCAPTCHA 页，不规避；判定为"逻辑正确，来源不可用"，不再补。
+
+**"阶段 8 ★ 验收"待定 1–8 裁决**：
+1. 机构路线：**采纳**"用户浏览器下载"——已实现为 13.2 协助下载，并加阶段 8b 扩展自动下载（规格 08b）。不走学校 VPN。
+2. OA 多来源：**已完成**（13.1，`2c7a661`、`de07931`）。
+3. 分类器对连写合金（`RuIrOx`）不中 Ir：**放宽**。口径：一个词若能完整拆成元素符号序列（每段 `[A-Z][a-z]?` 且在元素表内，段后可跟数字、小数、`x`、`δ`），其中的元素都算命中；`Iron`、`Irradiation` 拆不成元素序列，仍不中。回归测试补 `RuIrOx`、`IrRuOx`、`Ru0.5Ir0.5O2` 命中，原有五个不中词仍不中。排进 8b 第 0 段。
+4. challenge 后"同一篇打开两次落地页"：服务层核查，`run_acquire` 对 challenge 只调用一次 `fetch_pdf` 并立即暂停（`acquire.py` `after_inst`）；第二次导航来自 `EdgeSession` 内部（点击路线结束后 `page.goto(landing)` 回落地页）。`EdgeSession` 已降为实验性，**不改**，记录在案。
+5. `acquire login` Ctrl-C 的 "Future exception was never retrieved"：**修**，排进 8b 第 0 段（只改显示，吞掉关闭时的未取回异常）。
+6. `EdgeSession` 与 `acquire login/logout`：**保留为实验性**，`institutional` 默认仍 false；CLI 帮助与 ARCHITECTURE 第 5 节标"实验性，对 Cloudflare 站点无效"。其纯函数（规则、`detect_challenge`、`extract_pdf_meta`、`classify_denied`）由 8b 共用，不删。
+7. 子代理留下的 assist 实现细节：已接受，已同步规格 13.2（`6be4f8e` 之后）。
+8. 新标签 `催化剂层`、`水电解`：归入"待用户决定"的标签整理。
+
+**检查**：全量 1662 passed、1 skipped；ruff、format、pyright 无报错。
+
+**8b 规格**（`acdef23`）：`docs/specs/08b-extension.md`。要点：扩展放仓库 `extension/`（MV3 纯 JS、无构建、`node --test`，打包进 wheel）；开发者模式加载；接收端 `adapters/receiver.py`（标准库 HTTP，只绑 127.0.0.1，只在 assist 期间监听，校验 Host、`chrome-extension://` Origin、配对令牌，只收 `%PDF-`、有大小上限）；令牌存凭据库 `extension_token`，只由 CLI 在终端显示；扩展只跟踪从 `doi.org/<本次清单 DOI>` 跳转来的标签页；取 PDF：`citation_pdf_url` → 规则模板，至多 2 次请求；闸门由软件判定（claim 端点），route `extension` 与 `institutional` 合并计限额；人机验证/登录页即停、通知、超时整批暂停；后台 `fetch` 与"交给浏览器下载"两种取法都实现，★ 验收实测定默认；不做的事逐条配静态扫描或单测；页面判定期望值 `expected.json` Python 与 JS 共用。ARCHITECTURE（第 2、3、5、7、8、9 节）、DATA_MODEL（`[acquire] extension_port`、`claim_wait_seconds`，`acquire_log` route `extension`、outcome `handoff`，计数口径）已同步。另：`CLAUDE.md` 加"与用户沟通一律用中文"（`365c907`）。
+
+**发现**：CLI 在 stdout 为 GBK 管道时（如 Git Bash 里 `papernest acquire list`）输出含 `‑`（U+2011）的标题会 `UnicodeEncodeError` 崩溃，排进 8b 第 0 段；架构档临时用 `PYTHONIOENCODING=utf-8` 绕过。
+
+踩的坑：本会话中途重启，后台的 assist 进程没有被杀，接着把入库跑完了；重启后看到任务仍是 `running`，以为中断，实为心跳正常——判断任务是否在跑要看 `heartbeat_at`，不要只看 `status`。
 
 ### 阶段 8 第 13 节修订（架构档，用户在场，2026-12-07）
 

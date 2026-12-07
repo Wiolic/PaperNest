@@ -576,3 +576,5 @@ MCP 不提供：要用户在场点下载。`acquire run` 的 plan 里 `manual` �
 1. `acquire run`（OA）对清单里 OA 链接在 Wiley 的一篇：应由仓储副本下到（若该篇确无仓储副本，换一篇有 PMC 副本的）。
 2. `acquire assist --apply` 对 2 篇订阅文献：用户默认浏览器打开两页，用户各点一次下载；两篇被接住进 `inbox/acquired-<日期>/`，自动入库，`acquire list` 为 `ingested`，`acquire_log` 两条 route=assist。
 3. 下载目录里放一个无关 PDF：进 `unmatched_files`，原文件不动。
+
+**结果**（2026-12-07）：第 2、3 项通过，阶段 8 完成；第 1 项见 STATUS"阶段 8 补验与 8b 规格"。后续自动化见 `08b-extension.md`。
