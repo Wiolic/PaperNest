@@ -21,7 +21,7 @@ interfaces/   api  cli  mcp  web(前端构建产物)
 services/     ingest dedupe si_pairing review acquire discovery citations topics
               performance regenerate exports maintenance enrich doctor word jobs
      │  调用 adapters 和 core
-adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser
+adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser receiver
      │  只依赖 core 的纯模块与第三方库；除 base、http 外互不依赖
 core/         models note_io library index state vocab citekey textsim
               不依赖上面任何一层，不做网络访问
@@ -47,13 +47,14 @@ papernest/                      仓库根
     core/        models.py note_io.py library.py index.py state.py
                  vocab.py citekey.py textsim.py errors.py
     adapters/    base.py http.py llm.py crossref.py openalex.py unpaywall.py
-                 pdf_text.py secrets.py browser.py
+                 pdf_text.py secrets.py browser.py receiver.py
     services/    <上面列出的每个服务一个模块>  context.py
     prompts/     <每个 LLM 任务一个模块：system 模板 + pydantic 返回模型>
     interfaces/  api/ (app.py routers/) cli/ (main.py commands.py → 超过约 400 行时拆成 commands/ 包) mcp/ (server.py)
     migrate/     legacy.py legacy_parse.py report.py verify.py
     web_dist/    前端构建产物（打包进 wheel，不进 git）
   web/           前端源码 (React + TypeScript + Vite)
+  extension/     Edge 扩展（Manifest V3，纯 JS，无构建；阶段 8b，打包进 wheel 的 papernest/extension/）
   tests/         unit/ integration/ fixtures/
   docs/          PLAN.md ARCHITECTURE.md DATA_MODEL.md LEGACY_MAP.md STATUS.md specs/
   packaging/     PyInstaller 与 Inno Setup 配置（阶段 11）
@@ -80,7 +81,8 @@ papernest/                      仓库根
 | `crossref` `openalex` `unpaywall` | 基于共享的 `http` 模块（httpx、礼貌限速、磁盘缓存到 `.papernest/cache/`）。联系邮箱从配置读，默认不带。 |
 | `pdf_text` | PDF 文本抽取（pypdfium2）与 docx 文本抽取。返回文本 + 是否疑似扫描件。 |
 | `secrets` | 通过 `keyring` 读写系统凭据库。环境变量 `PAPERNEST_LLM_API_KEY` 优先。任何地方都不把密钥写入库目录、日志或任务记录。 |
-| `browser` | Playwright 驱动系统自带 Edge（`channel="msedge"`，有界面，持久化用户目录在 `.papernest/browser/profile`）。只提供"打开登录窗口"与"按 DOI 取回一篇 PDF"两件事；后者可读页面声明的 PDF 地址、按包内出版商规则点击下载按钮（阶段 8 用户裁定允许），遇人机验证或登录失效交还用户。不做任何伪装或绕过（无 stealth、不改 UA/指纹、不解验证码、不碰密码），细则见 `specs/08-discovery.md` 第 7 节。 |
+| `browser` | **实验性，默认关**（阶段 8 验收：对 Cloudflare 站点无效）。纯函数（规则、人机验证检测、`citation_pdf_url` 抽取）供 8b 共用。Playwright 驱动系统自带 Edge（`channel="msedge"`，有界面，持久化用户目录在 `.papernest/browser/profile`）。只提供"打开登录窗口"与"按 DOI 取回一篇 PDF"两件事；后者可读页面声明的 PDF 地址、按包内出版商规则点击下载按钮（阶段 8 用户裁定允许），遇人机验证或登录失效交还用户。不做任何伪装或绕过（无 stealth、不改 UA/指纹、不解验证码、不碰密码），细则见 `specs/08-discovery.md` 第 7 节。 |
+| `receiver` | 阶段 8b：浏览器扩展的本机接收端（标准库 HTTP 服务，只绑 `127.0.0.1`，只在 `acquire assist` 运行期间监听）。校验 Host、扩展 Origin、配对令牌，只收 PDF 且有大小上限；清单、闸门、入库判断由服务层以处理器对象注入。细则见 `specs/08b-extension.md` 第 3 节。 |
 | `base` | 各适配器的 Protocol 与返回数据类（`WorkMeta`、`PdfText`、`OaResult`、`UsageRecord` …），服务层与测试替身都以它为准。 |
 | `http` | 共享 HTTP 客户端：httpx、按主机的最小请求间隔、磁盘缓存、User-Agent。 |
 
@@ -130,6 +132,13 @@ papernest/                      仓库根
 
 - 官方 `mcp` Python SDK，stdio 传输。工具与 CLI 命令一一对应，返回结构化 JSON。破坏性工具同样有 `apply` 参数，默认 false。
 - 阶段 8：MCP 不能发起机构下载、不能开登录窗口或清除浏览器会话（需用户在场看着窗口）；agent 可查新、勾选待下载、下载开放获取文献。
+- 阶段 8b：MCP 不能发起协助下载，也拿不到扩展配对令牌；`acquire_status` 只报是否已配对。
+
+### 扩展接收端（阶段 8b）
+
+- 与 REST API 是两个端口：REST 给前端，接收端只给 PaperNest 扩展，端口 `[acquire] extension_port`，只在 assist 任务期间监听。
+- 认证用配对令牌（系统凭据库 `extension_token`，CLI `acquire extension pair` 生成并只在终端显示一次），另校验 `Host` 与 `chrome-extension://` Origin；不设 CORS 头。
+- 协议见 `specs/08b-extension.md` 第 3.3 节，版本前缀 `/v1`。
 
 ### Web
 
@@ -154,7 +163,8 @@ papernest/                      仓库根
 | 文档导出 | python-docx、openpyxl | 沿用，许可宽松 |
 | 引用样式 | citeproc-py + CSL 样式文件 | 真实的期刊样式 |
 | Word | pywin32（仅 Windows，可选依赖组 `word`） | COM 自动化 |
-| 浏览器 | playwright（可选依赖组 `acquire`，用系统 Edge，不下载浏览器） | 机构登录会话 |
+| 浏览器 | playwright（可选依赖组 `acquire`，用系统 Edge，不下载浏览器） | 机构登录会话（实验性） |
+| 浏览器扩展 | Manifest V3 纯 JavaScript（`// @ts-check` + JSDoc），`node --test` | 无构建、无 npm 依赖，审阅面小 |
 | 凭据 | keyring | Windows 凭据管理器 / macOS 钥匙串 |
 | 检查与测试 | ruff（lint + format）、pytest、pyright（basic） | |
 | 打包 | PyInstaller 目录包 + Inno Setup | 面向不用命令行的用户 |
@@ -166,6 +176,7 @@ papernest/                      仓库根
 - `tests/fixtures/library_small/`：十来篇人工构造的笔记，覆盖各种边界（标题含冒号、带逗号的列表值、`unknown` 年份、撞名后缀、多个 SI）。不使用真实文献的 PDF。
 - `LEGACY_MAP.md` 第 5 节的每条回归用例都必须有同名测试。
 - 需要真实 Word 或真实浏览器的功能另有手工验收清单，不进 CI。
+- 浏览器扩展：纯函数与编排逻辑用 `node --test extension/test`（CI 同跑）；页面判定的期望值放 `tests/fixtures/browser/expected.json`，Python 与 JS 两边读同一份，防止口径漂移。
 - CI：GitHub Actions，Windows 与 Linux，Python 3.11 与 3.12。
 
 ## 10. 版本与升级

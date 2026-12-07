@@ -99,9 +99,11 @@ per_host_hourly_limit = 10    # 阶段 8：同一出版商主机每小时上限
 challenge_wait_minutes = 5    # 阶段 8：等用户处理人机验证的时长
 max_pdf_mb = 100              # 阶段 8：单个下载文件上限
 watch_dir = ""                # 阶段 8 修订：协助下载监视的目录，空 = 系统登记的下载文件夹
+extension_port = 47615        # 阶段 8b：扩展接收端端口（只绑 127.0.0.1，只在 assist 期间监听）
+claim_wait_seconds = 60       # 阶段 8b：扩展请求放行时接收端最多阻塞等待的秒数
 ```
 
-API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。
+API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。阶段 8b 的扩展配对令牌同样只在凭据库（键名 `extension_token`）。
 
 ## 3. 笔记文件
 
@@ -340,9 +342,9 @@ discovery_hits(run_id, key,                             -- 阶段 8；key = "doi
                queries_json, is_oa INT, oa_url, landing_url, abstract,
                PRIMARY KEY (run_id, key))
 acquire_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at,   -- 阶段 8：每次 OA 下载与机构请求一行，日限额据此计
-            job_id, wanted_id, route,                   -- route: oa|institutional|assist（08 第 13 节）
+            job_id, wanted_id, route,                   -- route: oa|institutional|assist（08 第 13 节）|extension（08b）
             host, method,                               -- method: direct|meta|template|click|user
-            outcome,                                    -- ok|not_pdf|too_large|not_found|login_required|no_access|challenge|no_pdf_link|timeout|network|mismatch
+            outcome,                                    -- ok|not_pdf|too_large|not_found|login_required|no_access|challenge|no_pdf_link|timeout|network|mismatch|handoff（08b）
             http_status INT, bytes INT, detail)         -- detail 不含 cookie、令牌、URL 查询串
 llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
 task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performance / regenerate 的续跑标记
@@ -353,6 +355,7 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
 - `review_items.kind` 的 `needs_ocr`：疑似扫描件，抽不出文字。
 - `wanted.status` 的 `downloading` 是任务占用标记，`detail` 为 job_id；占用它的任务已不在运行时视为 `wanted`（同 `ingest_ledger.in_progress`）。
+- `acquire_log`：机构日限额与每主机每小时上限按 route ∈ {`institutional`, `extension`} 合计（08b 第 6 节）；`assist`、`oa` 不计。`handoff` 表示扩展把下载交给浏览器，文件随后由监视目录接住（另记一行 `assist`）。
 - `scan_watermarks.history_json` 的元素：旧格式 `{date, journals, note}`；阶段 8 起追加的元素另有可选键 `run_id, mode, from_date, to_date, counts`。读时全部按可选处理。
 
 ## 9. Word 文档内的引用（v1 约定，细节见阶段 10 规格）
