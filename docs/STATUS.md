@@ -26,7 +26,8 @@
 - **计划调整**（2026-12-07，用户定）：新增阶段 8b"浏览器扩展自动下载"（PLAN 阶段表与"机构下载的边界"已写入）。
 - **阶段 8 已完成**（2026-12-07，用户在场）：13.3 补验通过（2 篇 Wiley 协助下载→接住→入库，无关 PDF 进 unmatched）；待定 1–8 已裁决。见"阶段 8 补验与 8b 规格"。
 - **阶段 8b 规格**（2026-12-07）：`docs/specs/08b-extension.md`，ARCHITECTURE、DATA_MODEL 已同步。
-- **下一步**：阶段 8b 第 0+1 段（Sonnet）：阶段 8 遗留四项 + 软件侧接收端与服务；第 2 段（扩展侧）可并行。
+- **阶段 8b 第 0、1、2 段**（2026-12-07，架构档指挥执行子代理）：阶段 8 遗留四项、软件侧接收端与服务、扩展侧（分支 `stage8b-ext` 已合并到 main），见"阶段 8b 第 0–2 段"。
+- **下一步**：阶段 8b ★ 验收（规格 08b 第 10 节，Opus 主持，用户在场，用户日常 Edge）。
 
 ## 待用户决定
 
@@ -73,6 +74,32 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 8b 第 0–2 段（架构档指挥执行子代理，2026-12-07）
+
+**第 0 段**（main，Sonnet）：`86c372f` 分类器识别连写合金（规则正则里加占位符 `@EL@`，编译时展开成元素符号表；`RuIrOx`、`IrRuOx`、`Ru0.5Ir0.5O2` 命中，`Iron`、`Irradiation` 等仍不中；最坏样例约 5 ms）；`3fb73a5` asyncio 日志过滤器吞掉 "Future exception was never retrieved"（**未在真实 Playwright 下按 Ctrl-C 验证**）；`d4d1ede` CLI 导入时对 stdout/stderr `reconfigure(errors="replace")`，login/logout 帮助标"实验性，对 Cloudflare 站点无效"。
+
+**第 2 段**（worktree `D:\Dev\papertrail-wt-8bext`，分支 `stage8b-ext`，Sonnet）：`extension/`（manifest、background 装配、`lib/analyze|protocol|limits|orchestrate|inject.js`、选项页、图标、中文 README）、node 测试 71 项、CI 加 `extension` 作业（Windows + Ubuntu）、hatch `force-include` 逐项收进 wheel 的 `papernest/extension/`（不含 test/，`uv build --wheel` 核对过）、共享样例 `tests/fixtures/browser/expected.json`、`rules.json`、`doi_cases.json` 与 3 个虚构页面。合并为 `47b8bce`；共享样例提交先拣到 main（`6fcb727`）供第 1 段使用。
+
+**第 1 段**（main，Sonnet）：`03a14d5` `adapters/receiver.py`（只绑 127.0.0.1，3.2 节检查按序，Windows 设 `SO_EXCLUSIVEADDRUSE`）、`adapters/base.py` 新 Protocol 与数据类、配对令牌（凭据库 `extension_token`）、`acquire_assist` 扩展处理器（claim 闸门、每次 claim 恰好一行 `acquire_log`、report/deliver、监视目录加 `PaperNest/` 子文件夹）、`GATED_ROUTES=(institutional, extension)`、`services/acquire_extension.py`、`fake_receiver`、第 9.2 节测试、共享样例 Python 侧测试（与 JS 口径一致，未改样例）；`590c445` CLI `acquire extension pair|status|path`、`assist --no-extension`、`acquire status` 加扩展行、REST/MCP 状态字段、对照表补行。覆盖率：`receiver.py` 97%，`acquire_assist` 95%、`acquire` 97%、`acquire_extension` 100%。
+
+**规格裁定**（`ee03c89`，第 2 段发现的两处矛盾）：扩展权限白名单加 `alarms`，claim 重试与人机验证计时用 `chrome.alarms`；接收端 `/v1/report` 接受 `pending` 或 `claimed`，claim 前的 report 不写 `acquire_log`、不计额度。
+
+**架构档审阅**：两边协议逐项核对过（端点、`X-PaperNest-*` 头、session/claim/report/pdf 字段、outcome 与 state 枚举、`null` 字段的处理），一致。
+
+**执行档的保守取舍，架构档已接受**（★ 验收中若出问题再改）：
+- 扩展：`analyzePage` 判"有 PDF 入口"只看 `citation_pdf_url`（无 DOM，比 Python 的点击入口判断保守）；可注册域只取末两段加少量多段后缀，拿不准即拒绝；"学校统一认证主机 → login_required"未实现，只靠规则 `login_markers`；"导航到无关站点停止跟踪"只在 `onCompleted` 近似判断；`download` 取法只用第一个候选地址；自带简易 HTML 扫描器（service worker 无 DOMParser），15 个样例与 Python 一致；静态扫描对 `options.*` 豁免 password、`.value =`、`input[`、`form`；force-include 逐项列出，`static.test.js` 检查新顶层文件是否同步。
+- 接收端与服务：receiver 内置轻量 DOI 归一化（不 import core）；claim 之后的失败、handoff、mismatch 置扩展状态 `done`（不能再 claim，但仍可被监视目录接住），claim 前的失败保持 `pending`——规格 4.2"回 pending"按此理解；等间隔剩余超过 `claim_wait_s` 时直接回 `retry_after_s`；主机每小时上限固定回 60 秒；间隔取本任务放行时刻与库内时间的较大者（库内只到秒）；`plan_assist` 未配对只设 `extension="unpaired"` 不加 warning，运行时才警告；`pair` 未配对时直接生成，已配对需 `--reset --apply`；`detail` 超 200 字截断、经 `scrub_urls` 去查询串与令牌；多个标签页的 claim 串行排队。
+- 分类器占位符 `@EL@` 用户自定义规则也能用，规格未提；接受，DATA_MODEL 的 discovery.yaml 说明待 8b 收尾时补一句。
+
+**检查**：全量 pytest 1793 passed、1 skipped（合并后的 main，单独跑 6 分 42 秒）；`node --test extension/test` 71 passed；ruff、format、pyright 无报错。
+
+**踩的坑**：
+- 全量 pytest 在这台机器上极慢：两个子代理同时跑全量时，3 个测试要 16 秒；第 1 段带覆盖率的全量跑了约 4 小时 54 分。单独跑一份全量只要约 7 分钟。今后同一时刻只跑一份全量，子代理开发时只跑相关文件。
+- 第 1 段带覆盖率的那次全量里，`test_job_kinds.py` 的 cli、api、mcp 三个子进程用例返回 0xC0000142（Windows DLL 初始化失败），属环境问题，单独重跑通过。
+- 子代理留下后台进程后会反复发同一份报告，回报完要用 TaskStop 停掉它。
+- 会话中途重启过一次，第 1 段子代理被中断；用 SendMessage 续上，工作区里的改动没有丢。
+- 用户要求清理旧 worktree：删了 5 个（`.claude/worktrees/` 下 2 个、`papertrail-wt-iface`、`-s8`、`-s8b`）及其分支，均已并入 main 或被取代。
 
 ### 阶段 8 补验与 8b 规格（架构档，用户在场，2026-12-07）
 
