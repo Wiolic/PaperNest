@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query, Response
 from fastapi.responses import StreamingResponse
@@ -13,6 +13,7 @@ from papernest.interfaces.api import sse
 from papernest.interfaces.api.deps import CtxDep, RunnerDep
 from papernest.interfaces.api.schemas import JobAccepted
 from papernest.services import jobs as jobs_service
+from papernest.services.acquire_assist import AssistLive
 from papernest.services.job_kinds import ensure_registered
 from papernest.services.jobs import CancelResult
 
@@ -21,19 +22,27 @@ ensure_registered()  # 续跑与提交按种类名查注册表：所有任务种
 router = APIRouter(tags=["jobs"])
 
 
-@router.get("/jobs", response_model=list[JobRecord])
+class JobView(JobRecord):
+    """REST 里的任务记录：`live` 声明已知变体（目前只有协助下载），让生成的类型可按 kind 收窄；
+    其余种类以后写快照时落到泛型对象。"""
+
+    live: AssistLive | dict[str, Any] | None = None
+
+
+@router.get("/jobs", response_model=list[JobView])
 def list_jobs(
     ctx: CtxDep,
     status: JobStatus | None = None,
     kind: str | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
-) -> list[JobRecord]:
-    return jobs_service.list_jobs(ctx, status=status, kind=kind, limit=limit)
+) -> list[JobView]:
+    rows = jobs_service.list_jobs(ctx, status=status, kind=kind, limit=limit)
+    return [JobView.model_validate(r.model_dump()) for r in rows]
 
 
-@router.get("/jobs/{job_id}", response_model=JobRecord)
-def show_job(job_id: str, ctx: CtxDep) -> JobRecord:
-    return jobs_service.get_job(ctx, job_id)
+@router.get("/jobs/{job_id}", response_model=JobView)
+def show_job(job_id: str, ctx: CtxDep) -> JobView:
+    return JobView.model_validate(jobs_service.get_job(ctx, job_id).model_dump())
 
 
 @router.post("/jobs/{job_id}/cancel", response_model=CancelResult, status_code=202)

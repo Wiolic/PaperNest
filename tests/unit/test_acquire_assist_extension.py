@@ -28,7 +28,7 @@ from papernest.services.acquire_assist import (
 )
 from papernest.services.acquire_support import AcquireRuntime
 from papernest.services.ingest import add_to_inbox
-from papernest.services.jobs import NullJob
+from papernest.services.jobs import JobHandle, NullJob
 from tests.helpers.acquire_env import FakeClock, add_wanted, make_ctx, pdf_for, set_acquire
 from tests.helpers.fake_receiver import FakeReceiver, Rejected
 
@@ -81,6 +81,7 @@ class Rig:
         *,
         token: str | None = TOKEN,
         receiver: FakeReceiver | None = None,
+        job: JobHandle | None = None,
         **kw: Any,
     ) -> AssistResult:
         kw.setdefault("timeout_minutes", 1)
@@ -90,7 +91,7 @@ class Rig:
         return run_assist(
             self.ctx,
             params,
-            NullJob(),
+            job or NullJob(),
             runtime=self.runtime(),
             receiver=receiver or self.rcv,
             token=token,

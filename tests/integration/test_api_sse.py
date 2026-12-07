@@ -256,3 +256,40 @@ def test_snapshot_pushed_when_it_changes(app: FastAPI) -> None:
     steps = [e[1]["step"] for e in seen if e[0] == "snapshot"]
     assert steps[0] == 1 and steps[-1] == 3 and steps == sorted(set(steps))
     assert [e[0] for e in seen][-1] == "status"
+
+
+def test_job_view_returns_assist_live_shape(client: TestClient, app: FastAPI) -> None:
+    live = {
+        "kind": "acquire_assist",
+        "items": [
+            {
+                "wanted_id": "w1",
+                "doi": "10.1/x",
+                "title": "T",
+                "state": "opened",
+                "via": None,
+                "outcome": None,
+                "citekey": None,
+            }
+        ],
+        "extension": {
+            "status": "listening",
+            "port": 47615,
+            "last_seen_at": None,
+            "next_claim_at": None,
+        },
+        "paused": None,
+        "watch_dir": "D:/dl",
+        "deadline_at": "2026-12-08T10:00:00",
+        "today_used": 1,
+        "daily_limit": 10,
+    }
+    ctx = app.state.ctx
+    job = ctx.state.job_create("acquire_assist", {})
+    ctx.state.job_update(job.id, status="running")
+    ctx.state.job_update(job.id, live=live)
+    assert client.get(f"/api/v1/jobs/{job.id}").json()["live"] == live
+    listed = client.get("/api/v1/jobs").json()
+    assert next(j for j in listed if j["id"] == job.id)["live"] == live
+    spec = client.get("/api/v1/openapi.json").json()
+    assert "AssistLive" in spec["components"]["schemas"]

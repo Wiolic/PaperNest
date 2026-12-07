@@ -18,6 +18,7 @@ import math
 import threading
 import uuid
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol
@@ -61,6 +62,9 @@ from papernest.services.jobs import JobHandle, JobKind, register
 
 __all__ = [
     "AssistItemResult",
+    "AssistLive",
+    "AssistLiveExtension",
+    "AssistLiveItem",
     "AssistParams",
     "AssistPlan",
     "AssistPlanItem",
@@ -137,6 +141,42 @@ class AssistResult(_Model):
     ingest_hint: str | None = None
     extension_used: bool = False  # 接收端确实启动过
     paused: AcquirePaused | None = None  # 扩展一侧的整批暂停（人机验证、登录、连续失败）
+
+
+LiveItemState = Literal["waiting", "opened", "claimed", "handoff", "caught", "failed", "left"]
+
+
+class AssistLiveItem(_Model):
+    wanted_id: str
+    doi: str
+    title: str
+    state: LiveItemState
+    via: Literal["watch", "extension"] | None = None
+    outcome: str | None = None  # 最近一次 acquire_log.outcome 或 report.outcome
+    citekey: str | None = None  # 入库后回填
+
+
+class AssistLiveExtension(_Model):
+    status: Literal["listening", "unpaired", "disabled", "port_busy", "stopped"]
+    port: int | None = None
+    last_seen_at: str | None = None  # 最近一次 GET /v1/session 的时间（接收端记录）
+    next_claim_at: str | None = None  # 闸门预计下次放行时间（有等待时）
+
+
+class AssistLive(_Model):
+    """`job.snapshot` 写给界面的协助下载实时状态（规格 09 第 8.3 节）。
+
+    只放界面要看的状态：不含令牌、cookie、带查询串的 URL、文件内容。
+    """
+
+    kind: Literal["acquire_assist"] = "acquire_assist"
+    items: list[AssistLiveItem]
+    extension: AssistLiveExtension
+    paused: AcquirePaused | None = None
+    watch_dir: str
+    deadline_at: str  # 整个 assist 的超时时刻
+    today_used: int
+    daily_limit: int
 
 
 def _landing(doi: str) -> str:
@@ -268,6 +308,7 @@ class _ExtHandler:
         catch: _CatchFn,
         token: str,
         warnings: list[str],
+        notify: Callable[[], None] | None = None,
     ) -> None:
         self.ctx = ctx
         self.rt = rt
@@ -281,6 +322,10 @@ class _ExtHandler:
         self.catch = catch
         self.token = token
         self.warnings = warnings
+        self.notify = notify or (lambda: None)  # 状态变化时让 run_assist 写 live 快照
+        self.outcomes: dict[str, str] = {}  # wanted_id -> 扩展最近一次 report/校验的结果
+        self.last_seen_at: str | None = None
+        self.next_claim_at: datetime | None = None
         self.session_id = uuid.uuid4().hex[:12]
         self.by_doi = {d: w for w in items if (d := normalize_doi(w.doi))}
         self.dois = list(self.by_doi)
@@ -341,6 +386,7 @@ class _ExtHandler:
 
     def session(self) -> SessionInfo:
         with self.lock:
+            self.last_seen_at = self._now_iso()
             items = [SessionItem(doi=d, state=self._state(w)) for d, w in self.by_doi.items()]
             paused = (
                 SessionPause(reason=self.paused.reason, hint=self.paused.hint)
@@ -360,6 +406,7 @@ class _ExtHandler:
             )
             for r in load_rules()
         ]
+        self.notify()
         return SessionInfo(
             session=self.session_id,
             items=items,
@@ -424,6 +471,9 @@ class _ExtHandler:
                     )
                     if remaining <= 0:
                         return self._grant(w, host)
+                if self.next_claim_at is None or self.next_claim_at < self.rt.now():
+                    self.next_claim_at = self.rt.now() + timedelta(seconds=remaining)
+                    self.notify()  # 闸门开始等待
                 if remaining > wait_s:  # 等不到：直接告诉扩展多久之后再来
                     return ClaimDecision(go=False, retry_after_s=max(1, math.ceil(remaining)))
                 self.rt.sleep(min(1.0, remaining))
@@ -446,6 +496,8 @@ class _ExtHandler:
         self.last_grant = self.rt.now()
         self.ext_state[w.id] = "claimed"
         self.claims += 1
+        self.next_claim_at = self.rt.now() + timedelta(seconds=self.cfg.min_interval_seconds)
+        self.notify()
         return ClaimDecision(go=True)
 
     def report(self, doi: str, report: ExtReport) -> None:
@@ -465,17 +517,20 @@ class _ExtHandler:
                     http_status=report.http_status,
                     detail=_clean_detail(report.detail, self.token),
                 )
+            self.outcomes[w.id] = report.outcome
             if report.outcome == "handoff":
                 if st == "claimed":
                     self.ext_state[w.id] = "done"  # 交给浏览器下载，由监视目录接住
                     if row_id is not None:
                         self.handed_off[w.id] = (row_id, report.method)
                 self.job.log(f"扩展交给浏览器下载：{w.title or w.doi}")
+                self.notify()
                 return
             self._fail(w, report.outcome)
             if st == "claimed":
                 self.ext_state[w.id] = "done"  # 同一篇只 claim 一次；仍留在 pending 等手动下载
             self.job.log(f"扩展未能取到：{w.title or w.doi}（{report.outcome}）")
+            self.notify()
 
     def deliver(self, doi: str, meta: ExtDelivery, data: bytes) -> DeliverOutcome:
         w = self._find(doi)
@@ -497,7 +552,9 @@ class _ExtHandler:
                 )
                 self._fail(w, outcome)
                 self.ext_state[w.id] = "done"
+                self.outcomes[w.id] = outcome
                 self.job.log(f"扩展交来的文件不对：{w.title or w.doi}（{outcome}）")
+                self.notify()
                 return DeliverOutcome(result="mismatch")
             dup = _inbox_has(self.ctx, data)
             self.catch(
@@ -505,6 +562,7 @@ class _ExtHandler:
                 pdf_host=meta.host,
             )  # fmt: skip
             self.consecutive_fail = 0
+            self.outcomes[w.id] = "ok"
             return DeliverOutcome(result="duplicate" if dup else "caught")
 
 
@@ -559,6 +617,79 @@ def run_assist(
     def say_progress() -> None:
         job.progress(len(caught), total, f"已接住 {len(caught)}/{total}，等你在浏览器里点下载…")
 
+    ext_status: Literal["listening", "unpaired", "disabled", "port_busy", "stopped"] = (
+        "unpaired" if params.extension else "disabled"
+    )
+    finished = [False]
+
+    def live_item(w: WantedItem) -> AssistLiveItem:
+        h = ext_handler
+        state: LiveItemState
+        outcome: str | None = None
+        if w.id in caught:
+            state, outcome = "caught", "ok"
+        elif h is not None and w.id in h.handed_off:
+            state, outcome = "handoff", "handoff"
+        elif h is not None and w.id in h.outcomes:
+            state, outcome = "failed", h.outcomes[w.id]
+        elif h is not None and h.ext_state.get(w.id) == "claimed":
+            state = "claimed"
+        elif w.id in opened:
+            state = "opened"
+        else:
+            state = "waiting"
+        if finished[0] and state in ("waiting", "opened", "claimed", "handoff"):
+            state = "left"  # 结束时仍未接住（outcome 保留，如 handoff）
+        via = via_of.get(w.id)
+        if via is None and h is not None and (w.id in h.rows or w.id in h.outcomes):
+            via = "extension"
+        wanted = ctx.state.wanted_get(w.id) if w.id in caught else None
+        return AssistLiveItem(
+            wanted_id=w.id,
+            doi=w.doi or "",
+            title=w.title or "",
+            state=state,
+            via=via,
+            outcome=outcome,
+            citekey=wanted.citekey if wanted is not None else None,
+        )
+
+    def snap() -> None:
+        """写一份 live 快照；快照出错不应让下载任务失败。"""
+        try:
+            with lock:
+                now = rt.now()
+                h = ext_handler
+                status = "stopped" if finished[0] else ext_status
+                nxt = h.next_claim_at if h is not None else None
+                waiting = any(
+                    i for i in mine if i.id not in caught and (h is None or i.id not in h.outcomes)
+                )
+                day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                live = AssistLive(
+                    items=[live_item(w) for w in mine],
+                    extension=AssistLiveExtension(
+                        status=status,
+                        port=cfg.extension_port if status in ("listening", "port_busy") else None,
+                        last_seen_at=h.last_seen_at if h is not None else None,
+                        next_claim_at=(
+                            nxt.replace(microsecond=0).isoformat()
+                            if nxt is not None and nxt > now and waiting and not finished[0]
+                            else None
+                        ),
+                    ),
+                    paused=h.paused if h is not None else None,
+                    watch_dir=str(watch),
+                    deadline_at=deadline.replace(microsecond=0).isoformat(),
+                    today_used=ctx.state.acquire_count(GATED_ROUTES, day),
+                    daily_limit=cfg.daily_limit,
+                )
+            push = getattr(job, "snapshot", None)  # 第三方 JobHandle 可能没有 snapshot
+            if push is not None:
+                push(live.model_dump(mode="json"))
+        except Exception:  # noqa: BLE001
+            _log.debug("写 live 快照失败", exc_info=True)
+
     def open_next() -> None:
         w = to_open.popleft()
         last = last_open[0]
@@ -576,6 +707,7 @@ def run_assist(
             job.log(f"已在浏览器打开 {safe_url(url)}")
         last_open[0] = rt.now()
         opened.add(w.id)
+        snap()
 
     def fill_window() -> None:
         while to_open and len(opened - set(caught)) < params.tabs:
@@ -663,6 +795,7 @@ def run_assist(
         via_of[w.id] = via
         job.log(f"已接住：{w.title or w.doi}（{name or '浏览器扩展'}）")
         say_progress()
+        snap()
 
     def examine(p: Path) -> None:
         handled.add(str(p))
@@ -718,16 +851,18 @@ def run_assist(
             else:
                 ext_handler = _ExtHandler(
                     ctx, rt, job, job_id=job_id, items=mine, pending=pending, caught=caught,
-                    lock=lock, catch=catch, token=tok, warnings=out.warnings,
+                    lock=lock, catch=catch, token=tok, warnings=out.warnings, notify=snap,
                 )  # fmt: skip
                 rcv = receiver if receiver is not None else HttpPdfReceiver()
                 receiver = rcv
                 receiver_used = rcv.start(
                     ext_handler, token=tok, port=cfg.extension_port, max_bytes=max_bytes
                 )
+                ext_status = "listening" if receiver_used else "port_busy"
                 if not receiver_used:
                     out.warnings.append(WARN_PORT_BUSY)
         say_progress()
+        snap()
         fill_window()
         while pending and rt.now() < deadline:
             job.check_cancelled()
@@ -762,6 +897,8 @@ def run_assist(
             reconcile_wanted(ctx)
         except Exception:  # noqa: BLE001 - 回写失败不影响接住的结果
             _log.warning("待下载清单回写失败", exc_info=True)
+        finished[0] = True
+        snap()
 
     for w in mine:
         if w.id in caught:
