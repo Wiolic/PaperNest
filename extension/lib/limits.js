@@ -63,3 +63,17 @@ export async function readBounded(stream, maxBytes) {
   }
   return { ok: true, data };
 }
+
+/**
+ * 浏览器下完的文件是否像 PDF（规格 09 第 0.2 节）。只看 mime 与文件名，不读文件内容；魔数由软件接住时再验。
+ * @param {{mime?: string | null, filename?: string | null}} item  DownloadItem 的相关字段
+ * @returns {boolean}
+ */
+export function downloadLooksPdf(item) {
+  const mime = (item.mime ?? "").split(";")[0].trim().toLowerCase();
+  if (mime === "application/pdf") return true;
+  if (mime === "" || mime === "application/octet-stream" || mime === "binary/octet-stream") {
+    return /\.pdf$/i.test((item.filename ?? "").trim());
+  }
+  return false;
+}

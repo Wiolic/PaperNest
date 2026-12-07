@@ -1,7 +1,7 @@
 // @ts-check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { declaredTooLarge, hasPdfMagic, readBounded } from "../lib/limits.js";
+import { declaredTooLarge, downloadLooksPdf, hasPdfMagic, readBounded } from "../lib/limits.js";
 
 /** @param {number[]} sizes */
 function streamOf(sizes) {
@@ -71,4 +71,17 @@ test("魔数检查", () => {
   assert.equal(hasPdfMagic(enc("<html>")), false);
   assert.equal(hasPdfMagic(new Uint8Array(0)), false);
   assert.equal(hasPdfMagic(enc(" %PDF-1.7")), false);
+});
+
+test("downloadLooksPdf：mime 为 pdf 即是；通用二进制 mime 或空 mime 看 .pdf 后缀；html 与 .htm 不是", () => {
+  assert.equal(downloadLooksPdf({ mime: "application/pdf", filename: "a.bin" }), true);
+  assert.equal(downloadLooksPdf({ mime: "Application/PDF; charset=x", filename: "" }), true);
+  for (const mime of ["application/octet-stream", "binary/octet-stream", "", undefined]) {
+    assert.equal(downloadLooksPdf({ mime, filename: "C:\\dl\\A.PDF" }), true, String(mime));
+    assert.equal(downloadLooksPdf({ mime, filename: "C:\\dl\\a.htm" }), false, String(mime));
+    assert.equal(downloadLooksPdf({ mime, filename: "a.pdf.html" }), false, String(mime));
+    assert.equal(downloadLooksPdf({ mime }), false, String(mime));
+  }
+  assert.equal(downloadLooksPdf({ mime: "text/html", filename: "a.pdf" }), false);
+  assert.equal(downloadLooksPdf({ mime: "text/html", filename: "a.htm" }), false);
 });
