@@ -1,0 +1,107 @@
+{
+  "article_mentions_captcha.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": false,
+    "denied": null,
+    "login": false,
+    "pdf_meta": "https://pubs.example-chem.test/doi/pdf/10.5555/demo.2024.0006"
+  },
+  "challenge_cloudflare.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": true,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "challenge_hcaptcha.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": true,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "challenge_perimeterx.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": true,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "challenge_recaptcha.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": true,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "challenge_turnstile.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": true,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "challenge_unusual_traffic.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": true,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "denied_institution.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": false,
+    "denied": "no_access",
+    "login": false,
+    "pdf_meta": null
+  },
+  "landing_meta_absolute.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": false,
+    "denied": null,
+    "login": false,
+    "pdf_meta": "https://pubs.example-chem.test/doi/pdf/10.5555/demo.2024.0002"
+  },
+  "landing_meta_relative.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": false,
+    "denied": null,
+    "login": false,
+    "pdf_meta": "https://pubs.example-chem.test/doi/pdf/10.5555/demo.2024.0001"
+  },
+  "landing_no_meta.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": false,
+    "denied": null,
+    "login": false,
+    "pdf_meta": null
+  },
+  "landing_wiley_style.html": {
+    "url": "https://onlinelibrary.example-wiley.test/doi/10.5555/demo.2024.0006",
+    "challenge": false,
+    "denied": null,
+    "login": false,
+    "pdf_meta": "https://onlinelibrary.example-wiley.test/doi/pdf/10.5555/demo.2024.0006"
+  },
+  "login_redirect.html": {
+    "url": "https://onlinelibrary.example-wiley.test/doi/10.5555/demo.2024.0006",
+    "challenge": false,
+    "denied": "login_required",
+    "login": true,
+    "pdf_meta": null
+  },
+  "login_required.html": {
+    "url": "https://pubs.example-chem.test/doi/10.5555/x",
+    "challenge": false,
+    "denied": "login_required",
+    "login": true,
+    "pdf_meta": null
+  },
+  "no_access_purchase.html": {
+    "url": "https://onlinelibrary.example-wiley.test/doi/10.5555/demo.2024.0006",
+    "challenge": false,
+    "denied": "no_access",
+    "login": false,
+    "pdf_meta": null
+  }
+}

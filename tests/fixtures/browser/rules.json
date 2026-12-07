@@ -1,0 +1,16 @@
+[
+  {
+    "name": "R",
+    "hosts": ["example-chem.test"],
+    "pdf_url_template": null,
+    "denied_markers": ["Log in to access", "Purchase PDF", "Get access"],
+    "login_markers": ["Log in to access"]
+  },
+  {
+    "name": "WileyLike",
+    "hosts": ["onlinelibrary.example-wiley.test"],
+    "pdf_url_template": "https://onlinelibrary.example-wiley.test/doi/pdfdirect/{doi}",
+    "denied_markers": ["Get access", "Log in to Wiley Online Library", "Institutional Login"],
+    "login_markers": ["Log in to Wiley Online Library"]
+  }
+]
