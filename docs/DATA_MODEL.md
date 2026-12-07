@@ -316,7 +316,8 @@ meta(key, value)                                        -- schema_version
 jobs(id TEXT PRIMARY KEY, kind, params_json, status,    -- queued|running|succeeded|failed|cancelled|interrupted
      progress_done INT, progress_total INT, message,
      result_json, error_json, created_at, started_at, finished_at,
-     heartbeat_at)                                      -- 运行中每 ≤10 秒刷新；超过 60 秒未刷新的 running 视为 interrupted
+     heartbeat_at,                                      -- 运行中每 ≤10 秒刷新；超过 60 秒未刷新的 running 视为 interrupted
+     live_json)                                         -- 阶段 9 新增，可空：任务的结构化实时状态（如 acquire_assist 的 AssistLive），给界面看
 job_logs(job_id, seq INT, at, text)
 review_items(id TEXT PRIMARY KEY, kind,                 -- duplicate|doi_unverified|si_pairing|metadata_missing|non_journal|needs_ocr
              job_id, payload_json, status,              -- open|resolved|dismissed
@@ -356,7 +357,8 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
 - `review_items.kind` 的 `needs_ocr`：疑似扫描件，抽不出文字。
 - `wanted.status` 的 `downloading` 是任务占用标记，`detail` 为 job_id；占用它的任务已不在运行时视为 `wanted`（同 `ingest_ledger.in_progress`）。
-- `acquire_log`：机构日限额与每主机每小时上限按 route ∈ {`institutional`, `extension`} 合计（08b 第 6 节）；`assist`、`oa` 不计。`handoff` 表示扩展把下载交给浏览器，文件随后由监视目录接住（另记一行 `assist`）。
+- `acquire_log`：机构日限额与每主机每小时上限按 route ∈ {`institutional`, `extension`} 合计（08b 第 6 节）；`assist`、`oa` 不计。`handoff` 表示扩展交给浏览器下载且浏览器已下完一个 PDF（阶段 9 第 0 段起扩展用 `downloads.onChanged` 确认；被中断或不是 PDF 时报 `not_pdf`）；文件在下载目录的 `PaperNest/` 子文件夹被接住时就地把这一行更新为 `ok`，不另记 `assist` 行（8b ★ 验收改）；在下载目录本身接住的仍另记 `assist`/`user`，这一行保持 `handoff`。
+- `jobs.live_json`：阶段 9 新增，纯增量（递增 state `schema_version`）。只放界面要看的状态，不含令牌、cookie、带查询串的 URL、文件内容；结构由写它的任务定义（`specs/09-frontend.md` 第 4.2、8.3 节）。
 - `scan_watermarks.history_json` 的元素：旧格式 `{date, journals, note}`；阶段 8 起追加的元素另有可选键 `run_id, mode, from_date, to_date, counts`。读时全部按可选处理。
 
 ## 9. Word 文档内的引用（v1 约定，细节见阶段 10 规格）

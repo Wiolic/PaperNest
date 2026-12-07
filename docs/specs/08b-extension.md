@@ -174,7 +174,7 @@ class PdfReceiver(Protocol):
 
 ### 5.4 取法备选：交给浏览器下载（`fetch_mode = "download"`）
 
-后台 `fetch` 能否带上出版商的会话 cookie，取决于 Edge 对扩展请求的第三方 cookie 处理。**★ 验收实测（2026-12-08）：后台 `fetch` 对 Wiley、ACS 均 403（用户已登录），默认取法定为 `download`**；`fetch` 保留为选项。`download` 模式：第 5 步改为 `chrome.downloads.download({url, filename: "PaperNest/<DOI 净化>.pdf", conflictAction: "uniquify"})`，等同用户点下载链接；然后 `report(handoff, method)`。文件落在下载目录的 `PaperNest/` 子文件夹，由监视目录接住（13.2 监视范围加这一个子文件夹，仍不递归其他子目录）。两种模式都实现、都测。
+后台 `fetch` 能否带上出版商的会话 cookie，取决于 Edge 对扩展请求的第三方 cookie 处理。**★ 验收实测（2026-12-08）：后台 `fetch` 对 Wiley、ACS 均 403（用户已登录），默认取法定为 `download`**；`fetch` 保留为选项。`download` 模式：第 5 步改为 `chrome.downloads.download({url, filename: "PaperNest/<DOI 净化>.pdf", conflictAction: "uniquify"})`，等同用户点下载链接；然后 `report(handoff, method)`。文件落在下载目录的 `PaperNest/` 子文件夹，由监视目录接住（13.2 监视范围加这一个子文件夹，仍不递归其他子目录）。两种模式都实现、都测。**阶段 9 第 0 段修订**：`download` 模式交出后用 `downloads.onChanged` 等结果，下完且是 PDF 才报 `handoff`，被中断或不是 PDF 报 `not_pdf`（可试第二个候选），超时报 `timeout`；细则见 `specs/09-frontend.md` 第 0 节。
 
 ### 5.5 人机验证与登录页：即停
 
@@ -205,7 +205,7 @@ class PdfReceiver(Protocol):
 | 目录 | `acquire extension path` | 无 | 无 |
 | assist | `acquire assist … [--no-extension]` | `POST /acquire/assist(/plan)` 的 `extension` 参数 | 无（同 13.2） |
 
-- 令牌**只**由 CLI 在用户终端里显示；REST、MCP、`--json` 输出都不含令牌（`pair --json` 输出 `{"paired": true, "port": …}`，令牌另打到 stderr 一行）。阶段 9 界面的配对方式在阶段 9 规格定。
+- 令牌**只**由 CLI 在用户终端里显示；REST、MCP、`--json` 输出都不含令牌（`pair --json` 输出 `{"paired": true, "port": …}`，令牌另打到 stderr 一行）。阶段 9 界面的配对方式已定（`specs/09-frontend.md` 第 7 节）：设置页生成令牌并在对话框显示一次，`POST /acquire/extension/pair/apply` 是唯一含令牌的 REST 响应；MCP 仍无配对。
 
 ## 8. 不做的事（写进 `extension/README.md`、`adapters/receiver.py` 文档字符串，并各有测试）
 

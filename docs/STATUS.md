@@ -28,7 +28,8 @@
 - **阶段 8b 规格**（2026-12-07）：`docs/specs/08b-extension.md`，ARCHITECTURE、DATA_MODEL 已同步。
 - **阶段 8b 第 0、1、2 段**（2026-12-07，架构档指挥执行子代理）：阶段 8 遗留四项、软件侧接收端与服务、扩展侧（分支 `stage8b-ext` 已合并到 main），见"阶段 8b 第 0–2 段"。
 - **阶段 8b ★ 验收通过**（2026-12-08，用户在场，用户日常 Edge）：4 篇订阅文献（ACS 2、Wiley 2）由扩展自动下载、接住、入库，用户未点下载；默认取法改为 `download`；验收中修了 5 处（Origin、子域主机权限、`action` 键、Wiley 模板优先、handoff 记账）。**阶段 8b 完成**，见"阶段 8b ★ 验收"。
-- **下一步**：阶段 9 规格（Opus）。
+- **阶段 9 规格**（2026-12-08）：`docs/specs/09-frontend.md`，ARCHITECTURE、DATA_MODEL、08b 已同步，见"阶段 9 规格"。
+- **下一步**：阶段 9 第 0 段（扩展确认下载结果）与第 1 段（后端补口）可并行，执行档 Sonnet。
 
 ## 待用户决定
 
@@ -49,7 +50,7 @@
 
 阶段 1 中规格没写清、按最保守做法处理的地方：
 
-1. **React 版本**：ARCHITECTURE 第 7 节写 React 18，而 `npm create vite` 现在默认 React 19。选了 React 18（`react@18`、`@types/react@18`）。另外 npm 上 `typescript` 最新为 7.x、`vite` 为 8.x，均按最新装，构建通过；若要锁主版本需架构档定。
+1. **已裁决**（阶段 9 规格 2.1）：保持 React 18，`typescript`、`vite` 用已锁主版本。原文：**React 版本**：ARCHITECTURE 第 7 节写 React 18，而 `npm create vite` 现在默认 React 19。选了 React 18（`react@18`、`@types/react@18`）。另外 npm 上 `typescript` 最新为 7.x、`vite` 为 8.x，均按最新装，构建通过；若要锁主版本需架构档定。
 2. **前端手写而非 `npm create vite`**：为避免交互式向导，按 react-ts 模板最小形态手写（单个 `tsconfig.json`，没有模板里的 app/node 双 tsconfig 与 eslint）。ESLint 未引入，规格没提。
 3. **`.gitignore`**：仓库已有一份（含 `.env`）。保留 `.env`，补充 `web/dist/`；规格要求的项均已覆盖。
 4. **`ruff.toml` 排除 `web/`**：避免 ruff 扫到前端目录。
@@ -75,6 +76,21 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 9 规格（架构档，2026-12-08）
+
+写了 `docs/specs/09-frontend.md`：十个页面（总览、文献库、全局阅读窗格、入库与审核、引文献、综述、查新与下载、Word 占位、设置、任务）、技术栈与依赖白名单、与后端的约定（令牌、错误、plan/apply、任务与 SSE）、体验清单逐项对照、测试与验收、切分 0–6 段。
+
+**定下的事**：
+- **第 0 段**（8b 遗留）：扩展 `download` 取法用 `downloads.onChanged` 等结果，下完且 `downloadLooksPdf` 才报 `handoff`；`interrupted` 或非 PDF 记 `not_pdf` 并试第二个候选；180 秒未结束报 `timeout`；不新增权限、不读不删下载文件。
+- **扩展配对**（08b 第 7 节留下的）：界面设置页可配对，`POST /acquire/extension/pair/apply` 是唯一含令牌的 REST 响应（`no-store`，assist 运行中 423），令牌只在对话框组件 state 里显示一次；MCP 仍无配对。
+- **协助下载展示**：新增通用任务快照 `jobs.live_json` + `JobHandle.snapshot()` + SSE `snapshot` 事件；`acquire_assist` 写 `AssistLive`（逐篇状态、扩展状态与 `last_seen_at`、暂停、闸门下次放行时间、额度）；"待下载"页的 `AssistPanel` 据此显示状态灯、暂停横幅、逐篇徽标。
+- 后端补口：`GET /overview`、`GET /papers/facets`、`POST /papers/{ck}/open`（系统程序打开 PDF/SI/笔记）、`GET /library/recent`、`POST /acquire/extension/reveal`、`decided_by=user:web`、`papernest debug openapi` + `web/openapi.json` 快照测试。
+- Word 页只做占位；机构路线（Playwright）不接界面；笔记不在线编辑（"用编辑器打开"）；词表 v1 用 YAML 编辑器 + 服务端校验。
+
+**同步**：ARCHITECTURE（服务层加 `overview`、SSE `snapshot`、扩展令牌两条显示路径、Web 小节）、DATA_MODEL（`jobs.live_json`；`handoff` 说明改为 8b 验收后的记账口径——原文"另记一行 assist"已过时）、08b（5.4、7 指向 09）。
+
+**待架构档决定**：无新增。STATUS 待定 1（React 版本）已裁决。
 
 ### 阶段 8b ★ 验收（架构档主持，用户在场，2026-12-08）
 

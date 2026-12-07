@@ -20,6 +20,7 @@ interfaces/   api  cli  mcp  web(前端构建产物)
      │  只调用 services，不直接碰 core 的写操作
 services/     ingest dedupe si_pairing review acquire discovery citations topics
               performance regenerate exports maintenance enrich doctor word jobs
+              overview（阶段 9：总览页的只读汇总）
      │  调用 adapters 和 core
 adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser receiver
      │  只依赖 core 的纯模块与第三方库；除 base、http 外互不依赖
@@ -118,7 +119,7 @@ papernest/                      仓库根
 | 429 | `rate_limited`（阶段 8 新增：机构下载今日额度已用完时单独发起的请求） |
 | 501 | `not_supported` |
 | 502 | `external_service`、`llm_output_invalid`、`credentials_invalid` |
-- 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送。
+- 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送，事件 `progress`、`log`、`status`，阶段 9 加 `snapshot`（任务的结构化实时状态 `jobs.live_json`，由 `JobHandle.snapshot()` 写，节流 ≥ 1 秒；不含令牌、cookie、带查询串的 URL，见 `specs/09-frontend.md` 第 4.2 节）。
 - 静态前端由同一服务托管在 `/`。
 
 ### CLI
@@ -137,13 +138,15 @@ papernest/                      仓库根
 ### 扩展接收端（阶段 8b）
 
 - 与 REST API 是两个端口：REST 给前端，接收端只给 PaperNest 扩展，端口 `[acquire] extension_port`，只在 assist 任务期间监听。
-- 认证用配对令牌（系统凭据库 `extension_token`，CLI `acquire extension pair` 生成并只在终端显示一次），另校验 `Host` 与 `chrome-extension://` Origin；不设 CORS 头。
+- 认证用配对令牌（系统凭据库 `extension_token`，由 CLI `acquire extension pair` 在终端显示一次，或由界面设置页经 `POST /api/v1/acquire/extension/pair/apply` 生成、在对话框里显示一次——阶段 9 定，见 `specs/09-frontend.md` 第 7 节；这是唯一含令牌的 REST 响应，MCP 仍拿不到），另校验 `Host` 与 `chrome-extension://` Origin；不设 CORS 头。
 - 协议见 `specs/08b-extension.md` 第 3.3 节，版本前缀 `/v1`。
 
 ### Web
 
-- React 18 + TypeScript + Vite。路由用 React Router，数据请求用 TanStack Query。类型从 OpenAPI 生成，不手写。
-- 前端不持有业务规则，只展示和收集输入。设计规格在阶段 9 另写。
+- React 18 + TypeScript + Vite。路由用 React Router 6，数据请求用 TanStack Query 5，调用用 `openapi-fetch`；笔记渲染用 `react-markdown`（不启用原始 HTML）。不用 UI 组件库，主题变量在 `web/src/theme.css`。依赖清单以 `specs/09-frontend.md` 第 2.1 节为准。
+- 类型从 OpenAPI 生成，不手写：`papernest debug openapi` 导出 `web/openapi.json`（进 git，pytest 比对防漂移），`openapi-typescript` 生成 `web/src/api/schema.d.ts`（进 git）。
+- 前端不持有业务规则，只展示和收集输入；改库操作一律先 plan 再 apply；不提供任意命令执行。设计规格见 `specs/09-frontend.md`。
+- 测试用 vitest + Testing Library（jsdom），API 与 `EventSource` 用替身，不起后端。CI 有独立的 `web` 作业。
 - 日后做独立窗口：用 pywebview 或 Tauri 加载同一个本机地址即可，前后端代码不变。
 
 ## 8. 技术选型
@@ -176,6 +179,7 @@ papernest/                      仓库根
 - `tests/fixtures/library_small/`：十来篇人工构造的笔记，覆盖各种边界（标题含冒号、带逗号的列表值、`unknown` 年份、撞名后缀、多个 SI）。不使用真实文献的 PDF。
 - `LEGACY_MAP.md` 第 5 节的每条回归用例都必须有同名测试。
 - 需要真实 Word 或真实浏览器的功能另有手工验收清单，不进 CI。
+- 前端：`vitest`（见第 7 节 Web）；整页走查由架构档用内置浏览器在虚构样例库上做，不进 CI。
 - 浏览器扩展：纯函数与编排逻辑用 `node --test extension/test`（CI 同跑）；页面判定的期望值放 `tests/fixtures/browser/expected.json`，Python 与 JS 两边读同一份，防止口径漂移。
 - CI：GitHub Actions，Windows 与 Linux，Python 3.11 与 3.12。
 
