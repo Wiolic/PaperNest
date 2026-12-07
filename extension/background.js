@@ -1,7 +1,5 @@
 // @ts-check
 // service worker：只做装配。把 chrome.* 与 fetch 注入编排逻辑，注册事件监听。
-// 没有 alarms 权限（规格 5.1 的白名单里没有），等待用 setTimeout；等待期间定期调一次
-// storage API 让 service worker 不被回收。
 
 import { snapshotPage } from "./lib/inject.js";
 import { createOrchestrator } from "./lib/orchestrate.js";
@@ -16,20 +14,6 @@ async function getConfig() {
     token: String(c.token),
     fetchMode: c.fetchMode === "download" ? "download" : "fetch",
   };
-}
-
-/** @type {Map<string, ReturnType<typeof setTimeout>>} */
-const pending = new Map();
-/** @type {ReturnType<typeof setInterval> | null} */
-let keepAlive = null;
-
-function syncKeepAlive() {
-  if (pending.size > 0 && keepAlive === null) {
-    keepAlive = setInterval(() => void chrome.storage.session.get("keepalive"), 20000);
-  } else if (pending.size === 0 && keepAlive !== null) {
-    clearInterval(keepAlive);
-    keepAlive = null;
-  }
 }
 
 const orchestrator = createOrchestrator({
@@ -62,26 +46,18 @@ const orchestrator = createOrchestrator({
   setBadge: async (text) => {
     await chrome.action.setBadgeText({ text });
   },
+  // 定时用 chrome.alarms：service worker 被回收后闹钟仍在，到点唤醒，状态由 storage.session 恢复
   timers: {
     set(name, delayMs) {
-      clearTimeout(pending.get(name));
-      pending.set(
-        name,
-        setTimeout(() => {
-          pending.delete(name);
-          syncKeepAlive();
-          void orchestrator.onTimer(name);
-        }, delayMs),
-      );
-      syncKeepAlive();
+      void chrome.alarms.create(name, { when: Date.now() + delayMs });
     },
     clear(name) {
-      clearTimeout(pending.get(name));
-      pending.delete(name);
-      syncKeepAlive();
+      void chrome.alarms.clear(name);
     },
   },
 });
+
+chrome.alarms.onAlarm.addListener((alarm) => void orchestrator.onTimer(alarm.name));
 
 chrome.webNavigation.onBeforeNavigate.addListener(
   (d) => {

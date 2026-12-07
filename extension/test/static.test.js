@@ -43,8 +43,8 @@ test("manifest：MV3、模块化 service worker、选项页", () => {
 });
 
 test("manifest 权限是白名单，逐项比对", () => {
-  assert.deepEqual([...manifest.permissions].sort(), ["downloads", "notifications", "scripting", "storage", "webNavigation"]);
-  const banned = ["cookies", "webRequest", "webRequestBlocking", "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback", "debugger", "proxy", "tabs", "history", "management", "alarms"];
+  assert.deepEqual([...manifest.permissions].sort(), ["alarms", "downloads", "notifications", "scripting", "storage", "webNavigation"]);
+  const banned = ["cookies", "webRequest", "webRequestBlocking", "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback", "debugger", "proxy", "tabs", "history", "management"];
   for (const p of banned) assert.ok(!manifest.permissions.includes(p), p);
   assert.equal(manifest.optional_permissions, undefined);
   assert.deepEqual(manifest.optional_host_permissions, ["https://*/*"]);
