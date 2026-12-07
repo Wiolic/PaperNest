@@ -81,7 +81,7 @@ class PdfReceiver(Protocol):
 | 4 | 路径与方法在第 3.3 节表内 | 404 / 405 |
 | 5 | 请求体：JSON 端点 ≤ 64 KiB；`/v1/pdf` 先看 `Content-Length` ≤ `max_bytes`（缺失 411），再按块读且累计不超过它 | 413 `too_large` |
 | 6 | `/v1/pdf` 的体以 `%PDF-` 开头 | 415 `not_pdf` |
-| 7 | 请求里的 DOI 归一化后在本次会话清单内、且该篇处于 `claimed` | 409 `not_in_session` |
+| 7 | 请求里的 DOI 归一化后在本次会话清单内；`/v1/claim` 要求该篇处于 `pending`，`/v1/pdf` 要求 `claimed`，`/v1/report` 接受 `pending` 或 `claimed`（见 4.2 report） | 409 `not_in_session` |
 
 - 不设 CORS 响应头（扩展有 `http://127.0.0.1/*` 主机权限，无需 CORS；网页拿不到响应）。
 - 不写访问日志到文件；`log_message` 改为只记"方法 路径 状态码"到 `logging`（不含头、不含体）。
@@ -119,7 +119,7 @@ class PdfReceiver(Protocol):
   - 已暂停 → `stop: <暂停原因>`。
   - 同一篇只能 claim 一次（`pending` → `claimed`）；一次 claim 覆盖该篇至多 2 次 PDF 请求（meta、template）。
   - claim 通过即写一条 `acquire_log`（route `extension`，outcome 暂记 `network`，`deliver`/`report` 到达时就地更新为最终 outcome）——这样请求发出后扩展崩溃也计入限额。实现可改为"先插入后更新"，必须保证**每次 claim 恰好一行**。
-- **report**：更新该行 outcome；`challenge`、`login_required` → 整批暂停（`paused`），之后所有 claim 回 `stop`；连续 3 篇非 ok → 暂停 `consecutive_failures`。该篇回 `pending`（仍可被用户手动下载经监视目录接住），`attempts` +1、`failure_reason` 写 outcome。`handoff` 不算失败。
+- **report**：更新该行 outcome。**claim 之前的 report**（扩展在落地页判出 `challenge`/`login_required`/`no_access`/`no_pdf_link` 时尚未 claim，该篇仍是 `pending`）：不写 `acquire_log`、不计额度（扩展没有发出 PDF 请求），其余处理同下（暂停、`attempts`、`failure_reason`、连续失败计数）。（8b 第 2 段发现与 3.2 第 7 行矛盾，架构档 2026-12-07 裁定。）`challenge`、`login_required` → 整批暂停（`paused`），之后所有 claim 回 `stop`；连续 3 篇非 ok → 暂停 `consecutive_failures`。该篇回 `pending`（仍可被用户手动下载经监视目录接住），`attempts` +1、`failure_reason` 写 outcome。`handoff` 不算失败。
 - **deliver**：按 08 第 6.4 节校验**这一篇**（不是全清单匹配）：通过 → 与 13.2"接住"同路径（`add_to_inbox` 子目录、`downloaded`、`sha256`），行 outcome `ok`、`bytes`、`method`；`mismatch` → 行 outcome `mismatch`，字节丢弃不落盘，计一次失败；同内容已在 inbox → `duplicate`，按已接住处理。
 - 监视目录照常运行：用户手动下载的、`handoff` 交给浏览器下载的，都由 13.2 的匹配接住（`via="watch"`）。
 
@@ -136,7 +136,7 @@ class PdfReceiver(Protocol):
 {
   "manifest_version": 3,
   "name": "PaperNest 下载助手",
-  "permissions": ["storage", "scripting", "webNavigation", "notifications", "downloads"],
+  "permissions": ["storage", "scripting", "webNavigation", "notifications", "downloads", "alarms"],
   "host_permissions": ["http://127.0.0.1/*", "https://doi.org/*",
                        "https://pubs.acs.org/*", "https://onlinelibrary.wiley.com/*",
                        "https://www.sciencedirect.com/*", "https://www.nature.com/*",
@@ -166,7 +166,7 @@ class PdfReceiver(Protocol):
    - `login`/`denied`（拒绝标记命中且页面无 PDF 入口）：`report(login_required | no_access)`，停止跟踪。
    - `ok`：`pdfUrls` = [`citation_pdf_url`（相对地址按页面地址解析）, 规则 `pdf_url_template` 填入 DOI]，去重；都没有 → `report(no_pdf_link)`。
 3. **主机校验**（纯函数 `pdfUrlAllowed(pdfUrl, landingUrl, rule)`）：PDF 地址必须 `https`，且主机与落地页同一可注册域，或在该规则 `hosts` 内；否则丢弃该地址。
-4. `claim(doi, 落地页主机)`；`stop` → 停止跟踪（`quota` 时通知"今日额度已用完"）；`retry_after_s` → 用 `chrome.alarms` 到点再 claim（MV3 闹钟最小约 30 秒，实际间隔可能比 6.5 更长，可以接受）。
+4. `claim(doi, 落地页主机)`；`stop` → 停止跟踪（`quota` 时通知"今日额度已用完"）；`retry_after_s` → 用 `chrome.alarms` 到点再 claim（MV3 闹钟最小约 30 秒，实际间隔可能比 6.5 更长，可以接受；`alarms` 已列入 5.1 权限白名单，2026-12-07 裁定）。`challenge_wait_s` 计时同样用 `chrome.alarms`，service worker 被回收后由 `storage.session` 恢复状态。
 5. 依次请求 `pdfUrls`（至多 2 个）：service worker 里 `fetch(url, {credentials: "include", redirect: "follow"})`，带落地页为 `referrer`。逐块读取，超过 `max_bytes` 立即中止（`too_large`）；读完检查 `%PDF-` 魔数（不是 → 记 `not_pdf`，试下一个）。第一个通过的 → `POST /v1/pdf`。两个都不过 → `report(最后一个 outcome)`。
 6. 取 PDF 期间若该标签页出现人机验证（下次 `onCompleted` 判为 `challenge`）→ 进 5.5。
 
