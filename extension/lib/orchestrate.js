@@ -1,0 +1,425 @@
+// @ts-check
+// 编排逻辑：会话内的标签页跟踪、页面判定、claim、取 PDF、暂停与恢复（规格 08b 第 5 节）。
+// chrome.* 与 fetch 全部从 deps 注入，background.js 只负责装配，测试用替身。
+
+import { analyzePage, hostOf, matchRule, pdfUrlAllowed } from "./analyze.js";
+import { declaredTooLarge, hasPdfMagic, readBounded } from "./limits.js";
+import {
+  authHeaders,
+  buildClaim,
+  buildReport,
+  doiFromDoiOrgUrl,
+  doiToFilename,
+  endpoint,
+  parseClaim,
+  parsePdfResult,
+  parseSession,
+  pdfHeaders,
+} from "./protocol.js";
+
+export const STATE_KEY = "papernest_state";
+export const MIN_RETRY_S = 30; // MV3 定时器的实际下限，也避免对软件空转
+
+/**
+ * @typedef {Object} Config
+ * @property {number} port
+ * @property {string} token
+ * @property {"fetch" | "download"} fetchMode
+ */
+
+/**
+ * @typedef {Object} Deps
+ * @property {() => Promise<Config | null>} getConfig  没有令牌返回 null
+ * @property {typeof fetch} fetch
+ * @property {{get: (key: string) => Promise<any>, set: (key: string, value: any) => Promise<void>}} storage  storage.session
+ * @property {(tabId: number) => Promise<{html: string, url: string}>} readPage  executeScript(snapshotPage) 的封装
+ * @property {(url: string) => Promise<boolean>} hasHostAccess  该地址所在主机是否已授权
+ * @property {(options: {url: string, filename: string, conflictAction: string}) => Promise<unknown>} download
+ * @property {(id: string, message: string) => Promise<void>} notify
+ * @property {(text: string) => Promise<void>} setBadge
+ * @property {{set: (name: string, delayMs: number) => void, clear: (name: string) => void}} timers
+ * @property {() => number} [now]
+ */
+
+/**
+ * @typedef {Object} Entry
+ * @property {string} doi
+ * @property {string} session
+ * @property {"landing" | "challenge" | "held" | "waiting" | "working"} stage
+ * @property {string} [url]       最近一次完成导航的地址
+ * @property {string} [landing]   判定为 ok 时的落地页地址
+ * @property {import("./analyze.js").PdfCandidate[]} [urls]
+ * @property {number} [maxBytes]
+ */
+
+/**
+ * @typedef {Object} State
+ * @property {Record<string, Entry>} tracked  键是 tabId
+ * @property {null | {tabId: number, doi: string}} challenge  全局暂停：哪个标签页在等人机验证
+ */
+
+/** @param {Deps} deps */
+export function createOrchestrator(deps) {
+  /** @type {Promise<State> | null} */
+  let statePromise = null;
+
+  const getState = () => {
+    statePromise ??= deps.storage.get(STATE_KEY).then(
+      (s) => /** @type {State} */ (s && typeof s === "object" && s.tracked ? s : { tracked: {}, challenge: null }),
+    );
+    return statePromise;
+  };
+  const save = async () => deps.storage.set(STATE_KEY, await getState());
+
+  /**
+   * @param {Config} cfg
+   * @param {string} method
+   * @param {string} path
+   * @param {unknown} [body]
+   * @returns {Promise<{status: number, json: unknown} | null>}  连不上返回 null
+   */
+  async function api(cfg, method, path, body) {
+    try {
+      const init = /** @type {RequestInit} */ ({
+        method,
+        headers: { ...authHeaders(cfg.token), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const resp = await deps.fetch(endpoint(cfg.port, path), init);
+      /** @type {unknown} */
+      let json = null;
+      try {
+        json = await resp.json();
+      } catch {
+        json = null;
+      }
+      return { status: resp.status, json };
+    } catch {
+      return null;
+    }
+  }
+
+  /** @param {Config} cfg */
+  async function fetchSession(cfg) {
+    const r = await api(cfg, "GET", "/v1/session");
+    if (!r || r.status !== 200) return null;
+    return parseSession(r.json);
+  }
+
+  /**
+   * @param {Config} cfg
+   * @param {Entry} e
+   * @param {string} host
+   * @param {string} outcome
+   * @param {{detail?: string, method?: "meta" | "template", httpStatus?: number}} [extra]
+   */
+  async function report(cfg, e, host, outcome, extra = {}) {
+    await api(cfg, "POST", "/v1/report", buildReport({ doi: e.doi, outcome, host, ...extra }));
+  }
+
+  /** @param {number} tabId */
+  async function untrack(tabId) {
+    const st = await getState();
+    delete st.tracked[String(tabId)];
+    deps.timers.clear(`claim:${tabId}`);
+    await save();
+  }
+
+  async function untrackAll() {
+    const st = await getState();
+    for (const id of Object.keys(st.tracked)) deps.timers.clear(`claim:${id}`);
+    st.tracked = {};
+    await save();
+  }
+
+  /**
+   * 5.2 步骤 1-3：doi.org 主框架导航开始。会话外什么都不做，也不记下标签页。
+   * @param {number} tabId
+   * @param {string} url
+   */
+  async function onDoiNavigation(tabId, url) {
+    const doi = doiFromDoiOrgUrl(url);
+    if (!doi) return;
+    const cfg = await deps.getConfig();
+    if (!cfg) return;
+    const s = await fetchSession(cfg);
+    if (!s || s.paused) return;
+    const item = s.items.find((i) => i.doi === doi);
+    if (!item || item.state !== "pending") return;
+    const st = await getState();
+    for (const [id, other] of Object.entries(st.tracked)) {
+      if (other.doi === doi && id !== String(tabId)) return; // 同一 DOI 只跟踪最先出现的标签页
+    }
+    st.tracked[String(tabId)] = { doi, session: s.session, stage: "landing" };
+    await save();
+  }
+
+  /**
+   * 5.2 步骤 4：被跟踪标签页的主框架导航完成。
+   * @param {number} tabId
+   * @param {string} url
+   */
+  async function onCompleted(tabId, url) {
+    const st = await getState();
+    const e = st.tracked[String(tabId)];
+    if (!e) return;
+    const host = hostOf(url);
+    if (!host || host === "doi.org") return;
+    if (e.stage === "working" || e.stage === "waiting") return;
+    await process(tabId, url);
+  }
+
+  /**
+   * @param {number} tabId
+   * @param {string} url
+   */
+  async function process(tabId, url) {
+    const st = await getState();
+    const e = st.tracked[String(tabId)];
+    if (!e) return;
+    e.url = url;
+    const host = hostOf(url);
+    const cfg = await deps.getConfig();
+    if (!cfg) return untrack(tabId);
+    const s = await fetchSession(cfg);
+    const item = s?.items.find((i) => i.doi === e.doi);
+    if (!s || s.paused || s.session !== e.session || !item || item.state !== "pending") {
+      return untrack(tabId);
+    }
+    if (!(await deps.hasHostAccess(url))) {
+      await report(cfg, e, host, "no_pdf_link", { detail: "该网站未授权" });
+      return untrack(tabId);
+    }
+    if (st.challenge && st.challenge.tabId !== tabId) {
+      e.stage = "held"; // 全局暂停期间其他标签页不 claim、不请求
+      return save();
+    }
+    /** @type {{html: string, url: string}} */
+    let snap;
+    try {
+      snap = await deps.readPage(tabId);
+    } catch {
+      await report(cfg, e, host, "network", { detail: "读取页面失败" });
+      return untrack(tabId);
+    }
+    const landingHost = hostOf(snap.url) || host;
+    const rule = matchRule(landingHost, s.rules);
+    const label = rule?.name ?? landingHost;
+    const res = analyzePage(snap.html, snap.url, s.rules, e.doi);
+
+    if (res.kind === "challenge") {
+      if (!st.challenge) {
+        st.challenge = { tabId, doi: e.doi };
+        deps.timers.set(`challenge:${tabId}`, s.challenge_wait_s * 1000);
+        await deps.setBadge("!");
+        await deps.notify("challenge", `${label} 要求人机验证，请在该页面完成`);
+      }
+      e.stage = "challenge";
+      return save();
+    }
+    if (st.challenge?.tabId === tabId) await releaseChallenge(st);
+
+    if (res.kind === "login") {
+      await report(cfg, e, landingHost, "login_required", { detail: "页面要求登录" });
+      await deps.notify("login", `${label} 需要登录，已暂停；请在 Edge 里处理后重新运行 acquire assist`);
+      return untrack(tabId);
+    }
+    if (res.kind === "denied") {
+      await report(cfg, e, landingHost, "no_access", { detail: "页面提示无权限" });
+      return untrack(tabId);
+    }
+    const urls = res.pdfUrls.filter((c) => pdfUrlAllowed(c.url, snap.url, rule));
+    if (urls.length === 0) {
+      await report(cfg, e, landingHost, "no_pdf_link", { detail: "页面没有可用的 PDF 地址" });
+      return untrack(tabId);
+    }
+    e.landing = snap.url;
+    e.urls = urls;
+    e.maxBytes = s.max_bytes;
+    await save();
+    return claimAndFetch(tabId);
+  }
+
+  /** @param {State} st */
+  async function releaseChallenge(st) {
+    if (st.challenge) deps.timers.clear(`challenge:${st.challenge.tabId}`);
+    st.challenge = null;
+    await deps.setBadge("");
+    await save();
+    for (const [id, other] of Object.entries(st.tracked)) {
+      if (other.stage === "held" && other.url) {
+        other.stage = "landing";
+        await process(Number(id), other.url);
+      }
+    }
+  }
+
+  /** @param {number} tabId */
+  async function claimAndFetch(tabId) {
+    const st = await getState();
+    const e = st.tracked[String(tabId)];
+    if (!e || !e.urls || !e.landing) return;
+    const cfg = await deps.getConfig();
+    if (!cfg) return untrack(tabId);
+    const landingHost = hostOf(e.landing);
+    e.stage = "working";
+    await save();
+    const r = await api(cfg, "POST", "/v1/claim", buildClaim(e.doi, landingHost));
+    const decision = r && r.status === 200 ? parseClaim(r.json) : null;
+    if (!decision) return untrack(tabId); // 没有拿到 go：不 fetch
+    if (decision.go) return fetchPdfs(cfg, tabId, e);
+    if ("stop" in decision) {
+      await deps.notify(
+        "stop",
+        decision.stop === "quota" ? "今日额度已用完" : "软件已暂停自动下载，处理后请重新运行 acquire assist",
+      );
+      return untrack(tabId);
+    }
+    e.stage = "waiting";
+    await save();
+    deps.timers.set(`claim:${tabId}`, Math.max(decision.retry_after_s, MIN_RETRY_S) * 1000);
+  }
+
+  /**
+   * 拿到 go 之后：至多 2 个地址，第一个通过的交给软件；或按备选模式交给浏览器下载。
+   * @param {Config} cfg
+   * @param {number} tabId
+   * @param {Entry} e
+   */
+  async function fetchPdfs(cfg, tabId, e) {
+    const urls = (e.urls ?? []).slice(0, 2);
+    const landing = e.landing ?? "";
+    const landingHost = hostOf(landing);
+    const maxBytes = e.maxBytes ?? 0;
+
+    if (cfg.fetchMode === "download") {
+      const first = urls[0];
+      try {
+        await deps.download({
+          url: first.url,
+          filename: `PaperNest/${doiToFilename(e.doi)}.pdf`,
+          conflictAction: "uniquify",
+        });
+      } catch {
+        await report(cfg, e, landingHost, "network", { method: first.method, detail: "浏览器下载失败" });
+        return untrack(tabId);
+      }
+      await report(cfg, e, landingHost, "handoff", { method: first.method });
+      return untrack(tabId);
+    }
+
+    /** @type {{outcome: string, method: "meta" | "template", status?: number}} */
+    let last = { outcome: "not_pdf", method: urls[0].method };
+    for (const cand of urls) {
+      const got = await attempt(cand.url, landing, maxBytes);
+      if (got.ok) {
+        const posted = await postPdf(cfg, e, cand, got.data);
+        if (!posted) {
+          await report(cfg, e, landingHost, "network", { method: cand.method, detail: "交付失败" });
+        }
+        return untrack(tabId);
+      }
+      last = { outcome: got.outcome, method: cand.method, status: got.status };
+      if (got.outcome === "too_large") break;
+    }
+    await report(cfg, e, landingHost, last.outcome, { method: last.method, httpStatus: last.status });
+    return untrack(tabId);
+  }
+
+  /**
+   * @param {string} url
+   * @param {string} landing
+   * @param {number} maxBytes
+   * @returns {Promise<{ok: true, data: Uint8Array} | {ok: false, outcome: string, status?: number}>}
+   */
+  async function attempt(url, landing, maxBytes) {
+    let resp;
+    try {
+      resp = await deps.fetch(url, { credentials: "include", redirect: "follow", referrer: landing });
+    } catch {
+      return { ok: false, outcome: "network" };
+    }
+    if (!resp.ok) return { ok: false, outcome: "not_pdf", status: resp.status };
+    if (declaredTooLarge(resp.headers.get("content-length"), maxBytes)) {
+      return { ok: false, outcome: "too_large", status: resp.status };
+    }
+    /** @type {Uint8Array} */
+    let data;
+    try {
+      if (resp.body) {
+        const read = await readBounded(resp.body, maxBytes);
+        if (!read.ok) return { ok: false, outcome: "too_large", status: resp.status };
+        data = read.data;
+      } else {
+        data = new Uint8Array(await resp.arrayBuffer());
+        if (data.length > maxBytes) return { ok: false, outcome: "too_large", status: resp.status };
+      }
+    } catch {
+      return { ok: false, outcome: "network", status: resp.status };
+    }
+    if (!hasPdfMagic(data)) return { ok: false, outcome: "not_pdf", status: resp.status };
+    return { ok: true, data };
+  }
+
+  /**
+   * @param {Config} cfg
+   * @param {Entry} e
+   * @param {import("./analyze.js").PdfCandidate} cand
+   * @param {Uint8Array} data
+   * @returns {Promise<boolean>}  接收端是否给出了有效结论
+   */
+  async function postPdf(cfg, e, cand, data) {
+    try {
+      const resp = await deps.fetch(endpoint(cfg.port, "/v1/pdf"), {
+        method: "POST",
+        headers: pdfHeaders(cfg.token, e.doi, cand.method, hostOf(cand.url)),
+        body: /** @type {BodyInit} */ (/** @type {unknown} */ (data)),
+      });
+      if (resp.status !== 200) return false;
+      return parsePdfResult(await resp.json()) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 定时器到点（claim 重试、人机验证超时）。
+   * @param {string} name
+   */
+  async function onTimer(name) {
+    const st = await getState();
+    const [kind, idText] = name.split(":");
+    const tabId = Number(idText);
+    const e = st.tracked[idText];
+    const cfg = await deps.getConfig();
+    if (kind === "claim") {
+      if (!e || e.stage !== "waiting" || !cfg) return;
+      const s = await fetchSession(cfg);
+      const item = s?.items.find((i) => i.doi === e.doi);
+      if (!s || s.paused || s.session !== e.session || !item || item.state !== "pending") return untrack(tabId);
+      if (st.challenge) {
+        e.stage = "held";
+        return save();
+      }
+      return claimAndFetch(tabId);
+    }
+    if (kind === "challenge") {
+      if (st.challenge?.tabId !== tabId) return;
+      if (e && cfg) {
+        await report(cfg, e, hostOf(e.url ?? ""), "challenge", { detail: "人机验证未在时限内完成" });
+      }
+      st.challenge = null;
+      await deps.notify("paused", "已暂停，处理后请重新运行 acquire assist");
+      return untrackAll();
+    }
+  }
+
+  /** @param {number} tabId */
+  async function onTabRemoved(tabId) {
+    const st = await getState();
+    if (st.challenge?.tabId === tabId) await releaseChallenge(st);
+    if (st.tracked[String(tabId)]) await untrack(tabId);
+  }
+
+  return { onDoiNavigation, onCompleted, onTimer, onTabRemoved, getState };
+}
