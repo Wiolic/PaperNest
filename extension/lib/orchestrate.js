@@ -3,7 +3,7 @@
 // chrome.* 与 fetch 全部从 deps 注入，background.js 只负责装配，测试用替身。
 
 import { analyzePage, hostOf, matchRule, pdfUrlAllowed } from "./analyze.js";
-import { declaredTooLarge, hasPdfMagic, readBounded } from "./limits.js";
+import { declaredTooLarge, downloadLooksPdf, hasPdfMagic, readBounded } from "./limits.js";
 import {
   authHeaders,
   buildClaim,
@@ -19,6 +19,7 @@ import {
 
 export const STATE_KEY = "papernest_state";
 export const MIN_RETRY_S = 30; // MV3 定时器的实际下限，也避免对软件空转
+export const DOWNLOAD_WAIT_S = 180; // download 取法等浏览器下完的上限（规格 09 第 0.1 节），计时用 chrome.alarms
 
 /**
  * @typedef {Object} Config
@@ -34,7 +35,8 @@ export const MIN_RETRY_S = 30; // MV3 定时器的实际下限，也避免对软
  * @property {{get: (key: string) => Promise<any>, set: (key: string, value: any) => Promise<void>}} storage  storage.session
  * @property {(tabId: number) => Promise<{html: string, url: string}>} readPage  executeScript(snapshotPage) 的封装
  * @property {(url: string) => Promise<boolean>} hasHostAccess  该地址所在主机是否已授权
- * @property {(options: {url: string, filename: string, conflictAction: string}) => Promise<unknown>} download
+ * @property {(options: {url: string, filename: string, conflictAction: string}) => Promise<number | undefined>} download  返回 downloadId
+ * @property {(id: number) => Promise<{state?: string, mime?: string, filename?: string, error?: string} | undefined>} searchDownload  downloads.search({id}) 的封装
  * @property {(id: string, message: string) => Promise<void>} notify
  * @property {(text: string) => Promise<void>} setBadge
  * @property {{set: (name: string, delayMs: number) => void, clear: (name: string) => void}} timers
@@ -57,6 +59,24 @@ export const MIN_RETRY_S = 30; // MV3 定时器的实际下限，也避免对软
  * @typedef {Object} State
  * @property {Record<string, Entry>} tracked  键是 tabId
  * @property {null | {tabId: number, doi: string}} challenge  全局暂停：哪个标签页在等人机验证
+ * @property {Record<string, DownloadWait>} [downloads]  键是 downloadId
+ */
+
+/**
+ * 浏览器下载中的一篇：只记本扩展发起的 downloadId，onChanged 里不在这里的 id 一律忽略。
+ * @typedef {Object} DownloadWait
+ * @property {string} doi
+ * @property {string} host
+ * @property {"meta" | "template"} method
+ * @property {import("./analyze.js").PdfCandidate[]} rest  尚未尝试的候选
+ */
+
+/**
+ * @typedef {Object} Failure
+ * @property {string} outcome
+ * @property {"meta" | "template"} method
+ * @property {string} [detail]
+ * @property {number} [httpStatus]
  */
 
 /** @param {Deps} deps */
@@ -111,7 +131,7 @@ export function createOrchestrator(deps) {
 
   /**
    * @param {Config} cfg
-   * @param {Entry} e
+   * @param {{doi: string}} e
    * @param {string} host
    * @param {string} outcome
    * @param {{detail?: string, method?: "meta" | "template", httpStatus?: number}} [extra]
@@ -303,19 +323,8 @@ export function createOrchestrator(deps) {
     const maxBytes = e.maxBytes ?? 0;
 
     if (cfg.fetchMode === "download") {
-      const first = urls[0];
-      try {
-        await deps.download({
-          url: first.url,
-          filename: `PaperNest/${doiToFilename(e.doi)}.pdf`,
-          conflictAction: "uniquify",
-        });
-      } catch {
-        await report(cfg, e, landingHost, "network", { method: first.method, detail: "浏览器下载失败" });
-        return untrack(tabId);
-      }
-      await report(cfg, e, landingHost, "handoff", { method: first.method });
-      return untrack(tabId);
+      await untrack(tabId);
+      return startDownload(cfg, { doi: e.doi, host: landingHost, rest: urls });
     }
 
     /** @type {{outcome: string, method: "meta" | "template", status?: number}} */
@@ -334,6 +343,91 @@ export function createOrchestrator(deps) {
     }
     await report(cfg, e, landingHost, last.outcome, { method: last.method, httpStatus: last.status });
     return untrack(tabId);
+  }
+
+  /**
+   * download 取法（规格 09 第 0.1 节）：交给浏览器下载一个候选，登记 downloadId 与截止闹钟，
+   * 之后由 onDownloadChanged 或闹钟接着处理。登记在 storage.session 里，service worker 被回收也能恢复。
+   * @param {Config} cfg
+   * @param {DownloadWait} d  rest 是尚未尝试的候选
+   * @param {Failure} [prev]  上一个候选的失败，没有候选可试时作为本篇结论
+   */
+  async function startDownload(cfg, d, prev) {
+    /** @type {Failure | undefined} */
+    let last = prev;
+    const rest = [...d.rest];
+    while (rest.length > 0) {
+      const cand = /** @type {import("./analyze.js").PdfCandidate} */ (rest.shift());
+      /** @type {number | undefined} */
+      let id;
+      try {
+        id = await deps.download({
+          url: cand.url,
+          filename: `PaperNest/${doiToFilename(d.doi)}.pdf`,
+          conflictAction: "uniquify",
+        });
+      } catch {
+        id = undefined;
+      }
+      if (typeof id !== "number") {
+        last = { outcome: "network", method: cand.method, detail: "浏览器下载失败" };
+        continue;
+      }
+      const st = await getState();
+      (st.downloads ??= {})[String(id)] = { doi: d.doi, host: d.host, method: cand.method, rest };
+      await save();
+      deps.timers.set(`download:${id}`, DOWNLOAD_WAIT_S * 1000);
+      log(`下载 id=${id} ${d.doi} host=${d.host}`);
+      // 事件可能早于上面的登记到达，或 service worker 重启时漏了：登记后主动看一眼
+      const item = await deps.searchDownload(id).catch(() => undefined);
+      if (item?.state === "complete" || item?.state === "interrupted") await settleDownload(id, item);
+      return;
+    }
+    if (last) await report(cfg, { doi: d.doi }, d.host, last.outcome, { method: last.method, detail: last.detail, httpStatus: last.httpStatus });
+  }
+
+  /**
+   * downloads.onChanged 的 state 变化。不是本扩展登记的 downloadId 直接忽略。
+   * @param {number} id
+   * @param {string | undefined} state
+   */
+  async function onDownloadChanged(id, state) {
+    if (state !== "complete" && state !== "interrupted") return;
+    const st = await getState();
+    if (!st.downloads?.[String(id)]) return;
+    await settleDownload(id);
+  }
+
+  /**
+   * @param {number} id
+   * @param {{state?: string, mime?: string, filename?: string, error?: string}} [known]
+   */
+  async function settleDownload(id, known) {
+    const st = await getState();
+    const d = st.downloads?.[String(id)];
+    if (!d) return; // 已处理过（事件与主动查询可能各来一次）
+    delete st.downloads?.[String(id)]; // 与上一行之间没有 await：同一 id 只会被一方接手
+    deps.timers.clear(`download:${id}`);
+    await save();
+    const cfg = await deps.getConfig();
+    if (!cfg) return;
+    const item = known ?? (await deps.searchDownload(id).catch(() => undefined));
+    /** @type {Failure} */
+    let fail;
+    if (item?.state === "complete" && downloadLooksPdf(item)) {
+      log(`下载完成 id=${id} ${d.doi}`);
+      return report(cfg, { doi: d.doi }, d.host, "handoff", { method: d.method });
+    }
+    if (item?.state === "complete") {
+      fail = { outcome: "not_pdf", method: d.method, detail: "下载的不是 PDF" };
+    } else {
+      const err = item?.error ?? "UNKNOWN";
+      fail = { outcome: "not_pdf", method: d.method, detail: `下载被中断（${err}）` };
+      if (err === "SERVER_FORBIDDEN") fail.httpStatus = 403;
+      else if (err === "SERVER_UNAUTHORIZED") fail.httpStatus = 401;
+    }
+    log(`下载未通过 id=${id} ${d.doi} ${fail.detail}`);
+    return startDownload(cfg, d, fail);
   }
 
   /**
@@ -399,6 +493,17 @@ export function createOrchestrator(deps) {
   async function onTimer(name) {
     const st = await getState();
     const [kind, idText] = name.split(":");
+    if (kind === "download") {
+      const d = st.downloads?.[idText];
+      if (!d) return;
+      delete st.downloads?.[idText];
+      await save();
+      const dcfg = await deps.getConfig();
+      log(`下载超时 id=${idText} ${d.doi}`);
+      // 文件之后若下完，仍由软件的监视目录接住；扩展不取消、不删除下载
+      if (dcfg) await report(dcfg, { doi: d.doi }, d.host, "timeout", { method: d.method });
+      return;
+    }
     const tabId = Number(idText);
     const e = st.tracked[idText];
     const cfg = await deps.getConfig();
@@ -432,5 +537,5 @@ export function createOrchestrator(deps) {
     if (st.tracked[String(tabId)]) await untrack(tabId);
   }
 
-  return { onDoiNavigation, onCompleted, onTimer, onTabRemoved, getState };
+  return { onDoiNavigation, onCompleted, onTimer, onTabRemoved, onDownloadChanged, getState };
 }

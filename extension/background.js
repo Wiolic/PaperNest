@@ -37,6 +37,7 @@ const orchestrator = createOrchestrator({
     }
   },
   download: (options) => chrome.downloads.download(/** @type {any} */ (options)),
+  searchDownload: async (id) => (await chrome.downloads.search({ id }))[0],
   notify: async (id, message) => {
     await chrome.notifications.create(`papernest-${id}`, {
       type: "basic",
@@ -63,6 +64,9 @@ const orchestrator = createOrchestrator({
     },
   },
 });
+
+// 只关心 state 变化；是否本扩展发起的 downloadId 由编排逻辑按 storage.session 里的登记判断
+chrome.downloads.onChanged.addListener((delta) => void orchestrator.onDownloadChanged(delta.id, delta.state?.current));
 
 chrome.alarms.onAlarm.addListener((alarm) => void orchestrator.onTimer(alarm.name));
 

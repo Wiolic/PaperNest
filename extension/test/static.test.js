@@ -138,6 +138,9 @@ const ALWAYS = [
   [/location\.assign/, "不跳转"],
   [/chrome\.(cookies|webRequest|debugger|proxy|history|management)\b/, "不读浏览数据"],
   [/chrome\.tabs\.(?!onRemoved\b)/, "tabs 只允许 onRemoved"],
+  [/downloads\.removeFile/, "不删下载文件"],
+  [/downloads\.erase/, "不清下载记录"],
+  [/downloads\.open/, "不打开下载文件"],
 ];
 const NOT_OPTIONS = [
   [/password/i, "不碰密码"],

@@ -61,6 +61,8 @@ function resp(body, opt = {}) {
  *   access?: boolean,
  *   waitS?: number,
  *   sessionDown?: boolean,
+ *   dl?: Record<number, any>,   下载替身：按 downloadId（从 1 起）给出 search 结果
+ *   dlThrow?: number[],         这些序号（从 1 起）的 download() 调用抛错
  *   pageUrl?: string,
  * }} o
  */
@@ -76,7 +78,9 @@ function harness(o = {}) {
     /** @type {string[]} */ badges: [],
     /** @type {Record<string, number>} */ timers: {},
     /** @type {number} */ sessionGets: 0,
+    /** @type {number} */ dlSeq: 0,
   };
+  const dlItems = o.dl ?? {};
   const claimQueue = [...(o.claims ?? [])];
   const store = new Map();
   const session = () => ({
@@ -121,13 +125,19 @@ function harness(o = {}) {
     assert.ok(init.referrer.startsWith("https://pubs.demo.test/"));
     return (o.pdf ?? (() => resp(PDF)))(url);
   };
-  const orch = createOrchestrator({
+  const makeOrch = () => createOrchestrator({
     getConfig: async () => (o.token === null ? null : { port: 47615, token: "tok", fetchMode: o.mode ?? "fetch" }),
     fetch: /** @type {any} */ (fakeFetch),
     storage: { get: async (k) => store.get(k), set: async (k, v) => void store.set(k, JSON.parse(JSON.stringify(v))) },
     readPage: async (tabId) => ({ html: (o.pages ?? {})[tabId] ?? okPage(DOI_A), url: o.pageUrl ?? landing(tabId === 2 ? DOI_B : DOI_A) }),
     hasHostAccess: async () => o.access ?? true,
-    download: async (opt) => void calls.downloads.push(opt),
+    download: async (opt) => {
+      calls.downloads.push(opt);
+      const n = calls.downloads.length;
+      if (o.dlThrow?.includes(n)) throw new Error("download failed");
+      return n;
+    },
+    searchDownload: async (id) => dlItems[id],
     notify: async (id, msg) => void calls.notes.push(`${id}:${msg}`),
     setBadge: async (t) => void calls.badges.push(t),
     timers: {
@@ -135,7 +145,10 @@ function harness(o = {}) {
       clear: (n) => void delete calls.timers[n],
     },
   });
-  return { orch, calls, store };
+  const orch = makeOrch();
+  /** 模拟 service worker 被回收：内存清空，storage.session 保留 */
+  const restart = () => makeOrch();
+  return { orch, calls, store, restart, dlItems };
 }
 
 /** 打开并完成一个 doi.org → 落地页的跳转 */
@@ -251,7 +264,12 @@ test("定时器到点时软件已 paused：不再 claim", async () => {
   assert.deepEqual((await h.orch.getState()).tracked, {});
 });
 
-test("fetch_mode=download：走 downloads.download 并 report(handoff)，不 fetch PDF", async () => {
+const PDF_ITEM = { state: "complete", mime: "application/pdf", filename: "C:\\dl\\PaperNest\\a.pdf" };
+const HTML_ITEM = { state: "complete", mime: "text/html", filename: "C:\\dl\\PaperNest\\a.htm" };
+const FORBIDDEN = { state: "interrupted", error: "SERVER_FORBIDDEN" };
+/** 落地页给出两个候选（meta + 规则模板） */
+
+test("fetch_mode=download：交给浏览器后不立刻报，等 onChanged；complete 且是 PDF 才报 handoff（只一次）", async () => {
   const h = harness({ mode: "download" });
   await visit(h);
   assert.deepEqual(h.calls.pdfFetches, []);
@@ -261,7 +279,112 @@ test("fetch_mode=download：走 downloads.download 并 report(handoff)，不 fet
     filename: "PaperNest/10.5555_a.pdf",
     conflictAction: "uniquify",
   });
+  assert.deepEqual(h.calls.reports, []);
+  assert.equal(h.calls.timers["download:1"], 180000);
+  h.dlItems[1] = PDF_ITEM;
+  await h.orch.onDownloadChanged(1, "complete");
+  await h.orch.onDownloadChanged(1, "complete");
   assert.deepEqual(h.calls.reports, [{ doi: DOI_A, outcome: "handoff", host: "pubs.demo.test", method: "meta" }]);
+  assert.equal(h.calls.timers["download:1"], undefined);
+  assert.equal(h.calls.downloads.length, 1);
+});
+
+test("download：interrupted（SERVER_FORBIDDEN）→ 试第二个候选 → complete + pdf → handoff（method 是第二个）", async () => {
+  const h = harness({ mode: "download" });
+  await visit(h);
+  h.dlItems[1] = FORBIDDEN;
+  await h.orch.onDownloadChanged(1, "interrupted");
+  assert.deepEqual(h.calls.reports, []);
+  assert.equal(h.calls.downloads.length, 2);
+  assert.equal(h.calls.downloads[1].url, `https://pubs.demo.test/doi/pdfdirect/${DOI_A}`);
+  h.dlItems[2] = PDF_ITEM;
+  await h.orch.onDownloadChanged(2, "complete");
+  assert.deepEqual(h.calls.reports, [{ doi: DOI_A, outcome: "handoff", host: "pubs.demo.test", method: "template" }]);
+  assert.equal(h.calls.downloads.length, 2);
+});
+
+test("download：两个候选都下成 text/html → report(not_pdf)，每篇 downloads.download 至多 2 次", async () => {
+  const h = harness({ mode: "download" });
+  await visit(h);
+  h.dlItems[1] = HTML_ITEM;
+  await h.orch.onDownloadChanged(1, "complete");
+  h.dlItems[2] = HTML_ITEM;
+  await h.orch.onDownloadChanged(2, "complete");
+  assert.equal(h.calls.downloads.length, 2);
+  assert.equal(h.calls.reports.length, 1);
+  assert.equal(h.calls.reports[0].outcome, "not_pdf");
+  assert.equal(h.calls.reports[0].method, "template");
+});
+
+test("download：两个候选都被中断 → not_pdf，detail 固定短语，403 / 401 带 http_status", async () => {
+  const h = harness({ mode: "download" });
+  await visit(h);
+  h.dlItems[1] = { state: "interrupted", error: "SERVER_UNAUTHORIZED" };
+  await h.orch.onDownloadChanged(1, "interrupted");
+  h.dlItems[2] = FORBIDDEN;
+  await h.orch.onDownloadChanged(2, "interrupted");
+  assert.deepEqual(h.calls.reports, [
+    { doi: DOI_A, outcome: "not_pdf", host: "pubs.demo.test", method: "template", http_status: 403, detail: "下载被中断（SERVER_FORBIDDEN）" },
+  ]);
+  const h2 = harness({ mode: "download", pages: { 1: `<html><head><meta name="citation_pdf_url" content="/doi/pdf/${DOI_A}"></head></html>` }, pageUrl: "https://other.test/a" });
+  await visit(h2);
+  h2.dlItems[1] = { state: "interrupted", error: "NETWORK_FAILED" };
+  await h2.orch.onDownloadChanged(1, "interrupted");
+  assert.deepEqual(h2.calls.reports, [{ doi: DOI_A, outcome: "not_pdf", host: "other.test", method: "meta", detail: "下载被中断（NETWORK_FAILED）" }]);
+});
+
+test("download：180 秒闹钟到点 → report(timeout)；之后迟到的完成事件被忽略", async () => {
+  const h = harness({ mode: "download" });
+  await visit(h);
+  await h.orch.onTimer("download:1");
+  assert.deepEqual(h.calls.reports, [{ doi: DOI_A, outcome: "timeout", host: "pubs.demo.test", method: "meta" }]);
+  h.dlItems[1] = PDF_ITEM;
+  await h.orch.onDownloadChanged(1, "complete");
+  await h.orch.onTimer("download:1");
+  assert.equal(h.calls.reports.length, 1);
+});
+
+test("download：service worker 重启（内存清空、storage.session 保留）后到达的 onChanged 仍被处理，闹钟也能恢复", async () => {
+  const h = harness({ mode: "download" });
+  await visit(h);
+  const revived = h.restart();
+  h.dlItems[1] = PDF_ITEM;
+  await revived.onDownloadChanged(1, "complete");
+  assert.deepEqual(h.calls.reports, [{ doi: DOI_A, outcome: "handoff", host: "pubs.demo.test", method: "meta" }]);
+  const h2 = harness({ mode: "download" });
+  await visit(h2);
+  await h2.restart().onTimer("download:1");
+  assert.equal(h2.calls.reports[0].outcome, "timeout");
+});
+
+test("download：不是本扩展发起的 downloadId 的事件被忽略", async () => {
+  const h = harness({ mode: "download" });
+  await visit(h);
+  h.dlItems[99] = PDF_ITEM;
+  await h.orch.onDownloadChanged(99, "complete");
+  await h.orch.onDownloadChanged(1, "in_progress");
+  await h.orch.onDownloadChanged(1, undefined);
+  assert.deepEqual(h.calls.reports, []);
+  assert.equal(h.calls.downloads.length, 1);
+});
+
+test("download：登记后 search 已是终态（事件先到或被漏掉）也能处理", async () => {
+  const h = harness({ mode: "download", dl: { 1: PDF_ITEM } });
+  await visit(h);
+  assert.deepEqual(h.calls.reports, [{ doi: DOI_A, outcome: "handoff", host: "pubs.demo.test", method: "meta" }]);
+});
+
+test("download：download() 抛错记 network 并试下一个；两个都抛错报 network", async () => {
+  const h = harness({ mode: "download", dlThrow: [1] });
+  await visit(h);
+  assert.equal(h.calls.downloads.length, 2);
+  assert.deepEqual(h.calls.reports, []);
+  h.dlItems[2] = PDF_ITEM;
+  await h.orch.onDownloadChanged(2, "complete");
+  assert.equal(h.calls.reports[0].outcome, "handoff");
+  const h2 = harness({ mode: "download", dlThrow: [1, 2] });
+  await visit(h2);
+  assert.deepEqual(h2.calls.reports, [{ doi: DOI_A, outcome: "network", host: "pubs.demo.test", method: "template", detail: "浏览器下载失败" }]);
 });
 
 test("登录页：report(login_required)，通知，不 claim", async () => {
