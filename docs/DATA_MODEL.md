@@ -98,7 +98,7 @@ batch_limit = 20              # 阶段 8：一次排队上限
 per_host_hourly_limit = 10    # 阶段 8：同一出版商主机每小时上限
 challenge_wait_minutes = 5    # 阶段 8：等用户处理人机验证的时长
 max_pdf_mb = 100              # 阶段 8：单个下载文件上限
-watch_dir = ""                # 阶段 8 修订：协助下载监视的目录，空 = <用户主目录>/Downloads
+watch_dir = ""                # 阶段 8 修订：协助下载监视的目录，空 = 系统登记的下载文件夹
 ```
 
 API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。

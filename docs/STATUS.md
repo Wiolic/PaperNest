@@ -22,8 +22,8 @@
 - **阶段 8 第三段**（2026-12-07）：合并 `stage8-seg2`；待下载清单、OA 下载、闸门与暂停、CLI `acquire …`（除 login/logout），见"阶段 8 第三段"。
 - **阶段 8 第四段**（2026-12-07）：`adapters/browser.py`（纯函数 + `EdgeSession`）、出版商规则初版 7 家（未校准）、`acquire login/logout/status`；**手工冒烟待做**，见"阶段 8 第四段"。
 - **阶段 8 第五段**（2026-12-07）：第 9 节 REST 18 条路由、MCP 12 个工具、三入口对照补齐；MCP 不能发起机构下载；第四段手工冒烟仍待做，见"阶段 8 第五段"。
-- **阶段 8 ★ 验收**（2026-12-07，用户在场）：11.1 查新**通过**；11.2 OA 下载→自动入库**通过**，机构路线**受阻**（ACS、Wiley 的登录入口在 Playwright 启动的 Edge 里卡在 Cloudflare 验证，规格 7.4 禁止规避）。**阶段 8 未完成**，见"阶段 8 ★ 验收"。
-- **下一步**：架构档改规格 08：机构路线改为"用户在自己浏览器下载、软件按 DOI 接住"，OA 路线遍历 Unpaywall 全部 oa_locations 并优先仓储；改完由执行档实现，再补验 11.2。P06 异体系判 support 偏松留作后续改进，不阻塞。
+- **阶段 8 ★ 验收**（2026-12-07，用户在场）：11.1 查新**通过**；11.2 OA 下载→自动入库**通过**；机构路线（Playwright 驱动 Edge）被 Cloudflare 拦，改为规格 08 第 13 节"协助下载"并实现，实测 1 篇订阅文献（ACS）用户浏览器下载→接住→入库**通过**。见"阶段 8 ★ 验收"与"阶段 8 第 13 节修订"。
+- **下一步**：补验 13.3（Wiley 两篇走协助下载、无关 PDF 进 unmatched），通过即阶段 8 完成；EdgeSession 去留与 OA 仓储被 reCAPTCHA 拦的后续见"待架构档决定"。
 
 ## 待用户决定
 
@@ -67,6 +67,21 @@
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 
 ## 记录
+
+### 阶段 8 第 13 节修订（架构档，用户在场，2026-12-07）
+
+用户要求"想尽办法实现"订阅文献下载。架构档拒绝任何规避 Cloudflare 的做法（隐身插件、改指纹/webdriver、过验证码），也不代用户输入学校账号密码；改为规格 08 第 13 节（`6be4f8e`）：OA 多来源 + 协助下载（软件在用户默认浏览器打开落地页，监视下载目录，按 DOI 优先、标题其次匹配并复制进 inbox，原文件不动，自动入库）。
+
+**提交**：`2c7a661` Unpaywall 全部 oa_locations（仓储在前）；`de07931` OA 候选逐个尝试（≤4）与 `services/acquire_assist.py`；`9b2f06b` CLI `acquire assist`、REST `/acquire/assist(/plan)`；`d7c9dcb` 默认监视目录读 Windows 已知文件夹（用户的下载在 `D:\Downloads`，`~/Downloads` 是错的）、选篇扫完再截断（修偶发失败）。架构档审阅时改：命中多篇时 **DOI 命中优先于标题命中**（子代理按字面实现会让 DOI 正确的 PDF 落空），加测试。新测试 42 个。
+
+**实测**：
+- OA 多来源：`adma.202512902` 先试 PMC（仓储），再试 Wiley，逻辑正确；但 **PMC 对非浏览器客户端返回 reCAPTCHA 检查页**（`not_pdf`），Wiley 403。不规避。结论：OA 路线只对直接给 PDF 的主机有效（nature.com、OSTI、arXiv 等），其余走协助下载。`adma.75604` 只有 Wiley 一个来源。
+- 协助下载：3 篇订阅文献（Wiley 2、ACS 1）在用户浏览器打开；用户下了 ACS 那篇，数秒内接住 → `inbox/acquired-20261207/` → 入库 `2026-JACS-Conformal-IrOx-PEMWE`，LLM 1 次；`acquire_log` 一条 route=assist、method=user、14.9 MB；`D:\Downloads` 原文件仍在；Ctrl-C 结束等待后照常入库。另两篇 Wiley 回到 `wanted`，`attempts` 未加。
+
+**待架构档决定**（接上"阶段 8 ★ 验收"的 1–5）：
+6. `EdgeSession` 与 `acquire login/logout` 是否删除。建议保留为实验性、默认关，文档写明对 Cloudflare 站点无效。
+7. 子代理留下的：manual reason 合并成一句（丢了"未开启/不可用/只用 oa"细节）；`AssistResult` 多了 `warnings`、`watch_dir`，`unmatched_files` 只存文件名；`AcquireStatus` 加 `watch_dir`、`watch_dir_exists`；预览时监视目录不存在只给 warning。**均接受**，同步进规格 13.2。
+8. 首次入库带出新标签 `催化剂层`、`水电解`（unreviewed），归入用户的标签整理。
 
 ### 阶段 8 ★ 验收（架构档主持，用户在场，2026-12-07）
 

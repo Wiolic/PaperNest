@@ -553,12 +553,12 @@ def run_assist(ctx, params, job) -> AssistResult      # JobKind "acquire_assist"
 - **选篇**：同 `run_acquire` 的选篇，`wanted`/`failed` 且有 DOI；无 DOI 的进 `skipped`。开始时占用为 `downloading`，结束时没接住的放回原状态，`attempts` 不加。
 - **打开**：`runtime.open_url(url)`（默认实现在 `adapters/desktop.py`：`webbrowser.open(url, new=2)`；测试注入替身）。先开前 `tabs` 篇，两次打开间隔 ≥ 3 秒；每接住一篇再开下一篇。地址用 `https://doi.org/<doi>`。
 - **监视**：每 2 秒扫一次 `watch_dir`（不递归）。只看 `*.pdf`；忽略 `.crdownload`、`.part`、`.tmp` 与修改时间早于任务开始 5 秒以上的文件；同一文件大小连续两次不变才处理；处理过的不再看。目录不存在 → `invalid_argument`。
-- **匹配**：按 6.4 的口径对**所有未接住的条目**判：首两页文字含该 DOI，或与该标题 `partial_ratio ≥ 0.90`。恰好命中一篇 → 接住；命不中或命中多篇 → 记进 `unmatched_files`，不动文件；抽不出字（扫描件）→ 同样记 unmatched，提示"请用 inbox add 手动放入"。大小超过 `max_pdf_mb` 的忽略并记 warning。
+- **匹配**：按 6.4 的口径对**所有未接住的条目**判，**DOI 优先**：首两页文字所含 DOI 恰好命中一篇 → 接住；没有 DOI 命中时才看标题 `partial_ratio ≥ 0.90`，恰好命中一篇 → 接住；命不中或命中多篇 → 记进 `unmatched_files`，不动文件；抽不出字（扫描件）→ 同样记 unmatched，提示"请用 inbox add 手动放入"。大小超过 `max_pdf_mb` 的忽略并记 warning。
 - **接住**：读字节 → `add_to_inbox(subdir="acquired-<YYYYMMDD>", 6.3 文件名)`（复制；**下载目录里的原文件不删**，它在库外，属于用户）→ 条目 `downloaded`，写 `inbox_path`、`sha256` → 写一条 `acquire_log`（route `assist`、method `user`、host 取 `doi.org` 跳转前的 `doi.org`、outcome `ok`、bytes）。`assist` 不计入机构日限额与主机限额（那些只按 route `institutional` 计）。
 - **结束**：全部接住、超时或取消（取消视为正常结束，已接住的保留）。入库同 `run_acquire`：服务层只给 `ingest_ready`/`ingest_sources`；CLI 前台接着入库，REST 由入口层包装提交并回填 `ingest_job_id`（复用 `interfaces/shared.py` 的做法）。
 - **进度**：`job.progress(done=接住数, total=篇数, message="已接住 2/4，等你在浏览器里点下载…")`；每接住一篇 `job.log` 一行。
 
-配置（DATA_MODEL `[acquire]`）：新增 `watch_dir = ""`（空 = `<用户主目录>/Downloads`）。`acquire_log.route` 取值加 `assist`。
+配置（DATA_MODEL `[acquire]`）：新增 `watch_dir = ""`（空 = 系统登记的下载文件夹；Windows 读已知文件夹设置，读不到用 `~/Downloads`）。实现补充（2026-12-07 接受）：`AssistResult` 另有 `warnings`、`watch_dir`，`unmatched_files` 与 `file` 只存文件名；`AcquireStatus` 另有 `watch_dir`、`watch_dir_exists`；预览时目录不存在只给 warning，运行时才报 `invalid_argument`。`acquire_log.route` 取值加 `assist`。
 
 三入口：
 
