@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -171,6 +172,24 @@ def debug_unpaywall(
             return f"开放获取：{'是' if res.is_oa else '否'}　PDF：{res.pdf_url or '（无）'}"
 
         _emit(info, as_json, render)
+
+
+@debug_app.command("openapi")
+def debug_openapi(
+    out: Annotated[Path | None, typer.Option("--out", help="写到文件；缺省输出到标准输出")] = None,
+) -> None:
+    """导出 REST 的 OpenAPI 规格（JSON，键排序、缩进 2、LF；不需要库、不起服务）。"""
+    with _guard(False):
+        from papernest.interfaces.api.openapi import openapi_text
+
+        data = openapi_text().encode("utf-8")
+        if out is None:
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        else:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(data)
+            typer.echo(f"已写入 {out}", err=True)
 
 
 def register(app: typer.Typer) -> None:
