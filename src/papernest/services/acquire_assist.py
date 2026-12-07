@@ -286,6 +286,10 @@ class _ExtHandler:
         self.dois = list(self.by_doi)
         self.ext_state: dict[str, ExtItemState] = {w.id: "pending" for w in items}
         self.rows: dict[str, int] = {}  # wanted_id -> acquire_log 行（每次 claim 恰好一行）
+        # download 取法交给浏览器的篇目：wanted_id -> (那一行, method)。
+        # 监视目录在 PaperNest/ 里接住时更新这一行，不另记 route=assist/method=user
+        # （用户没有点下载；8b ★ 验收）
+        self.handed_off: dict[str, tuple[int, AcquireMethod | None]] = {}
         self.claims = 0
         self.last_grant: datetime | None = None
         self.consecutive_fail = 0
@@ -345,7 +349,14 @@ class _ExtHandler:
             )
         rules = [
             r.model_dump(
-                include={"name", "hosts", "pdf_url_template", "denied_markers", "login_markers"}
+                include={
+                    "name",
+                    "hosts",
+                    "pdf_url_template",
+                    "prefer_template",
+                    "denied_markers",
+                    "login_markers",
+                }
             )
             for r in load_rules()
         ]
@@ -457,6 +468,8 @@ class _ExtHandler:
             if report.outcome == "handoff":
                 if st == "claimed":
                     self.ext_state[w.id] = "done"  # 交给浏览器下载，由监视目录接住
+                    if row_id is not None:
+                        self.handed_off[w.id] = (row_id, report.method)
                 self.job.log(f"扩展交给浏览器下载：{w.title or w.doi}")
                 return
             self._fail(w, report.outcome)
@@ -686,7 +699,14 @@ def run_assist(
             unmatched.append(p.name)
             job.log(f"{p.name}：{'对不上清单里的任何一篇' if not hits else '同时匹配多篇'}，不处理")
             return
-        catch(hits[0], data, p.name, via="watch")
+        w = hits[0]
+        ho = ext_handler.handed_off.get(w.id) if ext_handler is not None else None
+        if ho is not None and ext_handler is not None and p.parent.name == EXTENSION_SUBDIR:
+            # 扩展交给浏览器下载的那份：记在扩展那一行上（route=extension），不算用户手动
+            catch(w, data, p.name, via="extension", row_id=ho[0], method=ho[1])
+            ext_handler.consecutive_fail = 0
+        else:
+            catch(w, data, p.name, via="watch")
         fill_window()
 
     receiver_used = False

@@ -139,6 +139,7 @@ def test_receiver_started_with_token_port_and_limit(rig: Rig) -> None:
         "name",
         "hosts",
         "pdf_url_template",
+        "prefer_template",
         "denied_markers",
         "login_markers",
     }
@@ -614,16 +615,34 @@ def test_handoff_then_watch_catches_from_papernest_subfolder(rig: Rig) -> None:
 
     rig.steps = [hand_off]
     res = rig.run()
-    assert res.caught == 1 and res.items[0].via == "watch"
+    # 扩展交给浏览器下载、在 PaperNest/ 里接住：算扩展取到的，记在 claim 那一行（8b ★ 验收改）
+    assert res.caught == 1 and res.items[0].via == "extension"
     assert res.items[0].file == "10.5555_ext.1.pdf"
     (row,) = rig.log_rows("extension")
-    assert row["outcome"] == "handoff" and row["method"] == "meta"
-    assert len(rig.log_rows("assist")) == 1  # 接住那一下由监视目录记一行
+    assert row["outcome"] == "ok" and row["method"] == "meta" and row["bytes"] == len(_pdf(0))
+    assert rig.log_rows("assist") == []
     got = rig.ctx.state.wanted_get(w.id)
     assert got and got.status == "downloaded"
     assert got.failure_reason is None  # handoff 不算失败
     assert (sub / "10.5555_ext.1.pdf").exists()
     assert res.paused is None
+
+
+def test_handoff_file_outside_papernest_subfolder_counts_as_user(rig: Rig) -> None:
+    # 交给浏览器之后，用户自己另存到下载目录本身：照旧按监视目录（用户）记，扩展那行保持 handoff
+    rig.want(0)
+
+    def hand_off() -> None:
+        assert rig.rcv.claim(DOIS[0], HOST).go
+        rig.rcv.report(DOIS[0], "handoff", method="template", host=HOST)
+        (rig.dl / "saved.pdf").write_bytes(_pdf(0))
+
+    rig.steps = [hand_off]
+    res = rig.run()
+    assert res.caught == 1 and res.items[0].via == "watch"
+    (row,) = rig.log_rows("extension")
+    assert row["outcome"] == "handoff"
+    assert len(rig.log_rows("assist")) == 1
 
 
 def test_papernest_subfolder_is_not_recursive(rig: Rig) -> None:
