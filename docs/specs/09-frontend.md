@@ -135,7 +135,7 @@ web/
 - 返回 `202 {job_id}` 的操作：立刻 toast"已开始：<任务名>"，带"查看"链接；发起页面就地显示 `JobProgress`（进度条、最新一条消息、取消按钮）。
 - `JobProgress` 用 SSE（`api/sse.ts`，`EventSource` + `?token=`）；连接断开 3 秒后重连并带 `Last-Event-ID`；收到 `status` 终态后关闭连接并 `invalidateQueries` 相关数据。
 - 新事件 `snapshot`（第 4.2 节）：`data` 为任务的 `live` 对象，组件按任务种类渲染（目前只有 `acquire_assist`，见第 8 节）。
-- 全局 `JobIndicator`（顶栏右侧）：`GET /jobs?status=running,queued` 每 3 秒轮询（无运行中任务时 15 秒），显示数量；点开列出并链接到详情。某任务从运行变为终态时弹 toast（成功 / 失败 / 已取消）。
+- 全局 `JobIndicator`（顶栏右侧）：`GET /jobs?status=running&status=queued`（`status` 可重复；现有路由只收单值，**第 2 段把它改为可重复的列表参数**，服务层按「任一命中」过滤，重导 `web/openapi.json`）每 3 秒轮询（无运行中任务时 15 秒），显示数量；点开列出并链接到详情。某任务从运行变为终态时弹 toast（成功 / 失败 / 已取消）。
 - 取消：`POST /jobs/{id}/cancel`，按钮变"正在取消…"直到终态。`interrupted` 的任务在任务页提供"续跑"。
 
 ### 3.5 审核裁决来源
@@ -193,7 +193,7 @@ class Overview(BaseModel):
 
 ### 4.3 用系统程序打开
 
-- `which="pdf"`：主 PDF；无 → `not_found`。`"si"`：第 `si` 个 SI（从 1 起）。`"note"`：笔记 `.md`（用系统默认程序，即用户配置的编辑器）。路径一律由 `Library` 的精确匹配方法给出。
+- `which="pdf"`：主 PDF；无 → `source_missing`（404，与 `paper_file_path` 一致；第 1 段实现，架构档 2026-12-08 认可）。`"si"`：第 `si` 个 SI（从 1 起）。`"note"`：笔记 `.md`（用系统默认程序，即用户配置的编辑器）。路径一律由 `Library` 的精确匹配方法给出。
 - 调 `adapters/opener.open_path`；返回 `{"opened": "<文件名>"}`（只文件名，不返回绝对路径）。
 - 只在 `serve` 进程所在机器上打开——前端与服务同机，符合"PDF 用系统阅读器打开"。
 - 测试替身：`ServiceContext` 注入 `opener`（新增可注入项，默认 `adapters.opener.open_path`），测试断言被调用的路径。

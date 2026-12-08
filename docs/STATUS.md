@@ -29,7 +29,8 @@
 - **阶段 8b 第 0、1、2 段**（2026-12-07，架构档指挥执行子代理）：阶段 8 遗留四项、软件侧接收端与服务、扩展侧（分支 `stage8b-ext` 已合并到 main），见"阶段 8b 第 0–2 段"。
 - **阶段 8b ★ 验收通过**（2026-12-08，用户在场，用户日常 Edge）：4 篇订阅文献（ACS 2、Wiley 2）由扩展自动下载、接住、入库，用户未点下载；默认取法改为 `download`；验收中修了 5 处（Origin、子域主机权限、`action` 键、Wiley 模板优先、handoff 记账）。**阶段 8b 完成**，见"阶段 8b ★ 验收"。
 - **阶段 9 规格**（2026-12-08）：`docs/specs/09-frontend.md`，ARCHITECTURE、DATA_MODEL、08b 已同步，见"阶段 9 规格"。
-- **下一步**：阶段 9 第 0 段（扩展确认下载结果）与第 1 段（后端补口）可并行，执行档 Sonnet。
+- **阶段 9 第 0、1 段**（2026-12-08，架构档指挥执行子代理）：扩展确认下载结果；后端补口 7 条路由、任务快照、AssistLive、OpenAPI 导出，见「阶段 9 第 0–1 段」。
+- **下一步**：阶段 9 第 2 段（前端地基，Sonnet）。
 
 ## 待用户决定
 
@@ -76,6 +77,17 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 9 第 0–1 段（架构档指挥执行子代理，2026-12-08）
+
+**第 0 段**（worktree，Sonnet，已快进合入 main）：`03e2d98` `downloadLooksPdf`；`023c396` `download` 取法用 `downloads.onChanged` 等结果，下完且像 PDF 才报 `handoff`，中断或非 PDF 记 `not_pdf` 试第二候选，每个候选 180 秒闹钟超时报 `timeout`。node 82 项全过，manifest 权限未变。保守取舍（已接受）：等待状态存 `storage.session` 的 `state.downloads[id]`；`DOWNLOAD_WAIT_S` 为扩展常量（协议不加字段）；登记后主动 `downloads.search` 一次防事件早到或漏掉；complete 非 PDF 的 detail 为「下载的不是 PDF」；取不到 error 写 `UNKNOWN`；`download()` 抛错记 `network`；超时后不取消下载、不处理迟到事件；交给下载后即 `untrack(tabId)`。
+
+**第 1 段**（main，Sonnet；中途因额度中断一次，用 SendMessage 续上）：`5e9aa71` jobs `live_json`（state `schema_version` 4→5，旧库自动补列）、`JobHandle.snapshot`（节流 1 秒）、SSE `snapshot`；`5c77619` `AssistLive` 快照；`8cbbc46` `GET /overview`、`GET /papers/facets`、`POST /papers/{ck}/open`、`GET /library/recent`、`POST /acquire/extension/pair/plan|apply`、`POST /acquire/extension/reveal`、`ServiceContext.opener`、`AcquireStatus.extension_dir`；`485e4ff` `debug openapi` + `web/openapi.json` + 快照测试；`b3bf7f4` 路由白名单。新增测试约 61 个。全量 pytest 1841 passed、1 skipped；ruff、pyright 无报错。架构档核对：OpenAPI 里带 `token` 属性的模型只有 `PairApplied`，响应头 `no-store`。
+
+**架构档裁决**：
+- 打开文件找不到报 `source_missing`（404）而非 `not_found`：接受，规格 4.3 已改。
+- `GET /jobs` 的 `status` 只收单值：第 2 段改为可重复列表参数，规格 3.4 已改。
+- 其余取舍接受：`GET /library` 与 `decided_by=user:web` 原已满足；`facets` 为与搜索同口径的简单交集（不做排除自身维度）；`apply_pair` 的 409/423 校验在服务层；`JobView.live` 声明为 `AssistLive | dict | None`（core 不能 import services）；assist 结束时未接住的改 `left`、`failed` 保持；快照写入失败只记 debug 不让任务失败；`debug openapi` 用临时空库建应用；`overview.jobs_running` 含排队。
 
 ### 阶段 9 规格（架构档，2026-12-08）
 
