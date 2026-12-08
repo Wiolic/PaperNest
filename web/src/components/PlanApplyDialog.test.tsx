@@ -25,6 +25,20 @@ describe("PlanApplyDialog", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("通用预览里的列表键显示中文名，未知键回退原键名", async () => {
+    renderWithProviders(
+      <PlanApplyDialog
+        title="改名"
+        plan={async () => ({ citekeys: ["a2020"], related_edits: ["b2021"], weird_key: ["x"] })}
+        apply={async () => ({})}
+        onClose={() => undefined}
+      />,
+    );
+    await screen.findByText("涉及文献（1）");
+    expect(screen.getByText("相关文献的改动（1）")).toBeTruthy();
+    expect(screen.getByText("weird_key（1）")).toBeTruthy();
+  });
+
   it("apply 返回 job_id → toast 带查看链接并回调 onJob", async () => {
     const onJob = vi.fn();
     renderWithProviders(

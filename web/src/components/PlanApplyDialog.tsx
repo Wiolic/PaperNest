@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, isConfirmationRequired } from "../api/errors";
-import { ERROR_TEXT, UI_TEXT } from "../text";
+import { ERROR_TEXT, planKeyLabel, UI_TEXT } from "../text";
 import { AsyncButton } from "./AsyncButton";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Modal } from "./Modal";
@@ -223,7 +223,7 @@ export function GenericPlan({ plan }: { plan: unknown }) {
           {lists.map(([k, items]) => (
             <div key={k}>
               <span className="muted">
-                {k}（{items.length}）
+                {planKeyLabel(k)}（{items.length}）
               </span>
               <ul>
                 {items.map((it, i) => (

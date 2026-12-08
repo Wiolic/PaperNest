@@ -25,6 +25,63 @@ export const JOB_STATUS_LABELS: Record<string, string> = {
   interrupted: "已中断",
 };
 
+/** 操作预览（plan）里各列表字段的中文名；未收录的键原样显示。 */
+export const PLAN_KEY_LABELS: Record<string, string> = {
+  citekeys: "涉及文献",
+  items: "条目",
+  targets: "目标文献",
+  files: "文件",
+  skipped: "跳过",
+  will_create: "将创建",
+  steps: "步骤",
+  changes: "改动",
+  edits: "改动",
+  entries: "条目",
+  fields: "字段",
+  sources: "来源",
+  queries: "检索式",
+  journals: "期刊",
+  work_types: "文献类型",
+  related_edits: "相关文献的改动",
+  related_edited: "相关文献的改动",
+  note_edits: "笔记改动",
+  notes_edited: "改动的笔记",
+  notes: "笔记",
+  topic_edits: "综述改动",
+  topic_refs: "综述中的引用",
+  topics_edited: "改动的综述",
+  renames: "改名",
+  renamed: "已改名",
+  moves: "移动",
+  moved: "已移动",
+  si_moves: "补充材料移动",
+  si_files_after: "之后的补充材料",
+  si: "补充材料",
+  trash_files: "移入回收区的文件",
+  deleted: "已删除",
+  restored: "已恢复",
+  text_restored: "恢复的全文",
+  regenerated: "已重生成",
+  written: "已写入",
+  failed: "失败",
+  unmapped: "未映射",
+  conflicts: "冲突",
+  candidates_added: "新增候选",
+  new_candidates: "新增候选",
+  keywords_from_loser: "并入的关键词",
+  performance_row_map: "性能数据行",
+  stale_readable: "过期但可读",
+  shas: "文件指纹",
+  errors: "出错",
+  estimated: "预估",
+  changed: "有变化的",
+  warnings: "警告",
+};
+
+export function planKeyLabel(key: string): string {
+  return PLAN_KEY_LABELS[key] ?? key;
+}
+
 export function jobStatusLabel(status: string): string {
   return JOB_STATUS_LABELS[status] ?? status;
 }
