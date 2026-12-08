@@ -94,6 +94,7 @@ papernest/                      仓库根
 - 每个服务模块导出若干纯函数，第一个参数是 `ctx: ServiceContext`。`ServiceContext` 持有打开的库、索引、状态库、词表和各适配器实例。入口层负责构造它。
 - 耗时操作（涉及 LLM、网络、批量文件）写成任务函数：`def run(ctx, params, job: JobHandle) -> Result`。`JobHandle` 提供 `progress(done, total, message)`、`log(text)`、`check_cancelled()`。`JobHandle` 协议在阶段 4 定义（`services/jobs.py`），后台执行器在阶段 5 实现，见 `specs/05-ingest.md` 第 2 节。
   - API 下由 `services.jobs` 的后台线程池执行，状态落 `state`，可查询、可取消、进程重启后未完成的标记为 `interrupted` 并可续跑。
+  - 阶段 9 第 6 段：执行器运行任务时把 `handle.check_cancelled` 放进 `adapters/base.py` 的 `cancel_check`（ContextVar），适配层的重试退避每秒查一次，取消在 LLM 重试期间也能 ≤ 1–2 秒生效；适配层不 import services。ContextVar 不进线程池，入库等并发调用路径仍在下一检查点响应。
   - CLI 下同一个函数同步执行，进度打到终端。
 - 修改库的操作分两步：`plan_*` 返回将要发生的变更清单（预览），`apply_*` 执行。API 与 CLI 默认只预览，显式确认才执行。
 - 写操作在库级写锁内完成；一组相关文件变更先写临时文件，全部成功后再逐个替换；删除一律移动到回收区。
@@ -104,7 +105,7 @@ papernest/                      仓库根
 ### REST API
 
 - 前缀 `/api/v1`，FastAPI 自动生成 OpenAPI。只监听 `127.0.0.1`。
-- 启动时生成随机会话令牌，注入到前端页面；API 校验令牌与 `Host` 头，防止其他网页跨站调用本机服务。CLI/MCP 不经过 HTTP，不需要令牌。
+- 启动时生成随机会话令牌，注入到前端页面；API 校验令牌与 `Host` 头，防止其他网页跨站调用本机服务。CLI/MCP 不经过 HTTP，不需要令牌。SSE 只能把令牌放查询串（`EventSource` 不能设头），`serve` 给 `uvicorn.access` 日志装过滤器，把 `token=` 抹成 `token=REDACTED`（阶段 9 第 6 段）。非 `/api` 且末段无扩展名的路径回退到注入了令牌的 `index.html`，前端路由可直接打开或刷新。
 - 错误统一为 `{"error": {"code": "...", "message": "...", "details": {...}}}`，`code` 取自 `core.errors` 的枚举。错误码到 HTTP 状态的映射只在 `interfaces/api/app.py` 维护一份，取值如下（表外的码一律 500）：
 
 | 状态 | 错误码 |
@@ -119,7 +120,7 @@ papernest/                      仓库根
 | 429 | `rate_limited`（阶段 8 新增：机构下载今日额度已用完时单独发起的请求） |
 | 501 | `not_supported` |
 | 502 | `external_service`、`llm_output_invalid`、`credentials_invalid` |
-- 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送，事件 `progress`、`log`、`status`，阶段 9 加 `snapshot`（任务的结构化实时状态 `jobs.live_json`，由 `JobHandle.snapshot()` 写，节流 ≥ 1 秒；不含令牌、cookie、带查询串的 URL，见 `specs/09-frontend.md` 第 4.2 节）。
+- 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送，事件 `progress`（阶段 9 第 6 段起带当前 `status`，排队→运行即使进度未变也推一帧）、`log`、`status`（只在终态推），阶段 9 加 `snapshot`（任务的结构化实时状态 `jobs.live_json`，由 `JobHandle.snapshot()` 写，节流 ≥ 1 秒；不含令牌、cookie、带查询串的 URL，见 `specs/09-frontend.md` 第 4.2 节）。
 - 静态前端由同一服务托管在 `/`。
 
 ### CLI
