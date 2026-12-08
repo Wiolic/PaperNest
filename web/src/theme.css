@@ -31,7 +31,7 @@
   --shadow-pop: 0 8px 28px rgba(31, 30, 27, 0.12);
   --mask: rgba(31, 30, 27, 0.35);
   --font: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+  --font-serif: Georgia, "Source Han Serif SC", "Noto Serif SC", "Songti SC", "Microsoft YaHei UI", "PingFang SC", serif;
   --mono: Consolas, ui-monospace, monospace;
   --nav-w: 180px;
 }
