@@ -14,6 +14,7 @@ ALLOWED: set[tuple[str, str]] = {
     ("GET", "/api/v1/openapi.json"),
     ("GET", "/api/v1/library"),
     ("POST", "/api/v1/library/init"),
+    ("POST", "/api/v1/library/init/plan"),
     ("POST", "/api/v1/library/open"),
     # 阶段 9 补口（规格 09 第 4、7 节）
     ("GET", "/api/v1/library/recent"),

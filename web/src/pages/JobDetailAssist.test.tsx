@@ -12,7 +12,9 @@ const live = (state: string) => ({
   watch_dir: "d",
   deadline_at: new Date(Date.now() + 600_000).toISOString(),
   today_used: 0,
+  batch_limit: 10,
   daily_limit: 30,
+  min_interval_seconds: 60,
 });
 
 const job = (kind: string, liveValue: unknown) => ({

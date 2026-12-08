@@ -337,8 +337,12 @@ def _validate_vocab(ctx: ServiceContext, base: str, text: str) -> None:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as e:
+        details: dict[str, Any] = {"name": base}
+        mark = getattr(e, "problem_mark", None)
+        if mark is not None:
+            details["line"] = mark.line + 1  # 从 1 起，供前端定位
         raise PaperNestError(
-            ErrorCode.CONFIG_INVALID, f"{base}.yaml 不是合法的 YAML：{e}", {"name": base}
+            ErrorCode.CONFIG_INVALID, f"{base}.yaml 不是合法的 YAML：{e}", details
         ) from e
     if base == DISCOVERY_NAME:
         parse_discovery(data, f"{base}.yaml")

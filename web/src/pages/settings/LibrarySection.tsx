@@ -179,8 +179,20 @@ function CreateLibrary() {
       {open && (
         <PlanApplyDialog
           title={T.libCreateTitle}
-          // 后端没有 init 的预览接口（见报告）：这里只就地描述将发生什么，真正的冲突（已有库）由 apply 的 409 报告
-          plan={async () => ({ summary: T.libCreateWill(path.trim(), libName ?? DEFAULT_NAME) })}
+          plan={() =>
+            unwrap(client.POST("/api/v1/library/init/plan", { body: { path: path.trim(), name: libName ?? DEFAULT_NAME } }))
+          }
+          renderPlan={(p) => (
+            <div className="page-stack">
+              <div>{T.libCreateWill(p.path, p.name)}</div>
+              <div>{T.libCreateWillList}</div>
+              <ul className="plain-list">
+                {p.will_create.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           apply={() =>
             unwrap(client.POST("/api/v1/library/init", { body: { path: path.trim(), name: libName ?? DEFAULT_NAME } }))
           }

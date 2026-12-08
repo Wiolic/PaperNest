@@ -118,6 +118,9 @@ class AssistPlan(_Model):
     watch_dir: str
     warnings: list[str] = Field(default_factory=list)
     extension: Literal["ready", "unpaired", "disabled"] = "disabled"
+    batch_limit: int = 0
+    min_interval_seconds: int = 0
+    today_remaining: int = 0  # 今日机构额度剩余（daily_limit 减已用，不小于 0）
 
 
 class AssistItemResult(_Model):
@@ -224,6 +227,9 @@ def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
     if params.extension:
         # 未配对的提示由 extension 字段表达，不进 warnings
         ext = "ready" if secrets.get_extension_token() else "unpaired"
+    cfg = ctx.library.config.acquire
+    day = AcquireRuntime().now().replace(hour=0, minute=0, second=0, microsecond=0)
+    used = ctx.state.acquire_count(GATED_ROUTES, day)
     return AssistPlan(
         items=[
             AssistPlanItem(
@@ -238,6 +244,9 @@ def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
         watch_dir=str(watch),
         warnings=warnings,
         extension=ext,
+        batch_limit=cfg.batch_limit,
+        min_interval_seconds=cfg.min_interval_seconds,
+        today_remaining=max(0, cfg.daily_limit - used),
     )
 
 

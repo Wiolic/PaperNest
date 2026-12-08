@@ -673,6 +673,7 @@ export const SETTINGS_TEXT = {
   libCreatePreview: "预览新建",
   libCreateTitle: "新建文献库",
   libCreateWill: (path: string, name: string) => `将在 ${path} 创建名为「${name}」的空库`,
+  libCreateWillList: "将创建：",
   libCreated: (root: string) => `已创建：${root}`,
   libSwitchToNew: "切换到新库",
   libPathRequired: "请填写路径",

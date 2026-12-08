@@ -164,6 +164,8 @@ class AcquireStatus(_Model):
     contact_email_set: bool
     today_institutional: int
     daily_limit: int
+    batch_limit: int
+    min_interval_seconds: int
     today_oa: int
     watch_dir: str = ""  # 协助下载监视的目录（已解析）
     watch_dir_exists: bool = False
@@ -387,6 +389,8 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         contact_email_set=bool(ctx.library.config.network.contact_email),
         today_institutional=ctx.state.acquire_count(GATED_ROUTES, start),
         daily_limit=cfg.daily_limit,
+        batch_limit=cfg.batch_limit,
+        min_interval_seconds=cfg.min_interval_seconds,
         today_oa=ctx.state.acquire_count("oa", start),
         watch_dir=str(watch),
         watch_dir_exists=watch.is_dir(),

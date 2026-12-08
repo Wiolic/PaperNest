@@ -68,6 +68,9 @@ describe("设置 · 文献库", () => {
   });
 
   it("新建库：预览后确认才调用 init；已存在时显示 409 信息", async () => {
+    api.on("POST", "/api/v1/library/init/plan", {
+      json: { path: "D:/x", name: "乙库", will_create: ["papernest.toml", "notes/"] },
+    });
     api.on("POST", "/api/v1/library/init", errorResponse(409, "library_exists", "该位置已有文献库：D:/x"));
     renderSection("library");
     await screen.findByText("甲库");
@@ -79,9 +82,23 @@ describe("设置 · 文献库", () => {
     const dialog = await screen.findByRole("dialog");
     expect(api.calls("POST", "/api/v1/library/init")).toHaveLength(0);
     await within(dialog).findByText("将在 D:/x 创建名为「乙库」的空库");
+    expect(within(dialog).getByText("papernest.toml")).toBeTruthy();
+    expect(within(dialog).getByText("notes/")).toBeTruthy();
+    expect(api.calls("POST", "/api/v1/library/init/plan")[0]!.body).toEqual({ path: "D:/x", name: "乙库" });
     await userEvent.click(within(dialog).getByRole("button", { name: "确认执行" }));
     await within(dialog).findByText("该位置已有文献库：D:/x");
     expect(api.calls("POST", "/api/v1/library/init")[0]!.body).toEqual({ path: "D:/x", name: "乙库" });
+  });
+
+  it("新建库预览遇到已有库（409）：对话框显示服务端信息，且不能确认", async () => {
+    api.on("POST", "/api/v1/library/init/plan", errorResponse(409, "library_exists", "该位置已有文献库：D:/x"));
+    renderSection("library");
+    await screen.findByText("甲库");
+    await userEvent.type(screen.getByLabelText("新库路径"), "D:/x");
+    await userEvent.click(screen.getByRole("button", { name: "预览新建" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("该位置已有文献库：D:/x");
+    expect(api.calls("POST", "/api/v1/library/init")).toHaveLength(0);
   });
 
   it("断网时显示错误而不是空白", async () => {

@@ -9,8 +9,9 @@ from pydantic import BaseModel
 
 from papernest.interfaces.api import deps
 from papernest.interfaces.api.deps import CtxDep
+from papernest.interfaces.api.schemas import ErrorBody
 from papernest.services import settings
-from papernest.services.settings import LibraryInfo, RecentLibrary
+from papernest.services.settings import InitPlan, LibraryInfo, RecentLibrary
 
 router = APIRouter(tags=["library"])
 
@@ -33,6 +34,11 @@ def get_library(ctx: CtxDep) -> LibraryInfo:
 @router.get("/library/recent", response_model=list[RecentLibrary])
 def recent_libraries() -> list[RecentLibrary]:
     return settings.recent_libraries()
+
+
+@router.post("/library/init/plan", response_model=InitPlan, responses={409: {"model": ErrorBody}})
+def init_library_plan(body: InitBody) -> InitPlan:
+    return settings.plan_init_library(body.path, body.name)
 
 
 @router.post("/library/init", response_model=LibraryInfo)

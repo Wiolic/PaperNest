@@ -67,7 +67,9 @@ const acquireStatus = (over: Record<string, unknown> = {}) => ({
   browser_attached: false,
   browser_available: false,
   contact_email_set: true,
+  batch_limit: 10,
   daily_limit: 30,
+  min_interval_seconds: 60,
   extension_dir: "D:/app/extension",
   extension_paired: true,
   extension_port: 47615,
@@ -385,7 +387,6 @@ describe("待下载标签", () => {
         wanted("w5", { status: "failed", failure_reason: "something_new" }),
       ],
     });
-    api.on("GET", "/api/v1/config/library", { json: { path: "x", config: { acquire: { batch_limit: 10, min_interval_seconds: 60 } } } });
   });
   afterEach(() => {
     api.restore();
@@ -517,6 +518,9 @@ describe("待下载标签", () => {
         skipped: ["w3"],
         warnings: [],
         watch_dir: "C:/Users/x/Downloads",
+        batch_limit: 10,
+        min_interval_seconds: 60,
+        today_remaining: 26,
       },
     });
     api.on("POST", "/api/v1/acquire/assist", { status: 202, json: { job_id: "as1" } });
@@ -549,7 +553,7 @@ describe("待下载标签", () => {
 
   it("协助下载（扩展未配对）：勾选框禁用，提示手动点下载并给去配对链接，发出 extension=false", async () => {
     api.on("POST", "/api/v1/acquire/assist/plan", {
-      json: { extension: "unpaired", items: [{ wanted_id: "w1", doi: "10.1/w1", title: "待下载 w1", landing_url: "https://x.example/p" }], skipped: [], warnings: [], watch_dir: "d" },
+      json: { extension: "unpaired", items: [{ wanted_id: "w1", doi: "10.1/w1", title: "待下载 w1", landing_url: "https://x.example/p" }], skipped: [], warnings: [], watch_dir: "d", batch_limit: 10, min_interval_seconds: 60, today_remaining: 26 },
     });
     api.on("POST", "/api/v1/acquire/assist", { status: 202, json: { job_id: "as2" } });
     api.on("GET", "/api/v1/jobs/{job_id}", { json: jobRecord("as2", "acquire_assist", "running") });

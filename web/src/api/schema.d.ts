@@ -662,6 +662,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/init/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Init Library Plan */
+        post: operations["init_library_plan_api_v1_library_init_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/open": {
         parameters: {
             query?: never;
@@ -1485,6 +1502,8 @@ export interface components {
         };
         /** AcquireStatus */
         AcquireStatus: {
+            /** Batch Limit */
+            batch_limit: number;
             /** Browser Attached */
             browser_attached: boolean;
             /** Browser Available */
@@ -1513,6 +1532,8 @@ export interface components {
             institutional_enabled: boolean;
             /** Last Institutional At */
             last_institutional_at: string | null;
+            /** Min Interval Seconds */
+            min_interval_seconds: number;
             /**
              * Playwright Installed
              * @default false
@@ -1627,6 +1648,11 @@ export interface components {
         /** AssistPlan */
         AssistPlan: {
             /**
+             * Batch Limit
+             * @default 0
+             */
+            batch_limit: number;
+            /**
              * Extension
              * @default disabled
              * @enum {string}
@@ -1634,8 +1660,18 @@ export interface components {
             extension: "ready" | "unpaired" | "disabled";
             /** Items */
             items: components["schemas"]["AssistPlanItem"][];
+            /**
+             * Min Interval Seconds
+             * @default 0
+             */
+            min_interval_seconds: number;
             /** Skipped */
             skipped: string[];
+            /**
+             * Today Remaining
+             * @default 0
+             */
+            today_remaining: number;
             /** Warnings */
             warnings?: string[];
             /** Watch Dir */
@@ -2139,6 +2175,27 @@ export interface components {
          * @enum {string}
          */
         EntryType: "article" | "review" | "preprint" | "book" | "thesis" | "other";
+        /**
+         * ErrorBody
+         * @description 统一错误体（形状同 app.py 的错误处理器），供路由声明非 2xx 响应。
+         */
+        ErrorBody: {
+            error: components["schemas"]["ErrorDetail"];
+        };
+        /** ErrorDetail */
+        ErrorDetail: {
+            /** Code */
+            code: string;
+            /**
+             * Details
+             * @default {}
+             */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+        };
         /** Exclude */
         Exclude: {
             /**
@@ -2326,6 +2383,18 @@ export interface components {
              * Format: path
              */
             path: string;
+        };
+        /**
+         * InitPlan
+         * @description `init_library` 将要做的事（只描述，不写盘）。
+         */
+        InitPlan: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Will Create */
+            will_create: string[];
         };
         /**
          * JobAccepted
@@ -4112,6 +4181,15 @@ export interface operations {
                     "application/json": components["schemas"]["JobAccepted"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5045,6 +5123,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    init_library_plan_api_v1_library_init_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitPlan"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Validation Error */

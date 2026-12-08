@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from papernest.core.models import PerformanceRow, Status
 from papernest.interfaces.api.deps import CtxDep, RunnerDep
-from papernest.interfaces.api.schemas import JobAccepted
+from papernest.interfaces.api.schemas import ErrorBody, JobAccepted
 from papernest.services import cite_ops, topics
 from papernest.services.knowledge_ops import (
     PerfPreview,
@@ -43,7 +43,12 @@ def _accepted(response: Response, job_id: str) -> JobAccepted:
 # ---- 引文献 ----
 
 
-@router.post("/cite", response_model=JobAccepted, status_code=202)
+@router.post(
+    "/cite",
+    response_model=JobAccepted,
+    status_code=202,
+    responses={409: {"model": ErrorBody}},
+)
 def cite(
     body: cite_ops.CiteRequest, ctx: CtxDep, runner: RunnerDep, response: Response
 ) -> JobAccepted:

@@ -26,6 +26,7 @@ Route = tuple[str, str]
 PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("library.info", ("library", "info"), [("GET", "/api/v1/library")], ["library_info"]),
     ("Library.create", ("library", "init"), [("POST", "/api/v1/library/init")], ["library_init"]),
+    ("library.init_plan", None, [("POST", "/api/v1/library/init/plan")], []),
     ("library.open", None, [("POST", "/api/v1/library/open")], []),
     # 阶段 9（规格 09 第 4 节）：前端补口；CLI 的 `config show` 已含最近使用列表，MCP 不提供
     ("library.recent", ("config", "show"), [("GET", "/api/v1/library/recent")], []),

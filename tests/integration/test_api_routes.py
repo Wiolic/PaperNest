@@ -46,6 +46,18 @@ def test_library_init_and_exists(client: TestClient, tmp_path: Path) -> None:
     assert again.status_code == 409 and _err(again)["code"] == "library_exists"
 
 
+def test_library_init_plan(client: TestClient, tmp_path: Path) -> None:
+    target = tmp_path / "planlib"
+    resp = client.post("/api/v1/library/init/plan", json={"path": str(target), "name": "预览"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "预览" and "papernest.toml" in body["will_create"]
+    assert not target.exists()  # 只预览，不写盘
+    client.post("/api/v1/library/init", json={"path": str(target), "name": "预览"})
+    again = client.post("/api/v1/library/init/plan", json={"path": str(target), "name": "预览"})
+    assert again.status_code == 409 and _err(again)["code"] == "library_exists"
+
+
 def test_library_open_switches_runtime(client: TestClient, app: FastAPI, tmp_path: Path) -> None:
     target = tmp_path / "other"
     client.post("/api/v1/library/init", json={"path": str(target), "name": "另一个"})

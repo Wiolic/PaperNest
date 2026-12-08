@@ -153,6 +153,16 @@ def test_vocab_set_rejects_bad_content_and_keeps_file(ctx: ServiceContext) -> No
         assert _snap(f) == before
 
 
+def test_vocab_yaml_error_carries_line(ctx: ServiceContext) -> None:
+    with pytest.raises(PaperNestError) as e:
+        settings.plan_set_vocab(ctx, "tags", "tags:\n  - name: ok\n  - [unclosed\n")
+    assert e.value.code == "config_invalid"
+    assert isinstance(e.value.details.get("line"), int) and e.value.details["line"] >= 1
+    with pytest.raises(PaperNestError) as e2:
+        settings.plan_set_vocab(ctx, "tags", "tag: []\n")  # 结构性错误无行号
+    assert "line" not in e2.value.details
+
+
 def test_vocab_set_plan_then_apply_triggers_reparse(ctx: ServiceContext) -> None:
     f = ctx.library.root / "vocab" / "tags.yaml"
     ctx.index.sync()

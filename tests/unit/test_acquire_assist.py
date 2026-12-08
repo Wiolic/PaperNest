@@ -376,6 +376,14 @@ def test_empty_ids_takes_wanted_with_doi_up_to_batch_limit(rig: Rig) -> None:
     assert [i.wanted_id for i in plan.items] == expected and len(plan.skipped) == 1
 
 
+def test_plan_and_status_carry_pacing_params(rig: Rig) -> None:
+    set_acquire(rig.ctx, batch_limit=7, min_interval_seconds=33, daily_limit=50)
+    plan = plan_assist(rig.ctx, AssistParams(watch_dir=str(rig.dl)))
+    assert (plan.batch_limit, plan.min_interval_seconds, plan.today_remaining) == (7, 33, 50)
+    st = acquire_svc.acquire_status(rig.ctx)
+    assert (st.batch_limit, st.min_interval_seconds) == (7, 33)
+
+
 def test_unknown_id_not_found(rig: Rig) -> None:
     with pytest.raises(PaperNestError) as ei:
         plan_assist(rig.ctx, AssistParams(wanted_ids=["w-nope"], watch_dir=str(rig.dl)))

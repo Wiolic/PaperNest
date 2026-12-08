@@ -185,6 +185,10 @@
       "AcquireStatus": {
         "additionalProperties": false,
         "properties": {
+          "batch_limit": {
+            "title": "Batch Limit",
+            "type": "integer"
+          },
           "browser_attached": {
             "title": "Browser Attached",
             "type": "boolean"
@@ -255,6 +259,10 @@
             ],
             "title": "Last Institutional At"
           },
+          "min_interval_seconds": {
+            "title": "Min Interval Seconds",
+            "type": "integer"
+          },
           "playwright_installed": {
             "default": false,
             "title": "Playwright Installed",
@@ -293,6 +301,8 @@
           "contact_email_set",
           "today_institutional",
           "daily_limit",
+          "batch_limit",
+          "min_interval_seconds",
           "today_oa",
           "last_institutional_at",
           "wanted_counts"
@@ -539,6 +549,11 @@
       "AssistPlan": {
         "additionalProperties": false,
         "properties": {
+          "batch_limit": {
+            "default": 0,
+            "title": "Batch Limit",
+            "type": "integer"
+          },
           "extension": {
             "default": "disabled",
             "enum": [
@@ -556,12 +571,22 @@
             "title": "Items",
             "type": "array"
           },
+          "min_interval_seconds": {
+            "default": 0,
+            "title": "Min Interval Seconds",
+            "type": "integer"
+          },
           "skipped": {
             "items": {
               "type": "string"
             },
             "title": "Skipped",
             "type": "array"
+          },
+          "today_remaining": {
+            "default": 0,
+            "title": "Today Remaining",
+            "type": "integer"
           },
           "warnings": {
             "items": {
@@ -1916,6 +1941,43 @@
         "title": "EntryType",
         "type": "string"
       },
+      "ErrorBody": {
+        "description": "统一错误体（形状同 app.py 的错误处理器），供路由声明非 2xx 响应。",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ErrorBody",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
       "Exclude": {
         "additionalProperties": false,
         "properties": {
@@ -2458,6 +2520,33 @@
           "path"
         ],
         "title": "InitBody",
+        "type": "object"
+      },
+      "InitPlan": {
+        "description": "`init_library` 将要做的事（只描述，不写盘）。",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "will_create": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Will Create",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "will_create"
+        ],
+        "title": "InitPlan",
         "type": "object"
       },
       "JobAccepted": {
@@ -6911,6 +7000,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8254,6 +8353,57 @@
           }
         },
         "summary": "Init Library",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/init/plan": {
+      "post": {
+        "operationId": "init_library_plan_api_v1_library_init_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Init Library Plan",
         "tags": [
           "library"
         ]
