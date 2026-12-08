@@ -1,4 +1,4 @@
-# PaperNest 数据模型（库格式 v1）
+# PaperNest 数据模型（库格式 v2）
 
 本文件是数据格式的唯一权威定义。
 
@@ -43,7 +43,7 @@
 
 ```toml
 [library]
-format_version = 1
+format_version = 2                  # 阶段 10 起为 2（见第 10 节）
 name = "我的文献库"
 
 [llm]
@@ -56,7 +56,7 @@ max_fulltext_chars = 200000
 max_si_chars = 60000          # 阶段 7：入库/重生成时附带的 SI 文字上限（计入 max_fulltext_chars）
 
 [ingest]
-skip_non_journal = true
+skip_non_journal = true       # 阶段 10 起只跳过 entry_type = other（非学术文献）；会议论文、预印本等照常入库
 title_duplicate_threshold = 0.90
 si_filename_threshold = 0.82
 si_filename_min_chars = 10
@@ -101,6 +101,12 @@ max_pdf_mb = 100              # 阶段 8：单个下载文件上限
 watch_dir = ""                # 阶段 8 修订：协助下载监视的目录，空 = 系统登记的下载文件夹
 extension_port = 47615        # 阶段 8b：扩展接收端端口（只绑 127.0.0.1，只在 assist 期间监听）
 claim_wait_seconds = 60       # 阶段 8b：扩展请求放行时接收端最多阻塞等待的秒数
+
+[word]                        # 阶段 10
+default_style = "american-chemical-society"   # 新文档的引用样式（CSL 样式 id）
+bibliography_heading = "References"          # 首次自动建参考文献表时写的标题
+cite_position = "before_punct"               # 自动建议写入时引用放在句末标点之前或之后（after_punct）
+csl_dir = ""                                 # 用户自定义 CSL 样式文件夹，空 = 不用
 ```
 
 API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。阶段 8b 的扩展配对令牌同样只在凭据库（键名 `extension_token`）。
@@ -134,12 +140,12 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 | `title` | str | 是 | 非空，单行 | title |
 | `authors` | list[str] | 是 | "名 姓"全名，原文顺序；未知时 `[]` | authors_full（旧 `authors` 显示串丢弃，改为派生） |
 | `year` | int \| null | 是 | 1800–2100；未知为 null。取**卷期年**（Crossref 优先 `published-print`，再 `published-online`、`published`、`issued`），与引用格式一致；只有在线首发年时用在线年。旧库多为在线年，不回改 | year（旧 `unknown` → null） |
-| `journal` | str \| null | 是 | 期刊全名 | journal（旧 `unknown` → null） |
+| `journal` | str \| null | 是 | 期刊全名；非期刊条目为"出处"（会议录、预印本平台、书名、出版社、学位授予单位，按 `entry_type` 见第 4 节表） | journal（旧 `unknown` → null） |
 | `doi` | str \| null | 是 | 小写、不带 `https://doi.org/` 前缀；无则 null | doi（旧 `N/A` 等占位值 → null） |
 | `volume` | str \| null | 是 | | 新增 |
 | `issue` | str \| null | 是 | | 新增 |
 | `pages` | str \| null | 是 | 页码范围或文章号 | 新增 |
-| `entry_type` | str | 是 | `article`（默认）\| `review` \| `preprint` \| `book` \| `thesis` \| `other`，用于导出 | 新增，迁移时一律 `article` |
+| `entry_type` | str | 是 | `article`（默认）\| `review` \| `conference` \| `preprint` \| `chapter` \| `book` \| `thesis` \| `other`（`conference`、`chapter` 为 v2 新增）；由入库 P01 判定，用于 citekey 回退词、导出与引用样式 | 新增，迁移时一律 `article` |
 | `type` | str \| null | 是 | `computational` \| `experimental` \| `combined` \| `review` | 类型：计算 / 实验 / 计算+实验（含 实验+计算）/ 综述 |
 | `tags` | list[str] | 是 | 入库时 1–4 个；取值应在 `vocab/tags.yaml` 中 | tags |
 | `keywords` | list[str] | 是 | 入库时 5–10 个，可为 `[]` | keywords |
@@ -202,6 +208,17 @@ added: 2026-07-18T14:03:22
 - 校验正则：`^(\d{4}|unknown)-[A-Za-z0-9]+-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`。
 - 年份未知写 `unknown`；期刊未知时缩写写 `unknown`。
 - 期刊缩写取自 `vocab/journals.yaml`；表里没有时由 LLM 建议，并作为待确认项写入词表（标 `unreviewed: true`）。同一期刊只能有一个缩写。
+- 非期刊条目（v2，`specs/10-word.md` 第 0.1 节）：出处在 `journals.yaml` 里就用其缩写；否则按 `entry_type` 用固定词——`conference` → `Conf`，`preprint` → `Preprint`，`chapter` → `Chapter`，`book` → `Book`，`thesis` → `Thesis`，`other` → `unknown`。这些出处不由 LLM 建议缩写、不自动收编进 `journals.yaml`。
+
+| entry_type | `journal` 的含义 | BibTeX | RIS `TY` | CSL `type` |
+|---|---|---|---|---|
+| article、review | 期刊全名 | `@article` | `JOUR` | `article-journal` |
+| conference | 会议录名（没有则会议名） | `@inproceedings` | `CPAPER` | `paper-conference` |
+| preprint | 预印本平台 | `@misc` | `UNPB` | `article` |
+| chapter | 书名 | `@incollection` | `CHAP` | `chapter` |
+| book | 出版社 | `@book` | `BOOK` | `book` |
+| thesis | 学位授予单位 | `@phdthesis` | `THES` | `thesis` |
+| other | 任意出处 | `@misc` | `GEN` | `article` |
 - 提炼标题：3–6 个英文词，连字符连接；元素符号与领域缩写保持原大小写，其余首字母大写。
 - 撞名时追加 `-2`、`-3`…
 - citekey 一经生成即为稳定标识。改名只能通过 `maintenance.rename`，它负责同步全部文件、`related`、`topics/` 里的 `[[…]]`、`performance.csv` 和 `state.db`。
@@ -223,6 +240,7 @@ journals:
   - name: Journal of the American Chemical Society
     abbr: JACS
     aliases: [J. Am. Chem. Soc., JACS]
+    iso_abbr: J. Am. Chem. Soc.   # v2 新增，可选：ISO 4 缩写，供引用样式的期刊简称用；只在非空时写出
     top: true              # "top journals" 名单
     unreviewed: false
 ```
@@ -352,6 +370,8 @@ llm_usage(at, job_id, tier, model, prompt_tokens INT, completion_tokens INT)
 task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performance / regenerate 的续跑标记
            outcome TEXT, detail TEXT, at TEXT,          -- outcome: done|empty|error
            PRIMARY KEY (task, citekey))
+word_cites(cite_id TEXT PRIMARY KEY,                    -- 阶段 10：Word 引用控件身份登记（第 9 节），只增不改
+           citekeys TEXT NOT NULL, created TEXT NOT NULL)  -- citekeys 以 ; 连接；rename/merge 同步改写
 ```
 
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
@@ -361,12 +381,13 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
 - `jobs.live_json`：阶段 9 新增，纯增量（递增 state `schema_version`）。只放界面要看的状态，不含令牌、cookie、带查询串的 URL、文件内容；结构由写它的任务定义（`specs/09-frontend.md` 第 4.2、8.3 节）。
 - `scan_watermarks.history_json` 的元素：旧格式 `{date, journals, note}`；阶段 8 起追加的元素另有可选键 `run_id, mode, from_date, to_date, counts`。读时全部按可选处理。
 
-## 9. Word 文档内的引用（v1 约定，细节见阶段 10 规格）
+## 9. Word 文档内的引用（阶段 10 定稿，细节见 `specs/10-word.md` 第 2 节）
 
-- 每处引用是一个富文本内容控件，`Tag = "papernest:cite:<citekey>[;<citekey>…]"`，显示文本由当前样式渲染。
-- 参考文献表是一个内容控件，`Tag = "papernest:bibliography"`。
-- 当前样式名存在文档自定义属性 `PaperNestStyle`。
-- 文档旁不再有外置状态文件。
+- 每处引用是一个富文本内容控件：`Tag = "papernest:cite:<cite_id>"`，`Title = "PaperNest"`。`cite_id` 为 12 位小写十六进制随机串，插入时生成，一经生成含义不变（文献集合变了就换新 id）。Tag 不直接存 citekey，因为 Word 的 Tag 上限 64 字符。控件锁内容、不锁删除。
+- 参考文献表是一个富文本内容控件，`Tag = "papernest:bibliography"`；每条文献一段，段落样式用 Word 内置"书目"。首次自动创建时在其前加一段标题（`[word] bibliography_heading`，"标题 1"），标题不在控件内。
+- 引用身份与样式存文档的一个自定义 XML 部件（命名空间 `urn:papernest:word:v1`）：根元素 `papernest`（属性 `version="1"`、`style="<CSL 样式 id>"`），子元素 `cite`（属性 `id`、`keys`，keys 以 `;` 分隔）与 `item`（属性 `key`、`doi`，元素文本为该篇的 CSL-JSON 快照）。每次写回整体替换。
+- 库侧另有 `state.word_cites`（第 8 节）登记每个 cite_id 对应的 citekey，用于段落被复制到另一份文档时识别引用。解析顺序：文档部件 → `word_cites` → 未识别（不动、不编号、报出）；citekey 不在库时按快照 DOI 找改名后的条目，再退回快照渲染。
+- 文档旁不再有外置状态文件。旧系统的 `<文档名>.citemap.json` 只在"旧文档升级"时读取，不写、不删。
 
 ## 10. 格式演进
 
@@ -375,4 +396,5 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
 - 例外：`state.db` 的**纯增量**改动（新表、给已有表加可空列、给枚举型文本列新增取值）不递增 `format_version`，只递增 state 自己的 `schema_version`，由 `State` 打开时自动补建（`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`）。删列、改列含义、删除枚举取值仍按上一条处理。
 - 例外：`papernest.toml` 新增**带默认值**的配置键（如 `max_si_chars`、`max_upload_mb`）不递增 `format_version`：缺这个键的旧文件按默认值读。删除键或改键含义仍按第一条处理。
 - `index.db` 的任何改动只递增其 `schema_version`（不符即重建），不算格式改动。
+- **v2**（阶段 10）：`entry_type` 新增 `conference`、`chapter`；`journals.yaml` 新增可选键 `iso_abbr`；`[ingest] skip_non_journal` 改为只跳过 `other`。`migrate_v1_to_v2` 不改笔记，只给 `journals.yaml` 各条从 `aliases` 里第一个含句点且不等于全名的写法回填 `iso_abbr`。
 - 例外（阶段 8，一次性）：`vocab/discovery.yaml` 在阶段 8 首次被代码读写，其新增键全部可选、旧内容 `fields: []` 仍合法，因此第一次定义它不递增 `format_version`。此后对它的改动按第一条处理。

@@ -36,6 +36,7 @@ core/         models note_io library index state vocab citekey textsim
 - `core` 内部可以直接调用模块级 `atomic_write`（`note_io` 即如此）；`services` 写文件一律经 `Library` 的方法。
 - 入口层不含业务逻辑：参数解析、调服务、格式化输出，仅此而已。
 - 所有对外部世界的访问（网络、LLM、Word、浏览器、系统凭据）都在 `adapters/` 或 `services/word`，并以 Protocol 接口注入服务，测试里用假实现替换。
+- `services/word` 是一个包（阶段 10）：算法写在纯模块里，对 `port.py` 的 `WordPort`/`DocPort` 协议编程；`win32com`、`pythoncom`、`pywintypes` 只允许出现在 `services/word/com.py`（`test_layering.py` 检查）。细节见 `specs/10-word.md` 第 4 节。
 - `papernest.migrate` 是独立的一次性工具，只依赖 `core`。
 
 ## 3. 目录结构
@@ -51,6 +52,7 @@ papernest/                      仓库根
                  pdf_text.py secrets.py browser.py receiver.py
     services/    <上面列出的每个服务一个模块>  context.py
     prompts/     <每个 LLM 任务一个模块：system 模板 + pydantic 返回模型>
+    word_styles/ 内置 CSL 样式文件与来源/许可说明（阶段 10，进 wheel）
     interfaces/  api/ (app.py routers/) cli/ (main.py commands.py → 超过约 400 行时拆成 commands/ 包) mcp/ (server.py)
     migrate/     legacy.py legacy_parse.py report.py verify.py
     web_dist/    前端构建产物（打包进 wheel，不进 git）
@@ -113,7 +115,7 @@ papernest/                      仓库根
 | 400 | `credentials_missing` |
 | 401 | `unauthorized`（阶段 6 新增：会话令牌缺失或不符） |
 | 404 | `library_not_found`、`citekey_not_found`、`job_not_found`、`review_not_found`、`source_missing`、`not_found`（阶段 8 新增：wanted、查新运行、候选等非 citekey 对象找不到） |
-| 409 | `citekey_exists`、`library_exists`、`file_exists`、`vocab_conflict`、`library_format_too_new`、`review_closed`、`cancelled`、`confirmation_required`（阶段 7 新增：数量或调用次数超过阈值、未带确认） |
+| 409 | `citekey_exists`、`library_exists`、`file_exists`、`vocab_conflict`、`library_format_too_new`、`review_closed`、`cancelled`、`confirmation_required`（阶段 7 新增：数量或调用次数超过阈值、未带确认）、`word_unavailable`（阶段 10 新增：Word 未运行、无文档、正忙、文档不唯一、未保存、受保护，`details.reason` 区分） |
 | 422 | `note_invalid`、`citekey_invalid`、`config_invalid`、`invalid_argument` |
 | 421 | `bad_host`（阶段 6 新增：`Host` 头不是本机地址） |
 | 423 | `locked` |
@@ -135,6 +137,13 @@ papernest/                      仓库根
 - 官方 `mcp` Python SDK，stdio 传输。工具与 CLI 命令一一对应，返回结构化 JSON。破坏性工具同样有 `apply` 参数，默认 false。
 - 阶段 8：MCP 不能发起机构下载、不能开登录窗口或清除浏览器会话（需用户在场看着窗口）；agent 可查新、勾选待下载、下载开放获取文献。
 - 阶段 8b：MCP 不能发起协助下载，也拿不到扩展配对令牌；`acquire_status` 只报是否已配对。
+- 阶段 10：MCP 可以操作用户已打开的 Word 文档（插入、刷新、换样式、自动建议写入），这些改动在 Word 里一次 Ctrl+Z 可撤销；生成纯文本副本、旧文档升级仍需 `apply=true`。工具描述写明会修改用户文档。
+
+### Word（阶段 10）
+
+- 只连接已打开的 Word（`GetActiveObject`），不启动 Word、不打开用户文件（唯一例外：打开软件自己生成的纯文本副本）、不保存用户文档。
+- 所有 Word 操作在全进程一把锁内串行执行；每次调用在当前线程 `CoInitialize`，端口对象不跨线程。每个写操作是 Word 里的一条自定义撤销记录。
+- 插入、刷新、换样式改的是用户文档而非库，且可撤销，**不走** plan/apply；会生成副本或大面积改写的（纯文本副本、旧文档升级）走 plan/apply。文档内数据格式见 `DATA_MODEL.md` 第 9 节。
 
 ### 扩展接收端（阶段 8b）
 
@@ -165,7 +174,7 @@ papernest/                      仓库根
 | API | FastAPI + uvicorn | OpenAPI 自动生成 |
 | CLI | Typer | 与 pydantic 风格一致 |
 | 文档导出 | python-docx、openpyxl | 沿用，许可宽松 |
-| 引用样式 | citeproc-py + CSL 样式文件 | 真实的期刊样式 |
+| 引用样式 | citeproc-py + CSL 样式文件（内置一组，打包在 `word_styles/`，CC BY-SA 3.0；用户可用 `[word] csl_dir` 另加） | 真实的期刊样式 |
 | Word | pywin32（仅 Windows，可选依赖组 `word`） | COM 自动化 |
 | 浏览器 | playwright（可选依赖组 `acquire`，用系统 Edge，不下载浏览器） | 机构登录会话（实验性） |
 | 浏览器扩展 | Manifest V3 纯 JavaScript（`// @ts-check` + JSDoc），`node --test` | 无构建、无 npm 依赖，审阅面小 |
@@ -179,9 +188,9 @@ papernest/                      仓库根
 - `tests/integration`：在临时目录建一个小库，走完整流程；LLM 与 HTTP 用录制好的回放数据。
 - `tests/fixtures/library_small/`：十来篇人工构造的笔记，覆盖各种边界（标题含冒号、带逗号的列表值、`unknown` 年份、撞名后缀、多个 SI）。不使用真实文献的 PDF。
 - `LEGACY_MAP.md` 第 5 节的每条回归用例都必须有同名测试。
-- 需要真实 Word 或真实浏览器的功能另有手工验收清单，不进 CI。
+- 需要真实 Word 或真实浏览器的功能另有手工验收清单，不进 CI。Word 的算法测试用内存假文档 `tests/fakes/word.py`（`FakeWord`/`FakeDoc`），CSL 渲染用虚构条目与期望文字逐字比对（`specs/10-word.md` 第 12 节）。
 - 前端：`vitest`（见第 7 节 Web）；整页走查由架构档用内置浏览器在虚构样例库上做，不进 CI。
-- 浏览器扩展：纯函数与编排逻辑用 `node --test extension/test`（CI 同跑）；页面判定的期望值放 `tests/fixtures/browser/expected.json`，Python 与 JS 两边读同一份，防止口径漂移。
+- 浏览器扩展：纯函数与编排逻辑用 `node --test "extension/test/*.test.js"`（CI 同跑；Node 22 不接受目录参数）；页面判定的期望值放 `tests/fixtures/browser/expected.json`，Python 与 JS 两边读同一份，防止口径漂移。
 - CI：GitHub Actions，Windows 与 Linux，Python 3.11 与 3.12。
 
 ## 10. 版本与升级

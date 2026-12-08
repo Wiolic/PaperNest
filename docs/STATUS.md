@@ -33,7 +33,9 @@
 - **阶段 9 第 2 段**（2026-12-09，架构档指挥执行子代理）：`GET /jobs` status 多值；前端依赖、类型生成、api 层、主题与公共组件、总览/任务/Word 页、CI web 矩阵，见「阶段 9 第 2 段」。
 - **阶段 9 第 3、4、5 段**（2026-12-10，架构档指挥三个执行子代理各用 worktree 并行）：文献库、阅读窗格、入库与审核；引文献、综述、查新与下载（ExtensionCard、AssistPanel）；设置全部各节。三段均已合入 main，见「阶段 9 第 3–5 段」。
 - **阶段 9 ★ 验收通过**（2026-12-09，用户在场，真实库）：待定 1–4 已裁决（规格 09 第 13 节）并补口；界面按用户要求改为 Claude 风格 + 明亮蓝；自验发现 10 处、在场发现 3 处问题均已修；截图在 `docs/screens/`。**阶段 9 完成**，见「阶段 9 第 6 段」。
-- **下一步**：阶段 10（Word 插入与重排引用）规格，架构档。
+- **CI 修复**（2026-12-09）：自阶段 2 起 CI 一直红——`test_mcp_command_registered` 被 rich 的 ANSI 样式码打断、扩展测试命令 `node --test extension/test` 在 Node 22 不接受目录。均已修，见"阶段 10 规格"。
+- **阶段 10 规格**（2026-12-09）：`docs/specs/10-word.md`，ARCHITECTURE、DATA_MODEL 已同步（库格式升到 v2）；两项"待用户决定"已由架构档裁决，见"阶段 10 规格"。
+- **下一步**：阶段 10 第 0 段（非期刊条目、库格式 v2），执行档。
 
 ## 待用户决定
 
@@ -46,9 +48,9 @@
 - 新库标签 `催化剂层`、`水电解`（阶段 8 入库带出，unreviewed），并入上面的标签整理。
 - `vocab/journals.yaml` 里 JACS 有两条（`J. Am. Chem. Soc.` top:false 与全名 top:true），abbr 都是 JACS，建议删掉前者或合并（查新目前用 `source_overrides` 绕过）。
 - 旧 DeepSeek key 需要轮换（明文存在旧库的 `scripts/.local_config.json` 与 `.claude/settings.local.json`）。
-- **Word 引文转纯文本**（阶段 10 规格定）：EndNote/Word 域代码形式的引文，是否提供"转成纯文本、去掉域代码"的功能，以及转换后的格式（作者-年份还是编号）。
+- ~~**Word 引文转纯文本**~~：已定（规格 10 第 0.2 节）——提供"转纯文本副本"，所见即所得，只在副本上做。
 - **导入 RIS/BibTeX 题录**（阶段 8 规格定）：是否支持把 EndNote/Zotero 导出的 RIS、BibTeX 题录导入为"想要的文献"（wanted）或直接建条目，以及缺 PDF 时如何处理。
-- **会议论文等非期刊条目类型**（阶段 8 或 10 规格定）：会议论文、预印本、书章、学位论文是否作为正式条目类型；citekey 中期刊缩写位置写什么、导出 BibTeX/RIS 的 `@type`/`TY` 怎么映射。
+- ~~**会议论文等非期刊条目类型**~~：已定（规格 10 第 0.1 节）——正式条目；citekey 中段回退词与导出映射见 DATA_MODEL 第 4 节。
 
 ## 待架构档决定
 
@@ -63,7 +65,7 @@
 7. **wheel 打包**：`pyproject.toml` 用 hatch 的 `artifacts` 把被 gitignore 的 `web_dist` 纳入 wheel；阶段 11 打包时需验证。
 8. **`serve`**：`--no-browser` 缺省时用 1 秒定时器打开浏览器；会话令牌与 Host 校验（ARCHITECTURE 第 7 节）阶段 1 未做。
 9. `tests/fixtures/.gitkeep` 占位，保证目录入库。
-10. CI 工作流未在 GitHub 上实际跑过（未 push）；Action 版本号（checkout@v4、setup-uv@v5、setup-node@v4）是按记忆写的，首次 push 后需看结果。CI 的 Node 用 `lts/*`，本机是 Node 26.13.1（winget 的"LTS"包）。
+10. **已处理**（2026-12-09，阶段 10 规格会话修 CI）。原文：CI 工作流未在 GitHub 上实际跑过（未 push）；Action 版本号（checkout@v4、setup-uv@v5、setup-node@v4）是按记忆写的，首次 push 后需看结果。CI 的 Node 用 `lts/*`，本机是 Node 26.13.1（winget 的"LTS"包）。
 
 阶段 7 待定（第一段留下）：
 
@@ -77,9 +79,29 @@
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
+- 会议论文、预印本、书章、专著、学位论文改为正式条目照常入库，只跳过"非学术文献"（阶段 10 规格第 0.1 节，架构档 2026-12-09 定；原为只收期刊论文）。库格式因此升到 v2。
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 10 规格（架构档，2026-12-09）
+
+**先修 CI**：最近一次推送（`9a820cc`）的 CI 红，查历史发现从阶段 2 起就没绿过，两处原因：
+1. `tests/integration/test_mcp_stdio.py::test_mcp_command_registered`：CI 环境下 Typer/rich 的帮助文本带 ANSI 样式码，`"--library"` 被拆开。测试改为传 `NO_COLOR`、去掉样式码再比对（本机 `FORCE_COLOR=1` 复现并验证）。
+2. 扩展作业 `node --test extension/test`：CI 用 Node 22，不接受目录参数（本机 Node 26 可以）。改为 `node --test "extension/test/*.test.js"`（ci.yml、扩展 README、ARCHITECTURE 第 9 节）。
+
+**规格**：`docs/specs/10-word.md`。要点：
+- 引用是内容控件，Tag 只放 12 位 cite_id（Word 的 Tag 上限 64 字符，库里已有 68 字符的 citekey），citekey 与样式存文档的自定义 XML 部件，另在 state 新表 `word_cites` 登记，段落复制到别的文档也能识别。
+- 渲染用 citeproc-py + 内置 8 个 CSL 样式；第 1 段先做可行性核对，渲染不对的样式删掉（不为单个样式写分支），至少留 5 个。
+- 插入、刷新、换样式不走 plan/apply（改的是用户文档、Word 里一次 Ctrl+Z 可撤销）；纯文本副本、旧文档升级走 plan/apply。
+- 自动建议引用位置复用阶段 7 引文献（抽出 `analyze_text`），定位用 `Find` + 句末锚点，不用字符偏移。
+- 新错误码 `word_unavailable`（409）；新配置节 `[word]`；JobKind `word_autocite`。
+
+**裁决两项原"待用户决定"**：
+- 非期刊条目（第 0.1 节）：`entry_type` 增 `conference`、`chapter`；P01 改判 `entry_type`；`skip_non_journal` 只跳 `other`；citekey 中段回退 `Conf`/`Preprint`/`Chapter`/`Book`/`Thesis`；BibTeX/RIS/CSL 映射表；`journals.yaml` 加可选 `iso_abbr`。新取值会让旧软件读不了新库，`format_version` 升到 2（迁移只回填 `iso_abbr`）。
+- Word 引文转纯文本（第 0.2 节）：做，叫"转纯文本副本"；覆盖本软件的控件与 EndNote/Zotero/Mendeley/Word 自带的引文域；所见即所得，只在副本上做。识别 EndNote/Zotero 引文并接管为本库条目不做。
+
+**待用户留意**：阶段 10 ★ 验收需要用户在场、本机 Word，用一份新建的测试文档（不用在写的真稿）；第 13 节第 9、10 项若手头有 EndNote 文档或旧系统处理过的文档最好带上（副本）。
 
 ### 阶段 9 第 6 段 ★ 验收（架构档主持，用户在场，2026-12-09）
 
