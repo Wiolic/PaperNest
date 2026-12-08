@@ -56,7 +56,7 @@ PROTECTED = [
 
 def good(**over: Any) -> dict[str, Any]:
     d: dict[str, Any] = {
-        "is_journal_article": True,
+        "entry_type": "article",
         "title": "NEW TITLE SHOULD BE IGNORED",
         "authors": ["Someone Else"],
         "year": 1999,
@@ -212,7 +212,7 @@ def test_regenerate_rejects_incomplete_llm_output(small_lib_path: Path) -> None:
 
 
 def test_non_journal_answer_is_error(small_lib_path: Path) -> None:
-    ctx = make(small_lib_path, RecLLM([{"is_journal_article": False}]), texts={RUTH: "T"})
+    ctx = make(small_lib_path, RecLLM([{"entry_type": "other"}]), texts={RUTH: "T"})
     before = note_bytes(ctx, RUTH)
     res = run(ctx, selection=sel(RUTH))
     assert len(res.errors) == 1 and note_bytes(ctx, RUTH) == before

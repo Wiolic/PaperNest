@@ -306,7 +306,7 @@ def prepare_main(
     ex = extract_with_cache(
         ctx, item.sha256, text, system, section_ids, job_id, name=item.name, si=item.si
     )
-    if not ex.is_journal_article and skip_non_journal:
+    if ex.entry_type == "other" and skip_non_journal:
         return Prepared(item=item, kind="non_journal", text=text, extraction=ex, extract_ref=ref)
     resolved = resolve_metadata(ctx, ex, Path(item.name).stem)
     return Prepared(

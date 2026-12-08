@@ -220,6 +220,27 @@ def _journal_abbr(
     return abbr
 
 
+# 非期刊条目在出处不在词表时的 citekey 中段（规格 10 第 0.1 节）
+_FALLBACK_ABBR = {
+    "conference": "Conf",
+    "preprint": "Preprint",
+    "chapter": "Chapter",
+    "book": "Book",
+    "thesis": "Thesis",
+    "other": None,  # 写 unknown
+}
+
+
+def citekey_abbr(
+    vocab: Vocab, entry_type: str, journal: str | None, suggested: str | None, override: str | None
+) -> str | None:
+    """citekey 的出处缩写位。article/review 走期刊规则；其余类型出处不由 LLM 建议、不收编进词表。"""
+    if entry_type in ("article", "review"):
+        return _journal_abbr(vocab, journal, suggested, override)
+    known = vocab.journal_abbr(journal)
+    return known if known else _FALLBACK_ABBR.get(entry_type)
+
+
 def build_citekey(
     ctx: ServiceContext,
     vocab: Vocab,
@@ -227,7 +248,7 @@ def build_citekey(
     res: Resolved,
     ov: Overrides,
 ) -> str:
-    abbr = _journal_abbr(vocab, res.journal, ex.journal_abbr, ov.journal_abbr)
+    abbr = citekey_abbr(vocab, ex.entry_type, res.journal, ex.journal_abbr, ov.journal_abbr)
     condensed = ov.condensed_title or ex.condensed_title
     if not _has_alnum(condensed):
         condensed = _fallback_condensed(res.title)
@@ -275,7 +296,7 @@ def build_note(
             volume=res.volume,
             issue=res.issue,
             pages=res.pages,
-            entry_type=EntryType.ARTICLE,
+            entry_type=EntryType(ex.entry_type),
             type=PaperType(ex.type) if ex.type else None,
             tags=_dedup(tags),
             keywords=_dedup(ex.keywords),
@@ -386,7 +407,9 @@ def finalize_paper(
             )
         warnings = list(res.warnings) + verdict.warnings
 
-        if not ov.accept_missing and (res.year is None or not res.journal):
+        # 非期刊条目没有出处时 citekey 走回退词，不必为此进审核
+        needs_journal = ex.entry_type in ("article", "review")
+        if not ov.accept_missing and (res.year is None or (needs_journal and not res.journal)):
             missing = "year" if res.year is None else "journal"
             return review(
                 "metadata_missing",
@@ -553,7 +576,7 @@ def apply_prepared(
                 job_id=job_id,
                 extract_ref=prep.extract_ref,
                 resolved=None,
-                message="判定为非期刊论文（书籍、章节、报告等），默认不入库。",
+                message="判定为非学术文献（手册、幻灯片、海报、专利、说明书、技术报告等），默认不入库。",
                 extra={"title": ex.title, "type": ex.type, "journal": ex.journal},
             )
             return _open_review(ctx, item, "non_journal", payload, job_id)

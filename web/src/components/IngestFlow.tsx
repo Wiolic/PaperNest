@@ -37,7 +37,7 @@ function PreviewDialog({ onClose, onStarted }: { onClose: () => void; onStarted:
   const limit = Number(limitDebounced);
   const params: IngestParams = {
     recursive: true,
-    // 勾选 = 本次把非期刊材料也入库（skip_non_journal=false）；不勾 = 沿用库配置
+    // 勾选 = 本次把非学术文献也入库（skip_non_journal=false）；不勾 = 沿用库配置
     ...(includeNonJournal ? { skip_non_journal: false } : {}),
     ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
   };

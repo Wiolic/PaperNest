@@ -22,7 +22,7 @@ from papernest.core.models import SectionCfg, is_valid_doi, normalize_doi
 from papernest.core.textsim import is_missing_title
 
 # prompt 文字改动必须递增：它是抽取缓存键的一部分
-PROMPT_VERSION = "ingest_extract/4"
+PROMPT_VERSION = "ingest_extract/5"
 
 NO_PROFILE_NOTE = "未配置课题背景"
 
@@ -103,15 +103,21 @@ def render_system(
    如果用户消息说明只提供了全文的前 N 个字符，就把缺失的部分当作"没有提供"，如实写明。
 
 # 元数据（字段名必须与下列完全一致）
-- "is_journal_article"（布尔）：研究论文与综述都算期刊论文，判 true。\
-下列情形判 false：教材或书籍章节、\
-仪器操作或培训手册、技术报告、学位论文、会议海报或幻灯片、产品说明书、专利文本；\
-所给文字明显缺少期刊论文的特征（没有摘要段、没有期刊页眉、不像投稿格式）时也判 false。\
-判 false 时，其余字段能填多少填多少，其余不必写满。
+- "entry_type"：文献类型，只能取下列 8 个值之一：
+  "article"（期刊研究论文，默认）、"review"（期刊综述）、\
+"conference"（会议论文：页眉或首页有 Proceedings / Conference / Symposium 字样）、\
+"preprint"（预印本：有 arXiv、ChemRxiv、bioRxiv 等平台水印，或写有 not peer-reviewed）、\
+"chapter"（书中的一章：有 Chapter 字样与书名页眉）、"book"（整本专著）、\
+"thesis"（学位论文：封面有 Thesis / Dissertation / 学位论文）、\
+"other"（非学术文献：仪器操作或培训手册、幻灯片、会议海报、专利文本、产品说明书、技术报告）。\
+拿不准的研究论文判 "article"；\
+所给文字明显不像学术文献（没有摘要段、没有页眉、不像投稿格式）时判 "other"。\
+判 "other" 时，其余字段能填多少填多少，其余不必写满。
 - "title"：论文英文原题（原文是中文就写中文原题）。拿不到填 null。
 - "authors"：全部作者，原文顺序，每人写成"名 姓"（如 "Ada Lovelace"）。拿不到填 []。
 - "year"：4 位整数的出版年份。文中没有明确出现就填 null，绝不编造年份。
-- "journal"：期刊全名。拿不到填 null。
+- "journal"：期刊全名；非期刊条目写"出处"（会议论文写会议录名，没有就写会议名；预印本写平台名；\
+书章写书名；专著写出版社；学位论文写学位授予单位）。拿不到填 null。
 - "doi"：只填文中明确印在本文页眉页脚或首页上的本文 DOI，不要把参考文献里别人的 DOI 当作本文的。\
 没有就填 null，绝不编造 DOI。不要写 "N/A"、"unknown" 之类的占位字符串，缺失一律用 null。
 - "journal_abbr"：期刊简称，无空格、无句点；业界惯用全大写的保持全大写（如 JACS、PNAS），\
@@ -193,6 +199,11 @@ _STRING_FIELDS = (
 )
 
 
+EntryTypeName = Literal[
+    "article", "review", "conference", "preprint", "chapter", "book", "thesis", "other"
+]
+
+
 class IngestExtraction(BaseModel):
     """P01 返回模型。小节 id 集合通过 `model_validate(..., context={"section_ids": [...]})`
     传入，或用 `schema_for(section_ids)` 得到带固定 id 集合的子类（供 `complete_json` 的
@@ -202,7 +213,7 @@ class IngestExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_section_ids: ClassVar[tuple[str, ...] | None] = None
 
-    is_journal_article: bool
+    entry_type: EntryTypeName
     title: str | None = None
     authors: list[str] = Field(default_factory=list)
     year: int | None = None
@@ -219,6 +230,10 @@ class IngestExtraction(BaseModel):
     sections: dict[str, str] = Field(default_factory=dict)
     # 校验过程中产生的非致命警告（如 DOI 形态不合法被丢弃）
     warnings: list[str] = Field(default_factory=list)
+
+    @property
+    def is_journal_article(self) -> bool:
+        return self.entry_type in ("article", "review")
 
     @field_validator(*_STRING_FIELDS, mode="before")
     @classmethod
@@ -275,7 +290,7 @@ class IngestExtraction(BaseModel):
                 self.doi = None
             else:
                 self.doi = norm
-        if not self.is_journal_article:
+        if self.entry_type == "other":
             return self
 
         problems: list[str] = []

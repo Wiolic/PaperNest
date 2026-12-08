@@ -114,7 +114,10 @@ def ingest(
         int | None, typer.Option("--limit", min=1, help="最多处理多少篇主文献")
     ] = None,
     include_non_journal: Annotated[
-        bool, typer.Option("--include-non-journal", help="非期刊材料也按文献入库")
+        bool,
+        typer.Option(
+            "--include-non-journal", help="非学术文献（手册、幻灯片、专利等）也按文献入库"
+        ),
     ] = False,
     apply: Annotated[bool, typer.Option("--apply", help="真正入库；缺省只输出预览")] = False,
     library: LibraryOpt = None,

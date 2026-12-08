@@ -162,7 +162,7 @@ describe("入库与审核页", () => {
       expect(within(dlg).getByText("b.pdf：已入库过")).toBeTruthy();
       expect(within(dlg).getByText("跳过 1 个")).toBeTruthy();
 
-      await userEvent.click(within(dlg).getByLabelText("包含非期刊材料"));
+      await userEvent.click(within(dlg).getByLabelText("包含非学术文献"));
       await within(dlg).findByText("将处理 2 个文件");
       await userEvent.type(within(dlg).getByLabelText("本次最多"), "5");
       await waitFor(() => expect((api.calls("POST", "/api/v1/ingest/plan").at(-1)!.body as { limit?: number }).limit).toBe(5));

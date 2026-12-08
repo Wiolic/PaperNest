@@ -97,6 +97,107 @@ def test_include_non_journal_flag_ingests_it(env: Env) -> None:
     assert item is not None and item.kind == "metadata_missing"
 
 
+@pytest.mark.parametrize(
+    ("kind", "venue", "word"),
+    [
+        ("conference", "Proceedings of the Fictional Symposium", "Conf"),
+        ("preprint", "FictRxiv", "Preprint"),
+        ("chapter", "Handbook of Imaginary Chemistry", "Chapter"),
+        ("book", "Imaginary Press", "Book"),
+        ("thesis", "University of Nowhere", "Thesis"),
+    ],
+)
+def test_non_journal_scholarly_types_ingest_with_entry_type_and_fallback_word(
+    env: Env, kind: str, venue: str, word: str
+) -> None:
+    env.ctx.crossref = None
+    env.llm.responses["c01"] = {
+        **env.llm.responses["c01"],
+        "entry_type": kind,
+        "journal": venue,
+        "journal_abbr": "ShouldNotBeUsed",
+    }
+    journals_before = [j.name for j in Vocab.load(env.lib / "vocab").journals]
+    report = go(env, env.solo("c01", name=f"nj-{kind}"))
+    assert len(report.ingested) == 1 and not report.review
+    ck = report.ingested[0].citekey
+    assert ck.split("-")[1] == word
+    n = note(env, ck)
+    assert n.paper.entry_type == kind and n.paper.journal == venue
+    # 出处不由 LLM 建议缩写、不收编进期刊词表
+    assert [j.name for j in Vocab.load(env.lib / "vocab").journals] == journals_before
+
+
+def test_non_journal_type_uses_vocab_abbr_when_venue_listed(env: Env) -> None:
+    env.ctx.crossref = None
+    env.llm.responses["c01"] = {
+        **env.llm.responses["c01"],
+        "entry_type": "preprint",
+        "journal": "Journal of the American Chemical Society",
+    }
+    report = go(env, env.solo("c01", name="nj-vocab"))
+    assert "-JACS-" in report.ingested[0].citekey
+
+
+def test_other_without_venue_goes_unknown_and_not_to_review(env: Env) -> None:
+    env.ctx.crossref = None
+    env.llm.responses["c01"] = {
+        **env.llm.responses["c01"],
+        "entry_type": "other",
+        "journal": None,
+    }
+    params = env.solo("c01", name="nj-other").model_copy(update={"skip_non_journal": False})
+    report = go(env, params)
+    ck = report.ingested[0].citekey
+    assert ck.split("-")[1] == "unknown"
+    assert note(env, ck).paper.entry_type == "other"
+
+
+def test_skip_non_journal_only_skips_other(env: Env) -> None:
+    env.ctx.crossref = None
+    env.llm.responses["c01"] = {**env.llm.responses["c01"], "entry_type": "other"}
+    report = go(env, env.solo("c01", name="skip-other"))
+    assert not report.ingested and len(report.review) == 1
+    item = env.ctx.state.review_get(report.review[0])
+    assert item is not None and item.kind == "non_journal"
+    assert "非学术文献" in item.payload["message"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "word"),
+    [
+        ("article", None),
+        ("review", None),
+        ("conference", "Conf"),
+        ("preprint", "Preprint"),
+        ("chapter", "Chapter"),
+        ("book", "Book"),
+        ("thesis", "Thesis"),
+        ("other", None),
+    ],
+)
+def test_citekey_abbr_middle_word_per_entry_type(kind: str, word: str | None) -> None:
+    from papernest.services.ingest_commit import citekey_abbr
+
+    vocab = Vocab(Path("."), [], [], [], [])
+    vocab.add_journal("Listed Venue", "LV", unreviewed=False)
+    assert citekey_abbr(vocab, kind, "Listed Venue", None, None) == "LV"  # 词表里有就用缩写
+    if kind in ("article", "review"):
+        got = citekey_abbr(vocab, kind, "New Journal", "NewJ", None)
+        assert got == "NewJ"
+        assert [j.abbr for j in vocab.journals][-1] == "NewJ"  # 期刊照旧收编
+    else:
+        n = len(vocab.journals)
+        assert citekey_abbr(vocab, kind, "Unlisted Venue", "Sugg", None) == word
+        assert citekey_abbr(vocab, kind, None, None, None) == word
+        assert len(vocab.journals) == n  # 不收编
+
+
+def test_article_still_written_as_article(env: Env) -> None:
+    report = go(env, env.solo("c01", name="plain-article"))
+    assert note(env, report.ingested[0].citekey).paper.entry_type == "article"
+
+
 def test_journal_abbr_canonical_mapping(env: Env) -> None:
     before = Vocab.load(env.lib / "vocab")
     report = go(env, env.solo("c01", "c07", name="abbr"))

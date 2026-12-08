@@ -114,7 +114,7 @@ export const INGEST_SKIP_LABELS: Record<string, string> = {
   error: "上次出错",
   same_batch_duplicate: "本批里有相同文件",
   limit: "超过本次数量上限",
-  non_journal: "非期刊材料",
+  non_journal: "非学术文献",
   already_ingested: "库里已有（已入库过）",
 };
 
@@ -357,7 +357,7 @@ export const REVIEW_KIND_LABELS: Record<components["schemas"]["ReviewItem"]["kin
   doi_unverified: "DOI 待核实",
   si_pairing: "SI 配对",
   metadata_missing: "元数据缺失",
-  non_journal: "非期刊材料",
+  non_journal: "非学术文献",
   needs_ocr: "疑似扫描件",
 };
 
@@ -398,7 +398,7 @@ export const INGEST_TEXT = {
   willSkip: (n: number) => `跳过 ${n} 个`,
   estimate: (n: number) => `预计 LLM 调用约 ${n} 次`,
   nothingToDo: "没有可处理的文件",
-  includeNonJournal: "包含非期刊材料",
+  includeNonJournal: "包含非学术文献",
   limit: "本次最多",
   limitUnit: "篇",
   start: "开始入库",

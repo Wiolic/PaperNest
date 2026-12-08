@@ -293,9 +293,9 @@ def _regenerate_one(
             job_id=job.job_id,
             on_event=lambda m: _log(job, citekey, f"LLM {m}"),
         )
-        if not ex.is_journal_article:
+        if ex.entry_type == "other":
             raise PaperNestError(
-                ErrorCode.LLM_OUTPUT_INVALID, "模型判断这不是期刊论文，没有可写回的正文小节"
+                ErrorCode.LLM_OUTPUT_INVALID, "模型判断这不是学术文献，没有可写回的正文小节"
             )
     except PaperNestError as e:
         if e.code in CREDENTIAL_CODES:

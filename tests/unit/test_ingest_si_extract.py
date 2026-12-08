@@ -55,7 +55,7 @@ def si_ref(path: Path) -> SiRef:
 
 def test_system_prompt_mentions_si_rule_and_version(small_lib_path: Path) -> None:
     ctx, _ = make(small_lib_path)
-    assert P.PROMPT_VERSION == "ingest_extract/4"
+    assert P.PROMPT_VERSION == "ingest_extract/5"
     system = build_system_prompt(ctx)
     assert "（SI）" in system and "以正文为准" in system
 

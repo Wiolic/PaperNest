@@ -1933,7 +1933,9 @@
         "enum": [
           "article",
           "review",
+          "conference",
           "preprint",
+          "chapter",
           "book",
           "thesis",
           "other"

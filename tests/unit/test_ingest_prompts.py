@@ -24,7 +24,7 @@ IDS = [s.id for s in SECTIONS]
 
 def good(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "is_journal_article": True,
+        "entry_type": "article",
         "title": "A fictional title",
         "authors": ["Ada Lovelace"],
         "year": 2024,
@@ -52,7 +52,7 @@ def ctx_ids() -> dict[str, Any]:
 
 
 def test_prompt_versions_exist() -> None:
-    assert P.PROMPT_VERSION == "ingest_extract/4"
+    assert P.PROMPT_VERSION == "ingest_extract/5"
     assert S.PROMPT_VERSION == "si_identify/1"
 
 
@@ -82,9 +82,9 @@ def test_system_prompt_covers_all_required_constraints() -> None:
         "只根据给定的文字判断",  # 2
         "填 null",  # 3
         "绝不编造",
-        "教材或书籍章节",  # 4（R08）
+        "仪器操作或培训手册",  # 4（R08；阶段 10 起判 other）
         "专利",
-        "研究论文与综述都算期刊论文",
+        "期刊研究论文",
         "1 到 4 个",  # 5
         "5 到 10 个",
         "近义词",
@@ -192,7 +192,7 @@ def test_extra_fields_forbidden() -> None:
 @pytest.mark.parametrize("placeholder", ["unknown", "N/A", "none", "", "Untitled"])
 def test_missing_title_placeholders_become_none(placeholder: str) -> None:
     ex = P.IngestExtraction.model_validate(
-        good(is_journal_article=False, title=placeholder, journal=placeholder)
+        good(entry_type="other", title=placeholder, journal=placeholder)
     )
     assert ex.title is None
     assert ex.journal is None
@@ -245,10 +245,41 @@ def test_sections_error_lists_missing_and_extra() -> None:
 
 def test_non_journal_skips_count_and_section_checks() -> None:
     ex = P.IngestExtraction.model_validate(
-        good(is_journal_article=False, tags=[], keywords=[], sections={}, condensed_title=None),
+        good(entry_type="other", tags=[], keywords=[], sections={}, condensed_title=None),
         context=ctx_ids(),
     )
     assert ex.is_journal_article is False
+
+
+@pytest.mark.parametrize(
+    "kind", ["article", "review", "conference", "preprint", "chapter", "book", "thesis"]
+)
+def test_seven_scholarly_types_get_required_field_checks(kind: str) -> None:
+    ex = P.IngestExtraction.model_validate(good(entry_type=kind), context=ctx_ids())
+    assert ex.entry_type == kind
+    assert ex.is_journal_article is (kind in ("article", "review"))
+    with pytest.raises(ValidationError, match="tags 需要 1–4"):
+        P.IngestExtraction.model_validate(good(entry_type=kind, tags=[]), context=ctx_ids())
+    with pytest.raises(ValidationError, match="keywords 需要 5–10"):
+        P.IngestExtraction.model_validate(good(entry_type=kind, keywords=["a"]), context=ctx_ids())
+
+
+def test_entry_type_required_and_closed_set() -> None:
+    data = good()
+    del data["entry_type"]
+    with pytest.raises(ValidationError):
+        P.IngestExtraction.model_validate(data, context=ctx_ids())
+    with pytest.raises(ValidationError):
+        P.IngestExtraction.model_validate(good(entry_type="report"), context=ctx_ids())
+    with pytest.raises(ValidationError):  # 旧字段不再接受
+        P.IngestExtraction.model_validate(good(is_journal_article=True), context=ctx_ids())
+
+
+def test_system_prompt_describes_entry_types() -> None:
+    text = P.render_system([], None, SECTIONS, "zh")
+    for token in ("entry_type", "Proceedings", "not peer-reviewed", "Dissertation", "Chapter"):
+        assert token in text
+    assert "is_journal_article" not in text
 
 
 def test_without_context_only_blank_check_applies() -> None:

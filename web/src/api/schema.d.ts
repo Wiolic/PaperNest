@@ -2174,7 +2174,7 @@ export interface components {
          * EntryType
          * @enum {string}
          */
-        EntryType: "article" | "review" | "preprint" | "book" | "thesis" | "other";
+        EntryType: "article" | "review" | "conference" | "preprint" | "chapter" | "book" | "thesis" | "other";
         /**
          * ErrorBody
          * @description 统一错误体（形状同 app.py 的错误处理器），供路由声明非 2xx 响应。
