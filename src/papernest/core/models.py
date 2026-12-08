@@ -36,7 +36,9 @@ class Status(StrEnum):
 class EntryType(StrEnum):
     ARTICLE = "article"
     REVIEW = "review"
+    CONFERENCE = "conference"
     PREPRINT = "preprint"
+    CHAPTER = "chapter"
     BOOK = "book"
     THESIS = "thesis"
     OTHER = "other"

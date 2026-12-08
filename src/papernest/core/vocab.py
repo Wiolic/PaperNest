@@ -37,6 +37,7 @@ class JournalEntry(_Entry):
     name: str
     abbr: str
     aliases: list[str] = Field(default_factory=list)
+    iso_abbr: str | None = None  # v2：ISO 4 缩写，供引用样式用；只在非空时写出
     top: bool = False
     unreviewed: bool = False
 
@@ -169,7 +170,13 @@ class Vocab:
         )
 
     def render_journals(self) -> str:
-        return _dump({"journals": [j.model_dump() for j in self.journals]})
+        journals = []
+        for j in self.journals:
+            d = j.model_dump()
+            if not d["iso_abbr"]:  # 只在非空时写出，没有缩写的条目格式不变
+                del d["iso_abbr"]
+            journals.append(d)
+        return _dump({"journals": journals})
 
     def render_characterization(self) -> str:
         methods = []

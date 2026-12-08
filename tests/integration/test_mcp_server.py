@@ -88,7 +88,7 @@ def test_tools_have_chinese_descriptions(env: McpEnv) -> None:
 
 def test_library_info(env: McpEnv) -> None:
     info = env.ok("library_info")
-    assert info["papers"] == 12 and info["format_version"] == 1
+    assert info["papers"] == 12 and info["format_version"] == 2
 
 
 def test_paper_list_and_show_and_search(env: McpEnv) -> None:
@@ -121,7 +121,7 @@ def test_review_list_and_show(env: McpEnv) -> None:
 
 def test_config_profile_vocab_usage(env: McpEnv) -> None:
     cfg = env.ok("config_library_show")
-    assert cfg["config"]["library"]["format_version"] == 1
+    assert cfg["config"]["library"]["format_version"] == 2
     assert env.ok("profile_show")["name"] == "profile.md"
     assert env.ok("vocab_show", name="tags")["exists"] is True
     assert env.err("vocab_show", name="bogus")["code"] == "invalid_argument"

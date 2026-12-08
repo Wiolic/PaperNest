@@ -269,30 +269,108 @@ def test_upgrade_runs_migrations_with_backup(
     (lib.state_dir / "state.db").write_bytes(b"db")
     calls: list[int] = []
 
-    def m1(lib: Library) -> None:
-        calls.append(1)
-
     def m2(lib: Library) -> None:
         calls.append(2)
 
-    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 3)
-    monkeypatch.setitem(library_mod.MIGRATIONS, 1, m1)
+    def m3(lib: Library) -> None:
+        calls.append(3)
+
+    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 4)
     monkeypatch.setitem(library_mod.MIGRATIONS, 2, m2)
+    monkeypatch.setitem(library_mod.MIGRATIONS, 3, m3)
     reopened = Library.open(small_lib_path)  # 打开时自动升级
-    assert calls == [1, 2]
-    assert reopened.config.library.format_version == 3
-    assert Library.open(small_lib_path).config.library.format_version == 3
-    assert calls == [1, 2]
+    assert calls == [2, 3]
+    assert reopened.config.library.format_version == 4
+    assert Library.open(small_lib_path).config.library.format_version == 4
+    assert calls == [2, 3]
     (backup,) = list((lib.state_dir / "backups").iterdir())
     assert len(list((backup / "notes").glob("*.md"))) == 12
     assert (backup / "state.db").read_bytes() == b"db"
 
 
 def test_upgrade_missing_migration(small_lib_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 2)
+    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 3)
     with pytest.raises(PaperNestError) as ei:
         Library.open(small_lib_path)
     assert ei.value.code == "not_supported"
+
+
+def test_new_library_writes_current_format(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "l", "n")
+    assert library_mod.FORMAT_VERSION == 2
+    assert Library.open(lib.root).config.library.format_version == 2
+
+
+def test_open_format_3_too_new(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "l", "n")
+    lib.config.library.format_version = 3
+    lib.save_config()
+    with pytest.raises(PaperNestError) as ei:
+        Library.open(lib.root)
+    assert ei.value.code == "library_format_too_new"
+
+
+_V1_JOURNALS = """journals:
+- name: Journal of the American Chemical Society
+  abbr: JACS
+  aliases: [JACS, J. Am. Chem. Soc.]
+  top: true
+  unreviewed: false
+- name: Nature Communications
+  abbr: NatCommun
+  aliases: [Nat Commun]
+  top: false
+  unreviewed: false
+- name: Advanced Materials
+  abbr: AdvMater
+  aliases: [Advanced Materials, Adv. Mater.]
+  iso_abbr: Adv. Mater. Existing
+  top: false
+  unreviewed: false
+- name: Matter.
+  abbr: Matter
+  aliases: ["Matter."]
+  top: false
+  unreviewed: false
+"""
+
+
+def test_migrate_v1_to_v2_backfills_iso_abbr(small_lib_path: Path) -> None:
+    import hashlib
+
+    from papernest.core.vocab import Vocab
+
+    toml = small_lib_path / "papernest.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace("format_version = 2", "format_version = 1"),
+        encoding="utf-8",
+    )
+    (small_lib_path / "vocab" / "journals.yaml").write_text(_V1_JOURNALS, encoding="utf-8")
+    notes_before = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in (small_lib_path / "notes").glob("*.md")
+    }
+    assert notes_before
+
+    lib = Library.open(small_lib_path)  # 打开时自动升级
+
+    assert lib.config.library.format_version == 2
+    assert "format_version = 2" in toml.read_text(encoding="utf-8")
+    vocab = Vocab.load(small_lib_path / "vocab")
+    by_name = {j.name: j for j in vocab.journals}
+    assert by_name["Journal of the American Chemical Society"].iso_abbr == "J. Am. Chem. Soc."
+    assert by_name["Nature Communications"].iso_abbr is None  # 别名无句点：不写
+    assert by_name["Advanced Materials"].iso_abbr == "Adv. Mater. Existing"  # 已有的不覆盖
+    assert by_name["Matter."].iso_abbr is None  # 句点别名等于全名：不算
+    text = (small_lib_path / "vocab" / "journals.yaml").read_text(encoding="utf-8")
+    assert text.count("iso_abbr") == 2  # 取不到的不写出键
+    notes_after = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in (small_lib_path / "notes").glob("*.md")
+    }
+    assert notes_after == notes_before  # 笔记字节不变
+    backups = list((small_lib_path / ".papernest" / "backups").iterdir())
+    assert len(backups) == 1 and (backups[0] / "notes").is_dir()
 
 
 # ---- commit_files ----

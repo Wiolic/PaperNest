@@ -229,3 +229,26 @@ def test_absorb_characterization(tmp_path: Path) -> None:
     assert unmapped == ["in situ Foo Probe"]
     assert new == ["Foo Probe"]
     assert [m.unreviewed for m in v.methods if m.name == "Foo Probe"] == [True]
+
+
+def test_journal_iso_abbr_roundtrip_and_written_only_when_set(tmp_path: Path) -> None:
+    from papernest.core.vocab import JournalEntry
+
+    v = Vocab(
+        tmp_path,
+        [],
+        [
+            JournalEntry(name="Alpha Letters", abbr="AlphaL", iso_abbr="Alpha Lett."),
+            JournalEntry(name="Beta Journal", abbr="BetaJ"),
+        ],
+        [],
+        [],
+    )
+    v.save()
+    text = (tmp_path / "journals.yaml").read_text(encoding="utf-8")
+    assert text.count("iso_abbr") == 1 and "iso_abbr: Alpha Lett." in text
+    loaded = Vocab.load(tmp_path)
+    assert [j.iso_abbr for j in loaded.journals] == ["Alpha Lett.", None]
+    loaded.save()
+    assert (tmp_path / "journals.yaml").read_text(encoding="utf-8") == text  # 往返稳定
+    assert loaded.clone().journals[0].iso_abbr == "Alpha Lett."

@@ -22,7 +22,7 @@ def test_library_init_and_info(tmp_path: Path) -> None:
     assert code == 0 and json.loads(out)["name"] == "测试库"
     code, out = _run("--library", str(target), "library", "info", "--json")
     info = json.loads(out)
-    assert code == 0 and info["papers"] == 0 and info["format_version"] == 1
+    assert code == 0 and info["papers"] == 0 and info["format_version"] == 2
     code, out = _run("library", "info", "--library", str(target))
     assert code == 0 and "测试库" in out
     # 已存在则报错

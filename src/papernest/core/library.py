@@ -27,11 +27,33 @@ from papernest.core.models import CITEKEY_RE, PERFORMANCE_COLUMNS, LibraryConfig
 
 _log = logging.getLogger(__name__)
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 CONFIG_NAME = "papernest.toml"
 
-# 登记 v→v+1 的迁移函数；v1 时为空（DATA_MODEL 第 10 节）
-MIGRATIONS: dict[int, Callable[[Library], None]] = {}
+
+def migrate_v1_to_v2(library: Library) -> None:
+    """v2：笔记不动；journals.yaml 各条从 aliases 回填 iso_abbr（DATA_MODEL 第 10 节）。"""
+    from papernest.core.vocab import Vocab  # vocab 依赖本模块，延迟导入避免循环
+
+    vocab_dir = library.root / "vocab"
+    if not (vocab_dir / "journals.yaml").is_file():
+        return
+    vocab = Vocab.load(vocab_dir)
+    changed = False
+    for j in vocab.journals:
+        if j.iso_abbr:
+            continue
+        for alias in j.aliases:
+            if "." in alias and alias != j.name:
+                j.iso_abbr = alias
+                changed = True
+                break
+    if changed:
+        vocab.save()
+
+
+# 登记 v→v+1 的迁移函数（DATA_MODEL 第 10 节）
+MIGRATIONS: dict[int, Callable[[Library], None]] = {1: migrate_v1_to_v2}
 
 _DIRS = (
     "notes",
