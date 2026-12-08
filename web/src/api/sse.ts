@@ -7,6 +7,8 @@ export interface JobProgressEvent {
   done: number;
   total: number;
   message: string;
+  /** 任务当前状态（含 queued→running 的变化；缺省视为兼容旧后端） */
+  status?: JobStatusName;
 }
 export interface JobLogEvent {
   seq: number;

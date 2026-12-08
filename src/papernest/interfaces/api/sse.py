@@ -23,8 +23,9 @@ def _frame(event: str, data: dict[str, Any], event_id: int | None = None) -> str
     return f"{head}event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _progress(rec: JobRecord) -> tuple[int, int, str]:
-    return (rec.progress_done, rec.progress_total, rec.message)
+def _progress(rec: JobRecord) -> tuple[int, int, str, str]:
+    # 带上 status：queued→running 时进度没变，前端也要能收到
+    return (rec.progress_done, rec.progress_total, rec.message, rec.status)
 
 
 async def job_events(ctx: ServiceContext, job_id: str, after_seq: int) -> AsyncIterator[str]:
@@ -34,7 +35,7 @@ async def job_events(ctx: ServiceContext, job_id: str, after_seq: int) -> AsyncI
     客户端断开时的取消更难收尾。客户端断开时 Starlette 会取消本生成器，finally 里无需清理。
     """
     last_seq = after_seq
-    last_progress: tuple[int, int, str] | None = None
+    last_progress: tuple[int, int, str, str] | None = None
     last_live: dict[str, Any] | None = None  # 连接时 None：已有快照会先补发一次
     last_out = time.monotonic()
     while True:
@@ -48,7 +49,13 @@ async def job_events(ctx: ServiceContext, job_id: str, after_seq: int) -> AsyncI
         if progress != last_progress:
             last_progress = progress
             yield _frame(
-                "progress", {"done": progress[0], "total": progress[1], "message": progress[2]}
+                "progress",
+                {
+                    "done": progress[0],
+                    "total": progress[1],
+                    "message": progress[2],
+                    "status": progress[3],
+                },
             )
             last_out = time.monotonic()
         for line in logs:

@@ -69,12 +69,36 @@ def test_events_full_stream_order_and_close(client: TestClient, app: FastAPI) ->
     assert logs == [(1, "step 1", "1"), (2, "step 2", "2"), (3, "step 3", "3")]
     progress = [e[1] for e in events if e[0] == "progress"]
     dones = [p["done"] for p in progress]
-    assert dones == sorted(dones) and progress[-1] == {"done": 3, "total": 3, "message": "step 3"}
+    assert dones == sorted(dones) and {k: progress[-1][k] for k in ("done", "total", "message")} == {
+        "done": 3,
+        "total": 3,
+        "message": "step 3",
+    }
     # 终态之前所有日志都已推完
     assert max(i for i, k in enumerate(kinds) if k == "log") < len(kinds) - 1
     status = events[-1][1]
     assert status == {"status": "succeeded", "result": {"steps": 3}, "error": None}
     assert {"at"} <= set(next(e[1] for e in events if e[0] == "log"))
+
+
+def test_progress_frames_carry_status_and_status_change_alone_triggers_frame(
+    client: TestClient, app: FastAPI
+) -> None:
+    job_id = submit(app, steps=2)
+    progress = [e[1] for e in read_events(client, job_id) if e[0] == "progress"]
+    assert progress and all(p["status"] in {"queued", "running", "succeeded"} for p in progress)
+    # 进度三项不变、只有状态变化（queued→running）时，比较键也必须不同，才会推新帧
+    base = jobs_record_like(app, job_id)
+    a = sse._progress(base)  # pyright: ignore[reportPrivateUsage]
+    b = sse._progress(base.model_copy(update={"status": "queued"}))  # pyright: ignore[reportPrivateUsage]
+    c = sse._progress(base.model_copy(update={"status": "running"}))  # pyright: ignore[reportPrivateUsage]
+    assert b != c and a[:3] == b[:3] == c[:3]
+
+
+def jobs_record_like(app: FastAPI, job_id: str) -> Any:
+    from papernest.services import jobs as jobs_service
+
+    return jobs_service.get_job(app.state.ctx, job_id)
 
 
 def test_events_on_finished_job_replays_everything(client: TestClient, app: FastAPI) -> None:

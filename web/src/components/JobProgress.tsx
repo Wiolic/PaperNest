@@ -59,7 +59,7 @@ export function JobProgress({ jobId, onFinished, onSnapshot, onLog, hideCancel }
     return unsubscribe;
   }, [jobId, qc]);
 
-  const status = finalStatus ?? job.data?.status ?? "running";
+  const status = finalStatus ?? progress?.status ?? job.data?.status ?? "running";
   const terminal = TERMINAL.has(status);
   const done = progress?.done ?? job.data?.progress_done ?? 0;
   const total = progress?.total ?? job.data?.progress_total ?? 0;

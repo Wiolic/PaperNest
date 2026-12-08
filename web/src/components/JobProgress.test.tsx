@@ -49,6 +49,15 @@ describe("JobProgress", () => {
     expect(screen.queryByRole("button", { name: "取消" })).toBeNull();
   });
 
+  it("初始 queued，SSE progress 带 status=running 后状态标签随之变化", async () => {
+    api.on("GET", "/api/v1/jobs/{job_id}", { json: record("queued") });
+    renderWithProviders(<JobProgress jobId="j1" />);
+    await screen.findByText("排队中");
+    act(() => FakeEventSource.last().emit("progress", { done: 0, total: 0, message: "", status: "running" }));
+    await waitFor(() => expect(screen.queryByText("排队中")).toBeNull());
+    expect(screen.getByText("运行中")).toBeTruthy();
+  });
+
   it("点取消调用 cancel，按钮变正在取消…直到终态", async () => {
     api.on("POST", "/api/v1/jobs/{job_id}/cancel", {
       status: 202,
