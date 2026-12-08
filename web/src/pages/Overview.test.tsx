@@ -133,10 +133,12 @@ describe("总览页", () => {
     const first = renderWithProviders(ui);
     const btn = await screen.findByRole("button", { name: "预览入库" });
     expect((btn as HTMLButtonElement).disabled).toBe(true);
+    expect(btn.className).not.toContain("primary");
     first.unmount();
 
     api.on("GET", "/api/v1/overview", { json: overview() });
     renderWithProviders(ui);
+    expect((await screen.findByRole("button", { name: "预览入库" })).className).toContain("primary");
     await userEvent.click(await screen.findByRole("button", { name: "预览入库" }));
     await screen.findByText("将处理 1 个文件");
     expect(screen.getByTestId("where").textContent).toBe("/");

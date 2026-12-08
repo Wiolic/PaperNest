@@ -86,7 +86,12 @@ export default function OverviewPage() {
       <div className="page-stack">
         <DropZone large />
         <div>
-          <button type="button" disabled={d.inbox_files === 0} onClick={ingest.openPreview}>
+          <button
+            type="button"
+            className={d.inbox_files > 0 ? "primary" : undefined}
+            disabled={d.inbox_files === 0}
+            onClick={ingest.openPreview}
+          >
             {OVERVIEW_TEXT.previewIngest}
           </button>
         </div>

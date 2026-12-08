@@ -92,6 +92,18 @@ textarea {
   padding: 5px 10px;
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--primary);
+}
+
+select {
+  background-color: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
 input:focus,
 select:focus,
 textarea:focus {
@@ -823,6 +835,11 @@ details pre {
   display: flex;
   gap: 8px;
   flex: none;
+}
+
+/* "笔记"与"PDF / 无 PDF"等宽，多张卡片的两列上下对齐 */
+.paper-card-actions button {
+  min-width: 72px;
 }
 
 .tag-chips {
