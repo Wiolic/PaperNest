@@ -3,6 +3,7 @@ import { render, type RenderResult } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { createQueryClient } from "../api/queries";
+import { ToastProvider } from "../components/Toasts";
 
 // ---- fetch 替身 --------------------------------------------------------------
 
@@ -253,7 +254,7 @@ export interface RenderOptions {
   queryClient?: QueryClient;
 }
 
-/** 包上 QueryClientProvider（retry 关闭）与 MemoryRouter。返回值多带 queryClient。 */
+/** 包上 QueryClientProvider（retry 关闭）、MemoryRouter 与 ToastProvider（组件里可直接 useToast）。返回值多带 queryClient。 */
 export function renderWithProviders(
   ui: ReactElement,
   options: RenderOptions = {},
@@ -270,7 +271,11 @@ export function renderWithProviders(
   const tree = createElement(
     QueryClientProvider,
     { client: queryClient },
-    createElement(MemoryRouter, { initialEntries: [options.route ?? "/"] }, ui),
+    createElement(
+      MemoryRouter,
+      { initialEntries: [options.route ?? "/"] },
+      createElement(ToastProvider, null, ui),
+    ),
   );
   return { ...render(tree), queryClient };
 }
