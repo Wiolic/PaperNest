@@ -5,6 +5,7 @@ import { client, unwrap } from "../api/client";
 import { ApiError } from "../api/errors";
 import { qk } from "../api/queries";
 import type { JobLogEvent } from "../api/sse";
+import { AssistPanel, isAssistLive } from "../components/AssistPanel";
 import { AsyncButton } from "../components/AsyncButton";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { JobProgress } from "../components/JobProgress";
@@ -15,8 +16,9 @@ import { COMMON_TEXT, ERROR_TEXT, JOBS_TEXT, jobKindLabel } from "../text";
 
 const BOTTOM_SLACK = 8;
 
-/** 按任务种类分派 live 快照的专门渲染器；目前没有（acquire_assist 的 AssistPanel 第 4 段加到这里）。 */
-function renderLive(_kind: string, live: Record<string, unknown>): ReactNode {
+/** 按任务种类分派 live 快照的专门渲染器；目前只有 acquire_assist（任务页自带取消，面板不再放"结束本次"）。 */
+function renderLive(kind: string, live: Record<string, unknown>): ReactNode {
+  if (kind === "acquire_assist" && isAssistLive(live)) return <AssistPanel live={live} />;
   return <JsonFold title={JOBS_TEXT.live} value={live} open />;
 }
 
