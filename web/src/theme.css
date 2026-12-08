@@ -632,3 +632,17 @@ details pre {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- 公共：链接样式按钮、Markdown 渲染（第 3 段起共用） ---- */
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.markdown h1 { font-size: 1.25em; }
+.markdown h2 { font-size: 1.15em; }
+.markdown h3 { font-size: 1.05em; }
