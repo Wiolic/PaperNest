@@ -21,3 +21,4 @@ src/papernest/web_dist/
 
 # 本地环境
 .env
+web/tsconfig.tsbuildinfo
