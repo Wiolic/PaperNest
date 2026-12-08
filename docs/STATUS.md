@@ -31,7 +31,8 @@
 - **阶段 9 规格**（2026-12-08）：`docs/specs/09-frontend.md`，ARCHITECTURE、DATA_MODEL、08b 已同步，见"阶段 9 规格"。
 - **阶段 9 第 0、1 段**（2026-12-08，架构档指挥执行子代理）：扩展确认下载结果；后端补口 7 条路由、任务快照、AssistLive、OpenAPI 导出，见「阶段 9 第 0–1 段」。
 - **阶段 9 第 2 段**（2026-12-09，架构档指挥执行子代理）：`GET /jobs` status 多值；前端依赖、类型生成、api 层、主题与公共组件、总览/任务/Word 页、CI web 矩阵，见「阶段 9 第 2 段」。
-- **下一步**：阶段 9 第 3、4、5 段（可各用 worktree 并行）。
+- **阶段 9 第 3、4、5 段**（2026-12-10，架构档指挥三个执行子代理各用 worktree 并行）：文献库、阅读窗格、入库与审核；引文献、综述、查新与下载（ExtensionCard、AssistPanel）；设置全部各节。三段均已合入 main，见「阶段 9 第 3–5 段」。
+- **下一步**：阶段 9 第 6 段（架构档自验 + 用户在场验收，规格 09 第 11 节）。
 
 ## 待用户决定
 
@@ -78,6 +79,27 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 9 第 3–5 段（架构档指挥执行子代理，2026-12-10）
+
+先在 main 上加三段共用件 `dd2b477`（`MarkdownView`（`citekeyLinks` 把 `[[ck]]` 渲染成开窗格链接）、`CitekeyLink`、`lib/openPaper.ts` 的 `useOpenPaper/useClosePaper`），再派三个 Sonnet 子代理各用 worktree 并行，架构档审阅后在各分支提交、`--no-ff` 合入：
+- 第 3 段 `a0f116d`（合并 `f849861`）：`/library`（URL 驱动筛选、facets、计数、分页、`PaperCard`）、全局 `ReadingPane`（挂 Layout，更多菜单 6 项 plan/apply、系统程序打开、404 窗格内提示）、`/ingest` 与 `/ingest/review/:id`（同一两栏页，`IngestFlow` 与总览共用）、`ScrollKeeper`。
+- 第 4 段（合并 `47ab578`）：`/cite`、`/topics`、`/topics/:name`（500 ms 防抖 check、`useBlocker` 未保存提示、docx 下载）、`/discover` 三标签、`AssistPanel`（JobDetail `renderLive` 已接）、`ExtensionCard`（full/compact）+ `TokenDialog`。
+- 第 5 段（合并本次）：`/settings/:section` 八节（导出放在维护节）、`YamlEditor`；第 5 段的 `ExtensionCard` 占位在合并时由第 4 段实现替换，`lib/download.ts` 合并为同时导出 `downloadFromUrl`（第 4 段）与 `saveBlob`（第 5 段）。
+
+检查：pytest 1842 passed、1 skipped；ruff、pyright 无报错；web typecheck、vitest 34 文件 262 条、build 通过。
+
+**踩坑**：
+- `isolation: worktree` 建出的 worktree 落在旧基线 `e03203a`（不是 main HEAD），三个子代理都先 `git merge --ff-only main` 才开工。下次派 worktree 子代理时在提示里写明"先确认 HEAD 是 main 最新，否则快进"。
+- 共享文件只在末尾追加的约定仍会冲突：git 把各方共有的最后一行（`} as const;`、`}`）算作公共尾部，两边都保留后要手补闭合行，合并后务必先跑 typecheck。
+
+**待架构档决定**（执行档按保守做法已实现，第 6 段自验时一并看）：
+1. 后端缺口：`/library/init` 无预览接口（前端就地拼说明；建议补 `POST /library/init/plan`）；词表 422 行号只在 `message` 文字里（前端正则提取；建议 `details.line`）；`AssistPlan`/`AcquireStatus` 不含 `batch_limit`、`min_interval_seconds`（前端读 `GET /config/library`，读不到不显示）；综述"只生成 digest"无落盘接口（改为"新建空白综述"）；`DiscoverParams` 无结束日期（回溯只给起始日期）；`POST /cite` 的 409 不在 OpenAPI 里；`CiteResult` 在 OpenAPI 里只是 dict（`lib/citeResult.ts` 手写宽松解析，唯一手写结构）。
+2. 规格与实际不符：`ScrollRestoration` 管不到 `.main` 滚动容器，改用自写 `ScrollKeeper`（以 `location.key` 为键）；`PaperDetail` 无 `authors_full`，用 `authors`；维护类路由实际在 `/maintenance/...` 下；`IngestPlan` 只有一个 `llm_calls_estimate`（不分档）；入库"包含非期刊材料"映射为 `skip_non_journal:false`；用量表无日期列（`UsageSummaryRow` 不分日），另加 `since` 筛选。
+3. 界面取舍：窗格里重生成发 `force:true, include_read:false`（已读仍跳过）、性能数据 `force:false`，没有强制覆盖开关，要不要加；合并方向"当前篇为 loser"；删除/清理 inbox 先 `confirm:false`，409 再弹确认；任务详情页的 AssistPanel 不放"结束本次"（页面自带取消）；生成类型把有缺省值的请求字段标为必填，`AssistParams`/`AcquireParams`/`DismissBody` 的缺省值在前端写死，后端改缺省值需同步。
+4. 小重复：第 4 段 `downloadFromUrl` 与第 5 段导出下载各自取 Blob，第 6 段可统一成一个。
+
+**未做**：浏览器里手工看布局、动画、滚动位置（第 6 段自验）；CI 仍未在 GitHub 上跑过。
 
 ### 阶段 9 第 2 段（架构档指挥执行子代理，2026-12-09）
 
