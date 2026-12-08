@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
 
@@ -56,3 +57,29 @@ def check_token(request: Request, expected: str) -> None:
     given = extract_token(request)
     if given is None or not secrets.compare_digest(given.encode(), expected.encode()):
         raise PaperNestError(ErrorCode.UNAUTHORIZED, "缺少或不正确的会话令牌")
+
+
+_TOKEN_QS = re.compile(r"([?&]token=)[^&\s\"#]*")
+
+
+def redact_token(text: str) -> str:
+    """把地址里的 `token=...` 换成 `token=REDACTED`。"""
+    return _TOKEN_QS.sub(r"\1REDACTED", text)
+
+
+class RedactTokenFilter(logging.Filter):
+    """uvicorn 访问日志会原样打印请求路径，SSE 地址里带着会话令牌，写日志前先抹掉。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact_token(a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = redact_token(record.msg)
+        return True
+
+
+def install_access_log_redaction() -> None:
+    """给 `uvicorn.access` 加令牌过滤器（重复调用只加一次）。"""
+    lg = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactTokenFilter) for f in lg.filters):
+        lg.addFilter(RedactTokenFilter())

@@ -53,6 +53,7 @@ def serve(
         import uvicorn
 
         from papernest.interfaces.api.app import create_app
+        from papernest.interfaces.api.security import install_access_log_redaction
 
         if host not in ALLOWED_HOSTS:
             raise PaperNestError(
@@ -73,6 +74,7 @@ def serve(
         typer.echo(f"服务地址：{url}")
         if open_browser:
             _open_browser(url)
+        install_access_log_redaction()  # SSE 的 ?token= 不进访问日志
         uvicorn.run(app, host=host, port=use_port, log_level="info")
 
 
