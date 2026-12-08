@@ -10,7 +10,7 @@
 
 1. 终端运行 `papernest acquire extension path`，记下显示的目录。
 2. Edge 打开 `edge://extensions`，打开"开发人员模式"，点"加载解压缩的扩展"，选上一步的目录。
-3. 终端运行 `papernest acquire extension pair`，记下**只显示一次**的配对令牌与端口。
+3. 在 PaperNest 设置 → 浏览器扩展里点“重新配对”（或终端运行 `papernest acquire extension pair`），记下**只显示一次**的配对令牌与端口。
 4. 在扩展的"选项"页粘贴令牌、确认端口，点"测试连接"。显示"已配对（软件未在等待）"即成功（接收端只在 `acquire assist` 运行期间监听）。
 
 选项页还可以切换取法（`download` 交给浏览器下载到下载目录的 `PaperNest/` 子文件夹（默认）/ `fetch` 后台直接取（实测带不上出版商会话，备用））、清除配对，以及授权扩展在其他出版商网站上工作。`download` 取法会等浏览器下完并确认是 PDF 才交给软件；下载失败的网页文件（.htm）留在 下载\PaperNest\，可自行删除（扩展不会读取或删除任何下载文件）。
