@@ -119,7 +119,7 @@ describe("设置 · 维护", () => {
     });
     renderSection("maintenance");
     const row = (await screen.findByText("2026-01-02 03:04")).closest("tr")!;
-    expect(within(row).getByText("delete")).toBeTruthy();
+    expect(within(row).getByText("删除")).toBeTruthy();
     await userEvent.click(within(row).getByRole("button", { name: "恢复" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("已存在同名文件，恢复会失败：", { exact: false });

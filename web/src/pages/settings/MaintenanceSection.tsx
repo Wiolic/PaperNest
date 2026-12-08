@@ -10,7 +10,7 @@ import { PlanApplyDialog } from "../../components/PlanApplyDialog";
 import { useToast } from "../../components/Toasts";
 import { downloadFromUrl } from "../../lib/download";
 import { formatDateTime } from "../../lib/format";
-import { SETTINGS_TEXT as T } from "../../text";
+import { SETTINGS_TEXT as T, trashOpLabel } from "../../text";
 import { errText, QueryBoundary, SettingsCard } from "./shared";
 
 export function MaintenanceSection() {
@@ -442,7 +442,7 @@ function Trash() {
                       ))}
                       {t.files.length > 3 && <span className="muted">…等 {t.files.length} 个文件</span>}
                     </td>
-                    <td>{t.operation}</td>
+                    <td>{trashOpLabel(t.operation)}</td>
                     <td>
                       <button type="button" onClick={() => setRestoring(t.trash_id)}>
                         {T.trashRestore}

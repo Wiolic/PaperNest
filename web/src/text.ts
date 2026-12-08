@@ -78,6 +78,28 @@ export const PLAN_KEY_LABELS: Record<string, string> = {
   warnings: "警告",
 };
 
+/** 回收区条目的"来源操作"（后端 operation 值）；未收录的原样显示，"-rollback" 后缀读作"（回滚）"。 */
+export const TRASH_OP_LABELS: Record<string, string> = {
+  delete: "删除",
+  "inbox-clear": "清理 inbox",
+  merge: "合并",
+  rename: "改名",
+  "rename-journal-abbr": "改期刊缩写",
+  "normalize-characterization": "规范化表征词",
+  regenerate: "重生成笔记",
+  ingest: "入库",
+  "ingest-inbox": "入库（清出 inbox）",
+  "si-bind": "绑定补充材料",
+  performance: "性能数据",
+};
+
+export function trashOpLabel(op: string): string {
+  const base = op.endsWith("-rollback") ? op.slice(0, -"-rollback".length) : op;
+  const label = TRASH_OP_LABELS[base];
+  if (label === undefined) return op;
+  return base === op ? label : `${label}（回滚）`;
+}
+
 export function planKeyLabel(key: string): string {
   return PLAN_KEY_LABELS[key] ?? key;
 }
