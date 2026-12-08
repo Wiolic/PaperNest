@@ -203,22 +203,27 @@ class Overview(BaseModel):
 
 ### 5.1 主题（`theme.css`）
 
-莫兰迪蓝（PLAN 体验清单）：
+2026-12-09 用户改定：版式与配色思路参照 Claude 的前端（暖米白纸色底、暖灰中性色、衬线标题、宽松留白、圆角卡片、细边框、克制阴影），强调色用**比原莫兰迪蓝更明亮的蓝**（取代 PLAN 体验清单的"蓝色莫兰迪"）。只做浅色，变量按以后可加深色的方式组织（颜色只经变量引用，组件里不写死色值）。
 
 | 变量 | 值 | 用途 |
 |---|---|---|
-| `--bg` | `#F4F1EC` | 页面背景 |
-| `--card` | `#E6E9E4` | 卡片、表格行悬停 |
-| `--primary` | `#5B7C99` | 主按钮、链接、选中态 |
-| `--primary-2` | `#7B93AB` | 次按钮、标签块边框 |
-| `--line` | `#C4D1DB` | 分隔线、输入框边框、标签块底色 |
-| `--ink` | `#2E3A44` | 正文 |
-| `--muted` | `#6B7680` | 次要文字 |
-| `--warn` | `#B5835A` | 警告（待审核、额度将满） |
-| `--danger` | `#A35D5D` | 删除、失败 |
-| `--ok` | `#6B8F71` | 成功 |
+| `--bg` | `#FAF9F5` | 页面背景（暖米白） |
+| `--sidebar` | `#F0EEE6` | 左侧导航底色 |
+| `--card` | `#FFFFFF` | 卡片、对话框、窗格、输入框底 |
+| `--card-hover` | `#F5F3EC` | 列表行、卡片悬停 |
+| `--primary` | `#2E6BD1` | 主按钮、链接、选中态、焦点环 |
+| `--primary-hover` | `#2459B3` | 主按钮悬停 |
+| `--primary-soft` | `#E8EFFB` | 选中导航项底、标签块底、信息条底 |
+| `--primary-2` | `#6F95D9` | 次要强调（标签块边框、进度条底轨上的已完成段以外的点缀） |
+| `--line` | `#E5E2D8` | 分隔线、卡片边框 |
+| `--line-strong` | `#D3CFC2` | 输入框边框、次按钮边框 |
+| `--ink` | `#1F1E1B` | 正文 |
+| `--muted` | `#6B6A63` | 次要文字 |
+| `--warn` | `#B26B1F` | 警告（待审核、额度将满） |
+| `--danger` | `#B54A3F` | 删除、失败 |
+| `--ok` | `#3F7D53` | 成功 |
 
-正文 14 px，行高 1.6；中文字体栈 `"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`；等宽 `Consolas, ui-monospace`。圆角 6 px；无阴影或极浅阴影。对比度：正文与背景 ≥ 4.5:1（`--ink` 在 `--bg` 上约 10:1，`--muted` 约 4.6:1）。
+字体：正文 14 px、行高 1.6，无衬线栈 `"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`；页面标题、卡片标题、窗格标题、对话框标题用衬线栈 `Georgia, "Source Han Serif SC", "Noto Serif SC", "Songti SC", "Microsoft YaHei UI", "PingFang SC", serif`（字重 600；西文走 Georgia，中文有思源宋体用之，否则回退雅黑——Windows 自带宋体在 14 px 粗体下发虚，不用）；等宽 `Consolas, ui-monospace`。圆角：卡片、对话框、窗格 12 px，按钮、输入框 8 px，标签块 6 px。阴影：卡片 `0 1px 2px rgba(31,30,27,.05)`，对话框与窗格 `0 8px 28px rgba(31,30,27,.12)`。主按钮实心 `--primary` 白字；次按钮白底 `--line-strong` 边框；危险按钮 `--danger`。对比度：`--ink`/`--bg` ≥ 15:1，`--muted`/`--bg` ≥ 5:1，白字/`--primary` ≥ 4.5:1（测试比对变量值并计算这三项对比度）。
 
 ### 5.2 布局
 
@@ -424,7 +429,7 @@ class AssistLive(BaseModel):
 | 拖拽 PDF 入库 | 5.2 全局拖放、6.1、6.4 | 组件测试：drop 事件触发上传、非法扩展名列出；手工拖 2 个 PDF |
 | 课题说明/词表/顶刊名单可在界面里改 | 6.9 | 组件测试：diff 预览 → 确认调用 `apply=true`；422 行号高亮 |
 | 综述编辑时实时校验 `[[citekey]]` | 6.6 | 组件测试：输入停顿后调用 check、缺失项列出 |
-| 蓝色莫兰迪配色 | 5.1 | `theme.css` 变量值由测试比对 |
+| 配色（Claude 风格 + 明亮蓝，2026-12-09 改定） | 5.1 | `theme.css` 变量值与对比度由测试比对 |
 | 长任务有进度且可取消 | 3.4、6.10 | 组件测试：SSE 替身推 progress/status；点取消调用 cancel |
 
 ## 10. 测试
@@ -484,3 +489,26 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 | 6 | 架构档自验 + 用户在场验收（第 11 节） | 0–5 | Opus 主持 |
 
 每段按 `CLAUDE.md` 收尾；全量 pytest 同一时刻只跑一份（STATUS 8b 踩坑）。前端开发中只跑 `vitest` 相关文件与 `tsc`，收尾跑全量。规格没写清的按最保守做法继续，记进 STATUS"待架构档决定"。
+
+## 13. 第 6 段裁决（架构档，2026-12-10；STATUS"阶段 9 第 3–5 段"待定 1–4）
+
+### 13.1 补口（第 6 段派执行档做）
+
+| 项 | 做法 |
+|---|---|
+| 建库预览 | 新增 `POST /library/init/plan`（体同 `/library/init`），返回服务层已有的 `InitPlan`（`path`、`name`、`will_create`）；目标已有库时 409 `library_exists`。设置 → 文献库"新建库"先调它，对话框列 `will_create`，确认后再 `POST /library/init`。CLI、MCP 不加（建库只在 CLI `init` 与界面）。 |
+| 词表 422 行号 | `_validate_vocab` 捕获 `yaml.YAMLError` 时，有 `problem_mark` 则 `details.line = problem_mark.line + 1`（从 1 起）。结构性错误（未知键、Vocab 校验）不给行号。前端 `extractErrorLines` 已读 `details.line`，`message` 正则保留作兜底。 |
+| 节奏参数 | `AssistPlan` 加 `batch_limit: int`、`min_interval_seconds: int`、`today_remaining: int`；`AcquireStatus` 加 `batch_limit: int`、`min_interval_seconds: int`。值取自库配置 `[acquire]` 现有键，不新增配置键。前端改读这些字段，不再为此读 `GET /config/library`。 |
+| `POST /cite` 的 409 | 路由声明 `responses={409: {"model": ErrorBody}}`（`ErrorBody` 为现有统一错误体模型；没有则用 `app.py` 处理器输出的形状建一个），重导 `web/openapi.json`。 |
+
+### 13.2 接受现状（规格正文按此理解，不再改代码）
+
+- 综述"只生成 digest"：没有落盘接口，界面改为"新建空白综述"（命中篇目只在预览里看）。
+- 查新回溯只有起始日期（`DiscoverParams` 无结束日期）：6.7 的"起止日期"读作"起始日期"。
+- `CiteResult` 在 OpenAPI 里是任务结果 dict：保留 `lib/citeResult.ts` 手写宽松解析（唯一手写结构）；阶段 10 若给任务结果加判别联合再换生成类型。
+- `ScrollRestoration` 改为自写 `ScrollKeeper`（以 `location.key` 为键）；作者字段用 `authors`（无 `authors_full`）；维护类路由在 `/maintenance/...`；`IngestPlan` 只有一个 `llm_calls_estimate`；"包含非期刊材料" ↔ `skip_non_journal:false`；用量表无日期列，另加 `since` 筛选。
+- 窗格重生成发 `force:true, include_read:false`、性能数据 `force:false`，不加"强制覆盖"开关；合并方向"当前篇为 loser"；删除、清理 inbox 先 `confirm:false`，409 再弹确认；任务详情页的 `AssistPanel` 不放"结束本次"；`AssistParams`/`AcquireParams`/`DismissBody` 的缺省值在前端写死（后端改缺省值时同步，`test_openapi_snapshot` 会提示）。
+
+### 13.3 下载函数统一
+
+`lib/download.ts` 只留一个保存原语 `saveBlob(blob, filename)`（延迟释放 object URL）与 `downloadFromUrl(url, filename)`（取 Blob 后调 `saveBlob`）；维护节的导出下载改用 `downloadFromUrl`（传 `/api/v1/exports/<rel>`），不再各自取 Blob。
