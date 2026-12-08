@@ -108,3 +108,59 @@ export function pageTitle(pathname: string): string {
   const seg = "/" + (pathname.split("/")[1] ?? "");
   return PAGE_TITLES[seg] ?? UI_TEXT.appName;
 }
+
+export const COMMON_TEXT = {
+  loading: "加载中…",
+  noPdfSuffix: "其中有 PDF",
+} as const;
+
+export const OVERVIEW_TEXT = {
+  noKey: "未设置 LLM 密钥，入库与引文献不可用",
+  goSettings: "去设置",
+  cardPapers: "文献",
+  cardPapersSub: (withPdf: number) => `其中 ${withPdf} 篇有 PDF`,
+  cardInbox: "inbox 待处理",
+  cardReviews: "待审核",
+  cardKeywords: "关键词",
+  cardWanted: "待下载",
+  previewIngest: "预览入库",
+  recent: "最近新增",
+  noRecent: "还没有文献，先把 PDF 拖进来吧",
+  note: "笔记",
+  runningJobs: "运行中的任务",
+  moreJobs: (n: number) => `还有 ${n} 个`,
+  usageTitle: "近 7 天 LLM 用量",
+  usageNone: "近 7 天没有 LLM 调用",
+  usageTier: (tier: string, calls: number, tokens: number) => `${tier} ${calls} 次 / ${tokens} token`,
+  emptyLibrary: "文献库还是空的",
+} as const;
+
+export const JOBS_TEXT = {
+  colKind: "种类",
+  colStatus: "状态",
+  colProgress: "进度",
+  colCreated: "创建时间",
+  colDuration: "耗时",
+  filterLabel: "按状态筛选",
+  filterAll: "全部",
+  empty: "还没有任务",
+  emptyFiltered: "没有符合条件的任务",
+  params: "参数",
+  logs: "日志",
+  noLogs: "（暂无日志）",
+  backToLatest: "回到最新",
+  live: "实时状态",
+  result: "结果",
+  error: "错误",
+  errorDetails: "详细信息",
+  resume: "续跑",
+  resumed: (name: string) => `已开始续跑：${name}`,
+  back: "返回任务列表",
+  notFound: "找不到这个任务",
+} as const;
+
+export const WORD_TEXT = {
+  intro: "在 Word 里插入与重排引用的功能将在下一版本（阶段 10）提供。",
+  empty: "暂时还不能在这里使用 Word 功能",
+  action: "去文献库",
+} as const;

@@ -498,6 +498,131 @@ button:disabled {
   gap: 12px;
 }
 
+/* ---- 总览与任务页 ---- */
+.stat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.stat-card:hover {
+  border-color: var(--primary-2);
+}
+
+.stat-card .num {
+  font-size: 24px;
+  color: var(--primary);
+}
+
+.page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.paper-mini {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.status-tag {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid currentColor;
+  font-size: 12px;
+}
+
+.status-tag.queued,
+.status-tag.cancelled {
+  color: var(--muted);
+}
+
+.status-tag.running {
+  color: var(--primary);
+}
+
+.status-tag.succeeded {
+  color: var(--ok);
+}
+
+.status-tag.failed {
+  color: var(--danger);
+}
+
+.status-tag.interrupted {
+  color: var(--warn);
+}
+
+.jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.jobs-table th,
+.jobs-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.jobs-table tbody tr:hover {
+  background: var(--card);
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-chips button[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.log-box {
+  max-height: 320px;
+  overflow: auto;
+  font-family: var(--mono, Consolas, ui-monospace, monospace);
+  font-size: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  white-space: pre-wrap;
+}
+
+.log-wrap {
+  position: relative;
+}
+
+.log-wrap > button {
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+}
+
+details pre {
+  overflow: auto;
+  background: var(--card);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
