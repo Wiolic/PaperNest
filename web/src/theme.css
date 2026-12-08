@@ -1153,3 +1153,182 @@ button.small {
   min-width: 260px;
   font-family: var(--mono);
 }
+
+/* ---- 第 5 段：设置页 ---- */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.settings-toc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-toc a {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.settings-toc a:hover {
+  background: var(--card);
+}
+.settings-toc a.active {
+  background: var(--primary);
+  color: #fff;
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.settings-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-card h3,
+.settings-body h2 {
+  margin: 0;
+  font-size: 1.1em;
+}
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.settings-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.settings-table th,
+.settings-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.settings-table tr.missing {
+  color: var(--muted);
+}
+.tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tab-row button[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.profile-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.profile-split textarea {
+  min-height: 320px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.profile-preview {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  min-height: 320px;
+  overflow: auto;
+}
+.yaml-editor {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  height: 360px;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.yaml-gutter {
+  overflow: hidden;
+  min-width: 3em;
+  padding: 6px 6px 6px 8px;
+  text-align: right;
+  color: var(--muted);
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  user-select: none;
+}
+.yaml-gutter div,
+.yaml-bands div {
+  height: 20px;
+  line-height: 20px;
+}
+.yaml-gutter .hl {
+  color: #fff;
+  background: var(--danger);
+}
+.yaml-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.yaml-bands {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 6px 0;
+  pointer-events: none;
+}
+.yaml-bands .hl {
+  background: rgba(163, 93, 93, 0.18);
+}
+.yaml-body textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 8px;
+  margin: 0;
+  resize: none;
+  white-space: pre;
+  overflow: auto;
+  line-height: 20px;
+  font-family: inherit;
+  font-size: inherit;
+}
+.cfg-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+.cfg-field label {
+  min-width: 14em;
+  font-family: var(--mono);
+}
+.severity-error {
+  color: var(--danger);
+}
+.severity-warning {
+  color: var(--warn);
+}
+.severity-info {
+  color: var(--muted);
+}
+.password-input {
+  min-width: 22em;
+}
