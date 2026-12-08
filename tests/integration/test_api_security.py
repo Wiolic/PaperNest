@@ -112,3 +112,13 @@ def test_index_token_inserted_without_placeholder(anon: TestClient, web_dist: Pa
     text = anon.get("/").text
     assert f'content="{TOKEN}"' in text
     assert text.index("papernest-token") < text.index("</head>")
+
+
+def test_spa_routes_fall_back_to_index(anon: TestClient) -> None:
+    for path in ("/library", "/settings/key", "/ingest/review/abc", "/library/"):
+        resp = anon.get(path)
+        assert resp.status_code == 200, path
+        assert f'content="{TOKEN}"' in resp.text
+        assert resp.headers["cache-control"] == "no-store"
+    assert anon.get("/assets/missing.js").status_code == 404
+    assert anon.get("/favicon.ico").status_code == 404

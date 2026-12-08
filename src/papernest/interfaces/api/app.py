@@ -215,5 +215,25 @@ def create_app(
 
         app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
         app.add_api_route("/index.html", index, methods=["GET"], include_in_schema=False)
-        app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")
+        app.mount("/", _SpaStaticFiles(token, directory=WEB_DIST, html=True), name="web")
     return app
+
+
+class _SpaStaticFiles(StaticFiles):
+    """前端路由（/library、/settings/key …）刷新或直接打开时回退到 index.html。
+
+    只回退"像页面路由"的路径：不在 /api 下、末段不含点（带扩展名的缺失资源仍 404）。
+    """
+
+    def __init__(self, token: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._token = token
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as e:
+            last = path.rstrip("/").rsplit("/", 1)[-1]
+            if e.status_code != 404 or path.startswith("api") or "." in last:
+                raise
+            return HTMLResponse(_render_index(self._token), headers={"Cache-Control": "no-store"})
