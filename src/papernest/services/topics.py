@@ -321,13 +321,15 @@ def _build_save_plan(ctx: ServiceContext, name: str, markdown: str) -> TopicSave
     old = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n") if exists else None
     added = removed = 0
     diff: list[str] = []
-    if old is not None:
-        ud = list(
-            difflib.unified_diff(old.splitlines(), text.splitlines(), "旧", "新", lineterm="", n=1)
+    # 新文件也算一次 diff（旧内容为空，全部是新增），否则界面显示"新增 0 行"
+    ud = list(
+        difflib.unified_diff(
+            (old or "").splitlines(), text.splitlines(), "旧", "新", lineterm="", n=1
         )
-        added = sum(1 for ln in ud if ln.startswith("+") and not ln.startswith("+++"))
-        removed = sum(1 for ln in ud if ln.startswith("-") and not ln.startswith("---"))
-        diff = ud[:MAX_DIFF_LINES]
+    )
+    added = sum(1 for ln in ud if ln.startswith("+") and not ln.startswith("+++"))
+    removed = sum(1 for ln in ud if ln.startswith("-") and not ln.startswith("---"))
+    diff = ud[:MAX_DIFF_LINES]
     check = check_topic(ctx, text)
     warnings = [f"[[{c}]] 在库里找不到" for c in check.missing]
     if exists:

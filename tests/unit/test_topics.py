@@ -118,6 +118,15 @@ def test_topic_slug_rejects_too_long() -> None:
     assert ei.value.code == ErrorCode.INVALID_ARGUMENT
 
 
+def test_new_topic_save_plan_counts_all_lines_as_added(small_lib_path: Path) -> None:
+    ctx = open_ctx(small_lib_path)
+    plan = plan_save_topic(ctx, "全新综述", "# 标题\n\n正文一行\n")
+    assert not plan.exists
+    assert (plan.added_lines, plan.removed_lines) == (3, 0)
+    assert any(ln == "+# 标题" for ln in plan.diff)
+    assert not any("覆盖" in w for w in plan.warnings)
+
+
 def test_upload_filename_sanitized_and_no_overwrite(small_lib_path: Path) -> None:
     """主题名含路径分隔符时不得写到 topics/ 之外；已存在的综述不得被静默覆盖。"""
     ctx = open_ctx(small_lib_path)
