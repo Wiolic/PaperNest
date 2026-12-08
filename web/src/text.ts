@@ -100,6 +100,28 @@ export function trashOpLabel(op: string): string {
   return base === op ? label : `${label}（回滚）`;
 }
 
+/** 入库"跳过"原因 / 状态（后端 reason、台账结果、计划状态）的中文；未收录的原样显示。 */
+export const INGEST_SKIP_LABELS: Record<string, string> = {
+  ingested: "库里已有（已入库过）",
+  duplicate: "库里已有（重复）",
+  excluded: "已被排除",
+  pending_review: "已进审核队列，等待处理",
+  awaiting_review: "已进审核队列，等待处理",
+  in_progress: "已被另一个任务占用",
+  claimed: "已被另一个任务占用",
+  processed: "已处理过",
+  skipped: "已跳过",
+  error: "上次出错",
+  same_batch_duplicate: "本批里有相同文件",
+  limit: "超过本次数量上限",
+  non_journal: "非期刊材料",
+  already_ingested: "库里已有（已入库过）",
+};
+
+export function ingestSkipLabel(code: string): string {
+  return INGEST_SKIP_LABELS[code] ?? code;
+}
+
 export function planKeyLabel(key: string): string {
   return PLAN_KEY_LABELS[key] ?? key;
 }

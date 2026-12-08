@@ -215,6 +215,25 @@ describe("入库与审核页", () => {
       expect(within(summary).getByRole("link", { name: "查看任务详情" }).getAttribute("href")).toBe("/jobs/j9");
     });
 
+    it("跳过原因（无 detail）显示中文，未知原因回退原值", async () => {
+      api.on("POST", "/api/v1/ingest/plan", {
+        json: {
+          files: [
+            planFile("a.pdf"),
+            planFile("d.pdf", { status: "processed", reason: "duplicate" }),
+            planFile("n.pdf", { status: "skipped", reason: "weird_new" }),
+          ],
+          llm_calls_estimate: 1,
+          sources: [],
+        },
+      });
+      renderWithProviders(ui, { route: "/ingest" });
+      await userEvent.click(await screen.findByRole("button", { name: "预览入库" }));
+      const dlg = await screen.findByRole("dialog");
+      await within(dlg).findByText("d.pdf：库里已有（重复）");
+      expect(within(dlg).getByText("n.pdf：weird_new")).toBeTruthy();
+    });
+
     it("没有可处理文件时开始按钮禁用；预览失败显示服务端 message", async () => {
       api.on("POST", "/api/v1/ingest/plan", { json: { files: [planFile("x.pdf", { status: "skipped", reason: "dup" })], llm_calls_estimate: 0, sources: [] } });
       const first = renderWithProviders(ui, { route: "/ingest" });

@@ -6,7 +6,7 @@ import { ApiError } from "../api/errors";
 import { qk } from "../api/queries";
 import type { components } from "../api/schema";
 import type { JobStatusEvent } from "../api/sse";
-import { ERROR_TEXT, INGEST_TEXT, jobStatusLabel, UI_TEXT } from "../text";
+import { ERROR_TEXT, INGEST_TEXT, ingestSkipLabel, jobStatusLabel, UI_TEXT } from "../text";
 import { AsyncButton } from "./AsyncButton";
 import { CitekeyLink } from "./CitekeyLink";
 import { JobProgress } from "./JobProgress";
@@ -126,7 +126,7 @@ function PreviewDialog({ onClose, onStarted }: { onClose: () => void; onStarted:
               <ul className="file-list">
                 {skipped.map((f) => (
                   <li key={f.path}>
-                    {f.name}：{f.detail || f.reason || f.status}
+                    {f.name}：{f.detail || ingestSkipLabel(f.reason || f.status)}
                   </li>
                 ))}
               </ul>
@@ -224,7 +224,7 @@ function SummaryDialog({ event, jobId, onClose }: { event: JobStatusEvent; jobId
         <>
           <strong>{INGEST_TEXT.skippedHeading}</strong>
           <DetailList
-            lines={(r.skipped ?? []).map((x) => `${baseName(x)}：${x.detail || x.reason || ""}`)}
+            lines={(r.skipped ?? []).map((x) => `${baseName(x)}：${x.detail || ingestSkipLabel(x.reason ?? "")}`)}
             jobId={jobId}
             onClose={onClose}
           />
