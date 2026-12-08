@@ -8,7 +8,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { PlanApplyDialog } from "../../components/PlanApplyDialog";
 import { useToast } from "../../components/Toasts";
-import { saveBlob } from "../../lib/download";
+import { downloadFromUrl } from "../../lib/download";
 import { formatDateTime } from "../../lib/format";
 import { SETTINGS_TEXT as T } from "../../text";
 import { errText, QueryBoundary, SettingsCard } from "./shared";
@@ -316,10 +316,8 @@ function Exports() {
 
   const download = async (rel: string) => {
     try {
-      const blob = await unwrap(
-        client.GET("/api/v1/exports/{path}", { params: { path: { path: rel } }, parseAs: "blob" }),
-      );
-      saveBlob(blob as Blob, rel.split("/").pop() ?? rel);
+      const url = "/api/v1/exports/" + rel.split("/").map(encodeURIComponent).join("/");
+      await downloadFromUrl(url, rel.split("/").pop() ?? rel);
     } catch (e) {
       setError(errText(e));
     }

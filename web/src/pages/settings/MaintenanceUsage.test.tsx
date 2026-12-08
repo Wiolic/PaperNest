@@ -1,11 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveBlob } from "../../lib/download";
+import { downloadFromUrl } from "../../lib/download";
 import { errorResponse, FakeApi } from "../../test/fakeApi";
 import { renderSection } from "./testUtil";
 
-vi.mock("../../lib/download", () => ({ saveBlob: vi.fn() }));
+vi.mock("../../lib/download", () => ({ downloadFromUrl: vi.fn() }));
 
 const M = "/api/v1/maintenance";
 
@@ -13,7 +13,7 @@ describe("设置 · 维护", () => {
   const api = new FakeApi();
   beforeEach(() => {
     api.install();
-    vi.mocked(saveBlob).mockClear();
+    vi.mocked(downloadFromUrl).mockClear();
     api.on("GET", `${M}/trash`, { json: [] });
   });
   afterEach(() => {
@@ -132,7 +132,6 @@ describe("设置 · 维护", () => {
     api.on("POST", "/api/v1/exports/{kind}", {
       json: { kind: "bib", applied: true, paths: ["exports/library.bib"] },
     });
-    api.on("GET", "/api/v1/exports/{path}", { json: { x: 1 } });
     renderSection("maintenance");
     await screen.findByText("批量导出");
     await userEvent.type(screen.getByLabelText("文件名（可空，不含扩展名）"), "mine");
@@ -140,9 +139,8 @@ describe("设置 · 维护", () => {
     await screen.findByText("exports/library.bib");
     expect(api.calls("POST", "/api/v1/exports/bib")[0]!.body).toMatchObject({ name: "mine" });
     await userEvent.click(screen.getByRole("button", { name: "下载" }));
-    await waitFor(() => expect(saveBlob).toHaveBeenCalled());
-    expect(api.calls("GET", "/api/v1/exports/library.bib")).toHaveLength(1);
-    expect(vi.mocked(saveBlob).mock.calls[0]![1]).toBe("library.bib");
+    await waitFor(() => expect(downloadFromUrl).toHaveBeenCalled());
+    expect(vi.mocked(downloadFromUrl).mock.calls[0]).toEqual(["/api/v1/exports/library.bib", "library.bib"]);
   });
 
   it("导出到文件夹：必须填目录；预览 → 确认 → 显示导出目录", async () => {
