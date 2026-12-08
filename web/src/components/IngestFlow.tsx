@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { client, unwrap } from "../api/client";
@@ -146,10 +147,43 @@ interface Report {
   ingested?: { citekey: string }[];
   duplicates?: unknown[];
   review?: unknown[];
-  errors?: unknown[];
+  errors?: { source?: string; path?: string; message?: string }[];
+  skipped?: { source?: string; path?: string; reason?: string; detail?: string }[];
 }
 
-function SummaryDialog({ event, onClose }: { event: JobStatusEvent; onClose: () => void }) {
+const SHOW_MAX = 20;
+
+const baseName = (x: { source?: string; path?: string }): string => {
+  const raw = x.source || x.path || "";
+  return raw.split(/[\/]/).pop() || raw;
+};
+
+function DetailList({ lines, jobId, onClose }: { lines: string[]; jobId: string | null; onClose: () => void }) {
+  if (lines.length === 0) return null;
+  const more = lines.length - SHOW_MAX;
+  return (
+    <>
+      <ul className="file-list">
+        {lines.slice(0, SHOW_MAX).map((t, i) => (
+          <li key={i}>{t}</li>
+        ))}
+      </ul>
+      {more > 0 &&
+        (jobId ? (
+          <p className="muted">
+            {INGEST_TEXT.moreItems(more)}{" "}
+            <Link to={`/jobs/${encodeURIComponent(jobId)}`} onClick={onClose}>
+              {INGEST_TEXT.viewJobDetail}
+            </Link>
+          </p>
+        ) : (
+          <p className="muted">{INGEST_TEXT.moreItems(more)}</p>
+        ))}
+    </>
+  );
+}
+
+function SummaryDialog({ event, jobId, onClose }: { event: JobStatusEvent; jobId: string | null; onClose: () => void }) {
   const r = (event.result && typeof event.result === "object" ? event.result : {}) as Report;
   const ingested = r.ingested ?? [];
   const errMsg =
@@ -176,6 +210,26 @@ function SummaryDialog({ event, onClose }: { event: JobStatusEvent; onClose: () 
         {INGEST_TEXT.summaryIngested(ingested.length)}；{INGEST_TEXT.summaryDuplicates((r.duplicates ?? []).length)}；
         {INGEST_TEXT.summaryReview((r.review ?? []).length)}；{INGEST_TEXT.summaryErrors((r.errors ?? []).length)}
       </p>
+      {(r.errors ?? []).length > 0 && (
+        <>
+          <strong>{INGEST_TEXT.errorsHeading}</strong>
+          <DetailList
+            lines={(r.errors ?? []).map((x) => `${baseName(x)}：${x.message ?? ""}`)}
+            jobId={jobId}
+            onClose={onClose}
+          />
+        </>
+      )}
+      {(r.skipped ?? []).length > 0 && (
+        <>
+          <strong>{INGEST_TEXT.skippedHeading}</strong>
+          <DetailList
+            lines={(r.skipped ?? []).map((x) => `${baseName(x)}：${x.detail || x.reason || ""}`)}
+            jobId={jobId}
+            onClose={onClose}
+          />
+        </>
+      )}
       {ingested.length > 0 && (
         <ul className="file-list">
           {ingested.map((it) => (
@@ -210,7 +264,7 @@ export function useIngestFlow({ showProgress = true }: { showProgress?: boolean 
         </div>
       )}
       {previewing && <PreviewDialog onClose={() => setPreviewing(false)} onStarted={setJobId} />}
-      {summary && <SummaryDialog event={summary} onClose={() => setSummary(null)} />}
+      {summary && <SummaryDialog event={summary} jobId={jobId} onClose={() => setSummary(null)} />}
     </>
   );
   return { openPreview: () => setPreviewing(true), node };

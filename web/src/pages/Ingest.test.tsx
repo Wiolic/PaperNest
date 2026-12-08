@@ -190,6 +190,31 @@ describe("入库与审核页", () => {
       await screen.findByRole("heading", { name: "标题 smith2020" });
     });
 
+    it("入库结果列出出错与跳过（各最多 20 条），多了链到任务详情", async () => {
+      api.on("POST", "/api/v1/ingest/plan", { json: { files: [planFile("a.pdf")], llm_calls_estimate: 1, sources: [] } });
+      api.on("POST", "/api/v1/ingest", { status: 202, json: { job_id: "j9" } });
+      renderWithProviders(ui, { route: "/ingest" });
+      await userEvent.click(await screen.findByRole("button", { name: "预览入库" }));
+      const dlg = await screen.findByRole("dialog");
+      await userEvent.click(await within(dlg).findByRole("button", { name: "开始入库" }));
+      await screen.findByRole("progressbar");
+      const errors = Array.from({ length: 22 }, (_, i) => ({ source: `inbox/e${i}.pdf`, path: `x/e${i}.pdf`, code: "x", message: `坏了 ${i}` }));
+      act(() =>
+        FakeEventSource.last().emit("status", {
+          status: "succeeded",
+          result: { ingested: [], duplicates: [], review: [], errors, skipped: [{ source: "s.pdf", path: "s.pdf", reason: "dup", detail: "已入库过" }] },
+          error: null,
+        }),
+      );
+      const summary = await screen.findByRole("dialog", { name: "入库结果" });
+      expect(within(summary).getByText("e0.pdf：坏了 0")).toBeTruthy();
+      expect(within(summary).getByText("e19.pdf：坏了 19")).toBeTruthy();
+      expect(within(summary).queryByText("e20.pdf：坏了 20")).toBeNull();
+      expect(within(summary).getByText("s.pdf：已入库过")).toBeTruthy();
+      expect(within(summary).getByText(/还有 2 条，见任务详情/)).toBeTruthy();
+      expect(within(summary).getByRole("link", { name: "查看任务详情" }).getAttribute("href")).toBe("/jobs/j9");
+    });
+
     it("没有可处理文件时开始按钮禁用；预览失败显示服务端 message", async () => {
       api.on("POST", "/api/v1/ingest/plan", { json: { files: [planFile("x.pdf", { status: "skipped", reason: "dup" })], llm_calls_estimate: 0, sources: [] } });
       const first = renderWithProviders(ui, { route: "/ingest" });
