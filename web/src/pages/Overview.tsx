@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { client, unwrap } from "../api/client";
 import { ApiError } from "../api/errors";
 import { qk } from "../api/queries";
@@ -7,7 +7,9 @@ import type { components } from "../api/schema";
 import { DropZone } from "../components/DropZone";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { useIngestFlow } from "../components/IngestFlow";
 import { JobProgress } from "../components/JobProgress";
+import { PaperCard } from "../components/PaperCard";
 import { COMMON_TEXT, ERROR_TEXT, OVERVIEW_TEXT } from "../text";
 
 type Overview = components["schemas"]["Overview"];
@@ -38,8 +40,8 @@ function StatCard({ to, label, value, sub }: { to: string; label: string; value:
 }
 
 export default function OverviewPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
+  // 与 /ingest 同一套预览入库流程；运行中的任务下面已列出，这里不重复画进度条
+  const ingest = useIngestFlow({ showProgress: false });
   const ov = useQuery({
     queryKey: [...qk.overview],
     queryFn: () => unwrap(client.GET("/api/v1/overview")),
@@ -50,12 +52,6 @@ export default function OverviewPage() {
     queryFn: () =>
       unwrap(client.GET("/api/v1/jobs", { params: { query: { status: ["running", "queued"] } } })),
   });
-
-  const noteLink = (citekey: string) => {
-    const p = new URLSearchParams(location.search);
-    p.set("open", citekey);
-    return { pathname: location.pathname, search: `?${p.toString()}` };
-  };
 
   if (ov.isPending) return <div className="muted">{COMMON_TEXT.loading}</div>;
   if (ov.isError) {
@@ -89,12 +85,12 @@ export default function OverviewPage() {
 
       <div className="page-stack">
         <DropZone large />
-        {/* 入库流程属第 3 段页面；这里先跳转到 /ingest */}
         <div>
-          <button type="button" disabled={d.inbox_files === 0} onClick={() => navigate("/ingest")}>
+          <button type="button" disabled={d.inbox_files === 0} onClick={ingest.openPreview}>
             {OVERVIEW_TEXT.previewIngest}
           </button>
         </div>
+        {ingest.node}
       </div>
 
       <section>
@@ -102,17 +98,7 @@ export default function OverviewPage() {
         {d.recent.length === 0 ? (
           <EmptyState text={OVERVIEW_TEXT.noRecent} />
         ) : (
-          d.recent.map((p) => (
-            <div key={p.citekey} className="paper-mini">
-              <div>
-                <div>{p.title}</div>
-                <div className="muted">
-                  {[p.journal, p.year, p.citekey].filter((x) => x !== null && x !== "").join(" · ")}
-                </div>
-              </div>
-              <Link to={noteLink(p.citekey)}>{OVERVIEW_TEXT.note}</Link>
-            </div>
-          ))
+          d.recent.map((p) => <PaperCard key={p.citekey} paper={p} compact />)
         )}
       </section>
 
