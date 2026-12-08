@@ -13,6 +13,7 @@ from papernest.core.errors import PaperNestError
 from papernest.core.models import CITEKEY_RE, Note, PerformanceRow, is_valid_doi
 from papernest.core.note_io import read_note
 from papernest.core.textsim import find_similar_titles
+from papernest.core.wikilinks import finditer_outside_code
 from papernest.services.context import ServiceContext
 
 Severity = Literal["error", "warning", "info"]
@@ -238,7 +239,7 @@ def check(ctx: ServiceContext) -> DoctorReport:
             text = p.read_text(encoding="utf-8-sig", errors="replace")
             refs = {
                 r
-                for r in (m.group(1).strip() for m in _TOPIC_REF_RE.finditer(text))
+                for r in (m.group(1).strip() for m in finditer_outside_code(_TOPIC_REF_RE, text))
                 if CITEKEY_RE.fullmatch(r) and r not in key_set
             }
             if refs:

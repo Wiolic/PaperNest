@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { maskCode } from "../lib/maskCode";
 import { CitekeyLink } from "./CitekeyLink";
 
 /** `[[citekey]]` 的匹配：与服务端 topics.check 一致，取方括号内去空白的整串。 */
@@ -9,10 +10,16 @@ const CITE_HREF = "#pn-cite=";
 
 /** 把 `[[ck]]` 换成指向内部锚点的 Markdown 链接，再由 `a` 渲染器变成 CitekeyLink。 */
 export function linkifyCitekeys(text: string): string {
-  return text.replace(WIKILINK, (_m, ck: string) => {
-    const key = ck.trim();
-    return `[${key}](${CITE_HREF}${encodeURIComponent(key)})`;
-  });
+  // 在"遮掉代码"的副本上找位置，再按位置改原文：代码里的 [[…]] 原样保留
+  const masked = maskCode(text);
+  let out = "";
+  let pos = 0;
+  for (const m of masked.matchAll(WIKILINK)) {
+    const key = m[1]!.trim();
+    out += text.slice(pos, m.index) + `[${key}](${CITE_HREF}${encodeURIComponent(key)})`;
+    pos = m.index + m[0].length;
+  }
+  return out + text.slice(pos);
 }
 
 interface Props {

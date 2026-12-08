@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.wikilinks import finditer_outside_code
 
 BODY_FONT = "微软雅黑"
 BODY_SIZE_PT = 10.5
@@ -243,7 +244,7 @@ def _add_runs(paragraph: Any, text: str, *, bold_all: bool = False, quote: bool 
     def emit(chunk: str, bold: bool) -> None:
         nonlocal cites
         pos = 0
-        for m in _CITE_RE.finditer(chunk):
+        for m in finditer_outside_code(_CITE_RE, chunk):
             plain(chunk[pos : m.start()], bold)
             r = paragraph.add_run(f"[[{m.group(1).strip()}]]")
             r.italic = True
@@ -280,7 +281,7 @@ def _hr(paragraph: Any) -> None:
 
 def _extract_citekeys(markdown: str) -> list[str]:
     seen: list[str] = []
-    for m in _CITE_RE.finditer(markdown):
+    for m in finditer_outside_code(_CITE_RE, markdown):
         ck = m.group(1).strip()
         if ck not in seen:
             seen.append(ck)

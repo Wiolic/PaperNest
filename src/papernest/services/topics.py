@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.note_io import read_note
 from papernest.core.textsim import find_similar_titles
+from papernest.core.wikilinks import finditer_outside_code
 from papernest.prompts import topic_draft
 from papernest.prompts.topic_draft import DigestPaper, TopicDraft
 from papernest.services import topics_docx
@@ -283,7 +284,7 @@ class TopicCheck(BaseModel):
 def check_topic(ctx: ServiceContext, markdown: str) -> TopicCheck:
     """`[[citekey]]` 是否都在库里。找不到的只告警，不阻止保存。"""
     seen: list[str] = []
-    for m in _WIKILINK_RE.finditer(markdown):
+    for m in finditer_outside_code(_WIKILINK_RE, markdown):
         ck = m.group(1).strip()
         if ck not in seen:
             seen.append(ck)
@@ -393,7 +394,7 @@ def list_topics(ctx: ServiceContext) -> list[TopicInfo]:
         if p.name.startswith("."):
             continue
         text = p.read_bytes().decode("utf-8-sig", errors="replace")
-        refs = {m.group(1).strip() for m in _WIKILINK_RE.finditer(text)}
+        refs = {m.group(1).strip() for m in finditer_outside_code(_WIKILINK_RE, text)}
         st = p.stat()
         out.append(
             TopicInfo(

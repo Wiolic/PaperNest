@@ -10,6 +10,8 @@ function LocationProbe() {
   return <div data-testid="loc">{loc.pathname + loc.search}</div>;
 }
 
+const NL = String.fromCharCode(10);
+
 describe("MarkdownView", () => {
   it("外部链接新标签页打开，不渲染原始 HTML", () => {
     renderWithProviders(<MarkdownView text={"[x](https://example.org) <b>raw</b>"} />);
@@ -17,6 +19,22 @@ describe("MarkdownView", () => {
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     expect(document.querySelector("b")).toBeNull();
+  });
+
+  it("linkifyCitekeys 跳过行内代码与围栏代码块，正常引用照换", () => {
+    const text = ["`[[citekey]]` 与 [[a2020]]", "", "```", "[[in-fence]]", "```", "", "~~~", "[[tilde]]", "~~~", "尾 ``[[x]]`` [[b2021]]"].join(NL);
+    const out = linkifyCitekeys(text);
+    expect(out).toContain("`[[citekey]]`");
+    expect(out).toContain("[a2020](#pn-cite=a2020)");
+    expect(out).toContain("[[in-fence]]");
+    expect(out).toContain("[[tilde]]");
+    expect(out).toContain("``[[x]]``");
+    expect(out).toContain("[b2021](#pn-cite=b2021)");
+  });
+
+  it("行内代码里的 [[citekey]] 渲染成 code，不变成链接", () => {
+    renderWithProviders(<MarkdownView text="`[[citekey]]` 引用" citekeyLinks />);
+    expect(document.querySelector("code")!.textContent).toBe("[[citekey]]");
   });
 
   it("linkifyCitekeys 只换双方括号", () => {

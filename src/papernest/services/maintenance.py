@@ -34,6 +34,7 @@ from papernest.core.models import Note, is_valid_doi
 from papernest.core.note_io import dump_note, read_note
 from papernest.core.state import LedgerEntry
 from papernest.core.vocab import Vocab
+from papernest.core.wikilinks import finditer_outside_code
 from papernest.services import doctor, si_pairing
 from papernest.services.context import ServiceContext
 from papernest.services.papers import PaperSelection, select_papers
@@ -84,7 +85,7 @@ def rewrite_wikilinks(text: str, mapping: Mapping[str, str]) -> str:
 
 
 def wikilink_targets(text: str) -> set[str]:
-    return {m.group(1).strip() for m in _WIKILINK_RE.finditer(text)}
+    return {m.group(1).strip() for m in finditer_outside_code(_WIKILINK_RE, text)}
 
 
 def load_notes(ctx: ServiceContext) -> tuple[dict[str, Note], list[str]]:
