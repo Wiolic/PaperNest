@@ -32,7 +32,8 @@
 - **阶段 9 第 0、1 段**（2026-12-08，架构档指挥执行子代理）：扩展确认下载结果；后端补口 7 条路由、任务快照、AssistLive、OpenAPI 导出，见「阶段 9 第 0–1 段」。
 - **阶段 9 第 2 段**（2026-12-09，架构档指挥执行子代理）：`GET /jobs` status 多值；前端依赖、类型生成、api 层、主题与公共组件、总览/任务/Word 页、CI web 矩阵，见「阶段 9 第 2 段」。
 - **阶段 9 第 3、4、5 段**（2026-12-10，架构档指挥三个执行子代理各用 worktree 并行）：文献库、阅读窗格、入库与审核；引文献、综述、查新与下载（ExtensionCard、AssistPanel）；设置全部各节。三段均已合入 main，见「阶段 9 第 3–5 段」。
-- **下一步**：阶段 9 第 6 段（架构档自验 + 用户在场验收，规格 09 第 11 节）。
+- **阶段 9 第 6 段前半**（2026-12-09，架构档自验 + 子代理修复）：待定 1–4 已裁决（规格 09 第 13 节）并补口；界面按用户要求改为 Claude 风格 + 明亮蓝；自验发现 10 处问题已修；截图在 `docs/screens/`。见「阶段 9 第 6 段」。
+- **下一步**：阶段 9 第 6 段后半——用户在场验收（规格 09 第 11 节 1–6 步）。
 
 ## 待用户决定
 
@@ -80,6 +81,45 @@
 
 ## 记录
 
+### 阶段 9 第 6 段（架构档主持，2026-12-09）
+
+**裁决待定 1–4**（写进规格 09 第 13 节）：补 `POST /library/init/plan`、词表 YAML 语法错误带 `details.line`、`AssistPlan`/`AcquireStatus` 带 `batch_limit`/`min_interval_seconds`（`AssistPlan` 另有 `today_remaining`）、`POST /cite` 声明 409（新建 `ErrorBody`）；其余（无 digest 落盘、回溯无结束日期、`CiteResult` 手写解析、`ScrollKeeper`、窗格操作的固定参数等）接受现状；`lib/download.ts` 统一为 `saveBlob` + `downloadFromUrl`。提交 `2227989`、`18b07f4`。
+
+**界面改版**（用户会中要求）：参照 Claude 的前端（暖米白 `#FAF9F5` 底、白卡片、细边框、衬线标题、克制阴影），强调色改为明亮蓝 `#2E6BD1`，不做深色模式。规格 5.1、PLAN 体验清单已改。`8f51860`（主题）、`c576426`（衬线栈改为 Georgia 打头、中文回退雅黑——Windows 自带宋体 14 px 粗体发虚，西文字形也难看）、`548f8c8`（表单控件、卡片按钮对齐）。
+
+**架构档自验**（`library_small` 临时副本 + `serve` + 内置浏览器，1920×1080 与 1280×800；为免误触真实 LLM，副本的 `llm.base_url` 经界面改为 `http://127.0.0.1:9`——系统凭据库里有用户真实密钥）。第 9 节体验清单：
+- [x] 阅读窗格滑入（200 ms 过渡，宽 760 px）、点遮罩关闭、Esc 关闭、换篇不重播
+- [x] 开关窗格、删除一篇后滚动位置不变（`scrollTop` 300 → 300），删除后窗格关闭、计数 12→11
+- [x] 卡片密度：1080p 一屏 9 张（改版后 89 px/张；改版前 106 px、8 张）；无 PDF 时"无PDF"禁用
+- [x] "共 N 篇符合条件（库内 M 篇）"随筛选变化；筛选从 URL 还原
+- [x] 拖放：2 个 PDF 放入、`.txt` 被列出拒绝
+- [x] 设置 diff → 确认（库配置、综述保存）；词表 422 高亮行号；回收区恢复
+- [x] 综述实时校验：缺失 citekey 列出
+- [x] 任务进度与取消：排队→运行可见、取消 0.5 秒生效、顶栏任务数即时更新
+- [x] 入库、引文献只验到"预览 + 任务发起"（入库用无效 PDF，结果"出错 2"）；综述只建空白主题
+- [ ] 协助下载：样例库待下载清单为空，留到用户在场第 4 步
+- [ ] 查新预估：样例领域在 OpenAlex 上解析虚构期刊，一分多钟未返回（同步联网），未改；真实库阶段 8 可用
+
+**自验发现并修复**：
+1. 刷新或直接打开前端路由 404 → `_SpaStaticFiles` 回退 index（`376564d`）。
+2. SSE 只在终态推 `status`，引文献页一直"排队中" → `progress` 帧带 `status`（`47529d1`）。
+3. LLM 重试退避期间取消无效、30 秒后以 failed 结束 → `adapters/base.py` 的 `cancel_check` ContextVar，退避每秒查一次（`53c00bb`）。
+4. SSE `?token=` 进访问日志 → `uvicorn.access` 过滤器抹成 `REDACTED`（`989bc48`）。
+5. 入库结果只有计数 → 列出错与跳过明细（`80a6465`）。
+6. 预览对话框显示英文键 → 中文名映射（`70e8739`）。
+7. 发起任务后顶栏任务数最多晚 15 秒 → `apiFetch` 收到 202 统一失效（`b5ed908`）。
+8. 新建综述首次保存 diff 为 0 行 → 以空串为旧内容（`7489356`）。
+9. 回收区来源操作显示 `delete` → 中文（`65e9161`）。
+10. 表单控件、卡片按钮未对齐（`548f8c8`）。
+
+检查：pytest 1855 passed、1 skipped；ruff、pyright 无报错；web typecheck、vitest 36 文件 277 条通过。文档：README 重写、CHANGELOG 补齐阶段 2–9、ARCHITECTURE 第 5/7 节补取消钩子与日志脱敏、SPA 回退。
+
+**保守取舍（已接受）**：`cancel_check` 不进线程池，入库这类并发调用路径在下一检查点才响应取消；前台 CLI `ConsoleJob` 未接该钩子。`AssistPlan` 新字段带缺省值 0。入库跳过项的原因显示服务端 `detail`/`reason` 原文。`-rollback` 来源显示为"（回滚）"。
+
+**小问题（未改，记录）**：综述预览里不存在的 `[[citekey]]` 与存在的同样渲染为链接（状态条已报警）；词表 YAML 错误信息是 PyYAML 英文原文；入库任务不写日志行（结果里有明细）。
+
+**备份**：真实库 `state.db` 已备份到 `D:\Dev\papernest-backup\state-before-stage9-acceptance-20261209.db`（SQLite backup API，只读打开源库）。
+
 ### 阶段 9 第 3–5 段（架构档指挥执行子代理，2026-12-10）
 
 先在 main 上加三段共用件 `dd2b477`（`MarkdownView`（`citekeyLinks` 把 `[[ck]]` 渲染成开窗格链接）、`CitekeyLink`、`lib/openPaper.ts` 的 `useOpenPaper/useClosePaper`），再派三个 Sonnet 子代理各用 worktree 并行，架构档审阅后在各分支提交、`--no-ff` 合入：
@@ -93,7 +133,7 @@
 - `isolation: worktree` 建出的 worktree 落在旧基线 `e03203a`（不是 main HEAD），三个子代理都先 `git merge --ff-only main` 才开工。下次派 worktree 子代理时在提示里写明"先确认 HEAD 是 main 最新，否则快进"。
 - 共享文件只在末尾追加的约定仍会冲突：git 把各方共有的最后一行（`} as const;`、`}`）算作公共尾部，两边都保留后要手补闭合行，合并后务必先跑 typecheck。
 
-**待架构档决定**（执行档按保守做法已实现，第 6 段自验时一并看）：
+**待架构档决定**（执行档按保守做法已实现）——**已裁决**（第 6 段，见规格 09 第 13 节与「阶段 9 第 6 段」）：
 1. 后端缺口：`/library/init` 无预览接口（前端就地拼说明；建议补 `POST /library/init/plan`）；词表 422 行号只在 `message` 文字里（前端正则提取；建议 `details.line`）；`AssistPlan`/`AcquireStatus` 不含 `batch_limit`、`min_interval_seconds`（前端读 `GET /config/library`，读不到不显示）；综述"只生成 digest"无落盘接口（改为"新建空白综述"）；`DiscoverParams` 无结束日期（回溯只给起始日期）；`POST /cite` 的 409 不在 OpenAPI 里；`CiteResult` 在 OpenAPI 里只是 dict（`lib/citeResult.ts` 手写宽松解析，唯一手写结构）。
 2. 规格与实际不符：`ScrollRestoration` 管不到 `.main` 滚动容器，改用自写 `ScrollKeeper`（以 `location.key` 为键）；`PaperDetail` 无 `authors_full`，用 `authors`；维护类路由实际在 `/maintenance/...` 下；`IngestPlan` 只有一个 `llm_calls_estimate`（不分档）；入库"包含非期刊材料"映射为 `skip_non_journal:false`；用量表无日期列（`UsageSummaryRow` 不分日），另加 `since` 筛选。
 3. 界面取舍：窗格里重生成发 `force:true, include_read:false`（已读仍跳过）、性能数据 `force:false`，没有强制覆盖开关，要不要加；合并方向"当前篇为 loser"；删除/清理 inbox 先 `confirm:false`，409 再弹确认；任务详情页的 AssistPanel 不放"结束本次"（页面自带取消）；生成类型把有缺省值的请求字段标为必填，`AssistParams`/`AcquireParams`/`DismissBody` 的缺省值在前端写死，后端改缺省值需同步。
