@@ -14,12 +14,12 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from datetime import date
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import PaperRow
-from papernest.core.names import ris_author
 from papernest.core.note_io import dump_note, read_note
 from papernest.services.context import ServiceContext
 from papernest.services.papers import PaperSelection, select_papers
@@ -79,13 +79,98 @@ def bib_escape(s: str) -> str:
     return "".join(_BIB_ESCAPES.get(c, c) for c in s)
 
 
-def _bib_type(entry_type: str) -> str:
-    # EntryType 里没有会议论文，所以不会产出 @inproceedings
-    if entry_type in ("article", "review"):
-        return "article"
-    if entry_type == "book":
-        return "book"
-    return "misc"
+# 规格 10 第 0.1 节映射表：entry_type → (BibTeX 类型, 出处字段名)；未知值按 article 处理
+_BIB_MAP = {
+    "article": ("article", "journal"),
+    "review": ("article", "journal"),
+    "conference": ("inproceedings", "booktitle"),
+    "preprint": ("misc", "howpublished"),
+    "chapter": ("incollection", "booktitle"),
+    "book": ("book", "publisher"),
+    "thesis": ("phdthesis", "school"),
+    "other": ("misc", "howpublished"),
+}
+# entry_type → (RIS TY, 出处标签)
+_RIS_MAP = {
+    "article": ("JOUR", "JO"),
+    "review": ("JOUR", "JO"),
+    "conference": ("CPAPER", "T2"),
+    "preprint": ("UNPB", "T2"),
+    "chapter": ("CHAP", "T2"),
+    "book": ("BOOK", "PB"),
+    "thesis": ("THES", "PB"),
+    "other": ("GEN", "T2"),
+}
+
+
+# ---- 作者姓名拆分（RIS 用；Word 引用渲染复用） ----
+
+
+class CslName(TypedDict):
+    """CSL-JSON 姓名；`literal` 与 family/given 互斥。"""
+
+    family: NotRequired[str]
+    given: NotRequired[str]
+    suffix: NotRequired[str]
+    literal: NotRequired[str]
+
+
+# 姓前的小写助词；"Ben Yehuda" 这类首字母大写的复姓无法判断，不处理。
+_PARTICLES = frozenset(
+    {"van", "von", "der", "den", "de", "del", "della", "di", "da", "du", "la", "le"}
+    | {"dos", "das", "ten", "ter", "bin", "al"}
+)
+_NAME_SUFFIXES = frozenset({"jr.", "sr.", "ii", "iii", "iv"})
+_ORG_RE = re.compile(
+    r"\b(and|university|consortium|group|institute|laboratory|collaboration)\b", re.IGNORECASE
+)
+
+
+def _has_cjk(s: str) -> bool:
+    for c in s:
+        if unicodedata.name(c, "").startswith(("CJK", "HIRAGANA", "KATAKANA", "HANGUL")):
+            return True
+    return False
+
+
+def split_person_name(full: str) -> CslName:
+    """把"名 姓"全名串拆成 CSL 姓名（DATA_MODEL 3.2 只存显示串，没有结构化姓名）。
+
+    为什么用启发式：EndNote 实测把 `AU  - Junhua Wang` 导成姓 "Junhua"，所以取末词为姓，
+    向前并入小写助词；中文、单词、机构名无法可靠拆分，整串作 literal。已含逗号的按
+    "姓, 名" 理解。
+    """
+    name = " ".join(full.split())
+    if "," in name:
+        family, _, rest = name.partition(",")
+        parts = [p.strip() for p in rest.split(",")]
+        out: CslName = {"family": family.strip(), "given": parts[0]}
+        if len(parts) > 1 and parts[1]:
+            out["suffix"] = parts[1]
+        return out
+    if _has_cjk(name) or _ORG_RE.search(name):
+        return {"literal": name}
+    tokens = name.split()
+    suffix = ""
+    if len(tokens) >= 2 and tokens[-1].lower() in _NAME_SUFFIXES:
+        suffix = tokens.pop()
+    if len(tokens) < 2:
+        return {"literal": name}
+    start = len(tokens) - 1
+    while start > 1 and tokens[start - 1] in _PARTICLES:
+        start -= 1
+    result: CslName = {"family": " ".join(tokens[start:]), "given": " ".join(tokens[:start])}
+    if suffix:
+        result["suffix"] = suffix
+    return result
+
+
+def ris_author(full: str) -> str:
+    n = split_person_name(full)
+    if "literal" in n:
+        return n["literal"]
+    out = f"{n.get('family', '')}, {n.get('given', '')}"
+    return f"{out}, {n['suffix']}" if "suffix" in n else out
 
 
 def _bib_author(name: str) -> str:
@@ -95,12 +180,12 @@ def _bib_author(name: str) -> str:
 
 
 def render_bib_entry(r: PaperRow) -> str:
-    kind = _bib_type(r.entry_type)
+    kind, venue_key = _BIB_MAP.get(r.entry_type, _BIB_MAP["article"])
     fields: list[tuple[str, str]] = [("title", "{" + bib_escape(r.title) + "}")]
     if r.authors:
         fields.append(("author", " and ".join(_bib_author(a) for a in r.authors if a.strip())))
     if r.journal:
-        fields.append(("journal" if kind == "article" else "howpublished", bib_escape(r.journal)))
+        fields.append((venue_key, bib_escape(r.journal)))
     if r.year is not None:
         fields.append(("year", str(r.year)))
     if r.volume:
@@ -126,18 +211,13 @@ def export_bib(ctx: ServiceContext, sel: PaperSelection, name: str | None = None
 # ---- RIS ----
 
 
-def _ris_type(entry_type: str) -> str:
-    return {"book": "BOOK", "thesis": "THES", "preprint": "UNPB", "other": "GEN"}.get(
-        entry_type, "JOUR"
-    )
-
-
 def render_ris_entry(r: PaperRow) -> str:
-    lines = [f"TY  - {_ris_type(r.entry_type)}"]
+    ris_type, venue_tag = _RIS_MAP.get(r.entry_type, _RIS_MAP["article"])
+    lines = [f"TY  - {ris_type}"]
     lines += [f"AU  - {ris_author(a)}" for a in r.authors if a.strip()]
     lines.append(f"TI  - {r.title}")
     if r.journal:
-        lines.append(f"JO  - {r.journal}")
+        lines.append(f"{venue_tag}  - {r.journal}")
     if r.volume:
         lines.append(f"VL  - {r.volume}")
     if r.issue:

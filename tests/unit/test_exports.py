@@ -169,8 +169,67 @@ def test_export_nothing_selected_fails(ctx: ServiceContext) -> None:
 # ---- RIS ----
 
 
+_TYPE_MAP = [
+    # entry_type, BibTeX 类型, 出处字段, RIS TY, RIS 出处标签
+    ("article", "article", "journal", "JOUR", "JO"),
+    ("review", "article", "journal", "JOUR", "JO"),
+    ("conference", "inproceedings", "booktitle", "CPAPER", "T2"),
+    ("preprint", "misc", "howpublished", "UNPB", "T2"),
+    ("chapter", "incollection", "booktitle", "CHAP", "T2"),
+    ("book", "book", "publisher", "BOOK", "PB"),
+    ("thesis", "phdthesis", "school", "THES", "PB"),
+    ("other", "misc", "howpublished", "GEN", "T2"),
+]
+
+
+@pytest.mark.parametrize(("kind", "bib", "venue", "ty", "tag"), _TYPE_MAP)
+def test_bib_and_ris_mapping_per_entry_type(
+    ctx: ServiceContext, kind: str, bib: str, venue: str, ty: str, tag: str
+) -> None:
+    ck = f"2024-X-Map-{kind.capitalize()}"
+    _add(ctx, ck, entry_type=kind, journal="Venue Name")
+    sel = PaperSelection(citekeys=[ck])
+    e = _parse_bib(_read(exports.export_bib(ctx, sel)))[ck]
+    assert e["@type"] == bib and e[venue] == "Venue Name"
+    others = {"journal", "booktitle", "howpublished", "publisher", "school"} - {venue}
+    assert not others & set(e)
+    ris = _read(exports.export_ris(ctx, sel))
+    assert ris.startswith(f"TY  - {ty}\n") and f"{tag}  - Venue Name\n" in ris
+    for other_tag in {"JO", "T2", "PB"} - {tag}:
+        assert f"{other_tag}  - " not in ris
+
+
+def test_split_person_name_cases() -> None:
+    split = exports.split_person_name
+    assert split("Junhua Wang") == {"family": "Wang", "given": "Junhua"}
+    assert split("Johannes van der Waals") == {"family": "van der Waals", "given": "Johannes"}
+    assert split("Ana de la Cruz") == {"family": "de la Cruz", "given": "Ana"}
+    assert split("John Smith Jr.") == {"family": "Smith", "given": "John", "suffix": "Jr."}
+    assert split("W. A. Goddard III") == {"family": "Goddard", "given": "W. A.", "suffix": "III"}
+    assert split("Madonna") == {"literal": "Madonna"}
+    assert split("Smith Jr.") == {"literal": "Smith Jr."}
+    assert split("王小明") == {"literal": "王小明"}
+    assert split("Wang Xiaoming 王") == {"literal": "Wang Xiaoming 王"}
+    for org in (
+        "Acme and Sons",
+        "Stanford University",
+        "ATLAS Collaboration",
+        "Nobel Consortium",
+        "Catalysis Group",
+        "Fictional Institute",
+        "Imaginary LABORATORY",
+    ):
+        assert split(org) == {"literal": org}
+    assert split("Alexander Anderson") == {
+        "family": "Anderson",
+        "given": "Alexander",
+    }  # 含 and 的人名
+    assert split("Wang, Junhua") == {"family": "Wang", "given": "Junhua"}
+    assert split("  Ada   Lovelace ") == {"family": "Lovelace", "given": "Ada"}
+
+
 def test_ris_author_cases() -> None:
-    from papernest.core.names import ris_author
+    ris_author = exports.ris_author
 
     assert ris_author("Junhua Wang") == "Wang, Junhua"
     assert ris_author("Geoffrey I. N. Waterhouse") == "Waterhouse, Geoffrey I. N."
@@ -181,6 +240,8 @@ def test_ris_author_cases() -> None:
     assert ris_author("Ludwig van der Waals") == "van der Waals, Ludwig"
     assert ris_author("W. A. Goddard III") == "Goddard, W. A., III"
     assert ris_author("Smith Jr.") == "Smith Jr."
+    assert ris_author("Acme and Sons") == "Acme and Sons"
+    assert ris_author("John Smith Jr.") == "Smith, John, Jr."
     assert ris_author("Madonna") == "Madonna"
     assert ris_author("李明") == "李明"
 

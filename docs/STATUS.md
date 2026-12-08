@@ -74,6 +74,19 @@
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
 
+### 阶段 10 第 0 段
+
+执行档按最保守做法已实现，请架构档审读：
+
+1. **非期刊条目缺"出处"不进审核**：原规则"年份或期刊缺失 → `metadata_missing` 审核"对 conference/preprint/chapter/book/thesis/other 只保留年份一项；出处为空时 citekey 中段直接走回退词（`Conf` 等）。理由：回退词本来就是为"没有出处"准备的。article/review 行为不变。
+2. **`core/names.py` 删除，`ris_author` 移到 `services/exports.py`**：规格要求 `split_person_name` 放 `services/exports.py`，而 core 不能依赖 services，故 RIS 的姓名格式化随之搬走，原单元测试改从 `exports` 导入。含逗号的串按"姓, 名[, 后缀]"理解（规格 3.2 没写，沿用旧 `ris_author` 的"已含逗号原样"口径）；小写助词只认全小写写法（与旧实现一致）。
+3. **P01 不再接受旧字段 `is_journal_article`**（`extra="forbid"`，没做兼容映射）；旧抽取缓存因 `PROMPT_VERSION` 变为 `ingest_extract/5` 自然失效。测试夹具 `tests/fixtures/ingest/llm/*.json` 里 true→`article`、false→`other`（c13 仍判 `other`，保持原有"非期刊跳过"用例）。
+4. **`regenerate` 的拒绝条件**由"不是期刊论文"改为"`entry_type == other`"：否则会议论文、书章等重写正文会被误拒。
+5. **样例库 `tests/fixtures/library_small` 升到 `format_version = 2`**（不然所有用到它的测试都会触发迁移与备份）；v1 升级测试在测试里临时把副本改回 1 再造 `journals.yaml`。`LibraryConfig.format_version` 的模型默认值仍是 1（papernest.toml 缺该键视为旧库）；新建库写 `FORMAT_VERSION`（2）。
+6. **`migrate_v1_to_v2` 用 `Vocab.save()` 写回，会同时重写 `tags.yaml`、`characterization.yaml`**（内容不变，只是按词表统一的输出格式），仅在至少回填了一条 `iso_abbr` 时才写。`backup()` 现有实现只备份 notes 与 state.db，不含 `vocab/`；迁移前的 `journals.yaml` 原样没有备份。如需备份词表，请架构档决定是否扩 `Library.backup`。
+7. 前端：没有任何 `entry_type` 中文标签映射可补（界面目前不显示该字段）；"非期刊材料"文案全部改为"非学术文献"（`web/src/text.ts`、`IngestFlow`、CLI `--include-non-journal` 帮助）。`web/openapi.json` 与 `schema.d.ts` 已重新生成（`EntryType` 多两值）。
+8. CSL `type` 一列与 `paper_to_csl` 属第 1 段，本段未做。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。

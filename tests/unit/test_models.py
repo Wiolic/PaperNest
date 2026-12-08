@@ -113,6 +113,17 @@ def test_added_microseconds_dropped() -> None:
 def test_author_names_not_split_by_last_word() -> None:
     names = ["Johannes van der Waals", "Ana de la Cruz", "John Smith Jr.", "Madonna", "王小明"]
     assert make_paper(authors=names).authors == names
+    # 拆姓名（供 RIS 与 Word 引用渲染）也不是"取末词"：助词并入姓，后缀单列，其余整串
+    from papernest.services.exports import split_person_name
+
+    assert split_person_name("Johannes van der Waals")["family"] == "van der Waals"
+    assert split_person_name("John Smith Jr.") == {
+        "family": "Smith",
+        "given": "John",
+        "suffix": "Jr.",
+    }
+    assert split_person_name("王小明") == {"literal": "王小明"}
+    assert split_person_name("Imperial College Group") == {"literal": "Imperial College Group"}
 
 
 def test_section_content_normalization() -> None:
