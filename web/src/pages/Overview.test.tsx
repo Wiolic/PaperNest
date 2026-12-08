@@ -106,7 +106,10 @@ describe("总览页", () => {
     expect(screen.getByRole("link", { name: /待审核.*2/ }).getAttribute("href")).toBe("/ingest");
     expect(screen.getByText("标题 smith2020")).toBeTruthy();
     expect(screen.getByText("Nature · 2020 · smith2020")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "笔记" }).getAttribute("href")).toBe("/?open=smith2020");
+    // 精简卡片：只有"笔记"按钮，点开走 useOpenPaper（只改 open 参数）
+    await userEvent.click(screen.getByRole("button", { name: "笔记" }));
+    expect(screen.getByTestId("where").textContent).toBe("/?open=smith2020");
+    expect(screen.queryByRole("button", { name: "PDF" })).toBeNull();
     expect(screen.getByText(/fast 4 次 \/ 170 token/)).toBeTruthy();
     expect(screen.queryByText(/未设置 LLM 密钥/)).toBeNull();
   });
@@ -118,7 +121,14 @@ describe("总览页", () => {
     expect(screen.getByRole("link", { name: "去设置" }).getAttribute("href")).toBe("/settings/key");
   });
 
-  it("预览入库：inbox 为空时禁用，否则跳到 /ingest", async () => {
+  it("预览入库：inbox 为空时禁用，否则打开预览对话框（与 /ingest 同一流程）", async () => {
+    api.on("POST", "/api/v1/ingest/plan", {
+      json: {
+        files: [{ name: "a.pdf", path: "inbox/a.pdf", role: "main", status: "pending", sha256: "x", detail: "", reason: "" }],
+        llm_calls_estimate: 2,
+        sources: [],
+      },
+    });
     api.on("GET", "/api/v1/overview", { json: overview({ inbox_files: 0 }) });
     const first = renderWithProviders(ui);
     const btn = await screen.findByRole("button", { name: "预览入库" });
@@ -128,7 +138,8 @@ describe("总览页", () => {
     api.on("GET", "/api/v1/overview", { json: overview() });
     renderWithProviders(ui);
     await userEvent.click(await screen.findByRole("button", { name: "预览入库" }));
-    expect(screen.getByTestId("where").textContent).toBe("/ingest");
+    await screen.findByText("将处理 1 个文件");
+    expect(screen.getByTestId("where").textContent).toBe("/");
   });
 
   it("空库显示空态", async () => {

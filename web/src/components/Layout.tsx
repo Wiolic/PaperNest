@@ -7,6 +7,8 @@ import { GlobalDropOverlay } from "./DropZone";
 import { ErrorBanner } from "./ErrorBanner";
 import { JobIndicator } from "./JobIndicator";
 import { NavBar } from "./NavBar";
+import { ReadingPane } from "./ReadingPane";
+import { ScrollKeeper } from "./ScrollKeeper";
 
 /** 断线后每 5 秒探一次 /health：服务恢复后状态回到 ok，横幅自动消失。 */
 function useOfflineProbe(offline: boolean) {
@@ -67,6 +69,8 @@ export function Layout() {
         </main>
       </div>
       <GlobalDropOverlay />
+      <ReadingPane />
+      <ScrollKeeper />
     </div>
   );
 }
