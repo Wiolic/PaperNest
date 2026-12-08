@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { JOB_INVALIDATIONS, createQueryClient, invalidateForJob, pollEvery, qk } from "./queries";
 import { JOB_KIND_LABELS } from "../text";
+import { client } from "./client";
 import { setSessionStatus } from "./sessionState";
 
 const BACKEND_KINDS = [
@@ -19,6 +20,19 @@ describe("queries", () => {
     const o = createQueryClient().getDefaultOptions().queries!;
     expect(o.staleTime).toBe(10_000);
     expect(o.refetchOnWindowFocus).toBe(true);
+  });
+
+  it("任何 202（任务已受理）响应都立即失效 jobsActive，GET 的 202 不算", async () => {
+    const qc = createQueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify({ job_id: "j1" }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    await client.GET("/api/v1/jobs");
+    expect(spy).not.toHaveBeenCalled();
+    await client.POST("/api/v1/cite", { body: { text: "x" } as never });
+    expect(spy).toHaveBeenCalledWith({ queryKey: [...qk.jobsActive] });
+    fetchSpy.mockRestore();
   });
 
   it("每个后端任务种类都有失效映射与中文名", () => {

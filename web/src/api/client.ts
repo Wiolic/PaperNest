@@ -17,6 +17,13 @@ function haltedResponse(): Response {
   });
 }
 
+let jobAcceptedHandler: (() => void) | null = null;
+
+/** 登记"收到 202（任务已受理）"的回调；由 createQueryClient 设置，用来立即刷新顶栏的任务数。 */
+export function setJobAcceptedHandler(fn: (() => void) | null): void {
+  jobAcceptedHandler = fn;
+}
+
 /**
  * 所有 REST 请求的出口：加令牌；401/421 后不再发请求；网络错误置 offline，成功后恢复。
  * 每次调用才取 globalThis.fetch，测试里替换 fetch 即可生效。
@@ -35,6 +42,8 @@ async function apiFetch(request: Request): Promise<Response> {
   if (response.status === 401) setSessionStatus("expired");
   else if (response.status === 421) setSessionStatus("bad_host");
   else setSessionStatus("ok");
+  // 非 GET 的 202 就是"任务已受理"：在这一处统一通知，页面不必各自刷新任务列表
+  if (response.status === 202 && request.method !== "GET") jobAcceptedHandler?.();
   return response;
 }
 

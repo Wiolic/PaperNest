@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { setJobAcceptedHandler } from "./client";
 import { isHalted } from "./sessionState";
 
 /** 查询键常量。按前缀失效：`["papers"]` 会连带 `["papers", ...]`。 */
@@ -50,6 +51,12 @@ export function invalidateForJob(qc: QueryClient, kind: string): Promise<void[]>
 }
 
 export function createQueryClient(): QueryClient {
+  const qc = createClientInstance();
+  setJobAcceptedHandler(() => void qc.invalidateQueries({ queryKey: [...qk.jobsActive] }));
+  return qc;
+}
+
+function createClientInstance(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
