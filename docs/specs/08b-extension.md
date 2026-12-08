@@ -245,7 +245,7 @@ class PdfReceiver(Protocol):
 
 前置：第 11 节第 1–2 段完成，`uv run pytest`、`node --test extension/test`、ruff、pyright 全过；`state.db` 备份到库外。
 
-1. 安装：按第 2 节加载扩展、`acquire extension pair`、选项页"测试连接"显示"已配对（软件未在等待）"。
+1. 安装：按第 2 节加载扩展、`acquire extension pair`（阶段 9 起也可在界面"设置 → 浏览器扩展 → 重新配对"）、选项页"测试连接"显示"已配对（软件未在等待）"。
 2. 清单里准备 ≥ 3 篇订阅文献，至少 1 篇 Wiley、1 篇 ACS（用户在 Edge 里已能正常打开其 PDF）。
 3. `acquire assist <ids> --apply`（默认 `fetch` 取法）：**用户不点下载**。通过判据：全部接住（`via=extension`）→ 自动入库 → `acquire list` 为 `ingested`；`acquire_log` 每篇恰好一行 route=extension、outcome=ok、method 为 meta 或 template；相邻两行时间差 ≥ 20 秒。
 4. 若第 3 步因后台 `fetch` 拿不到会话（`not_pdf`/403）失败：选项页切到 `download` 取法重跑，按同一判据验收，并把默认取法改为 `download`（改规格 5.4 与扩展默认值，记 STATUS）。

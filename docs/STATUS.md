@@ -32,8 +32,8 @@
 - **阶段 9 第 0、1 段**（2026-12-08，架构档指挥执行子代理）：扩展确认下载结果；后端补口 7 条路由、任务快照、AssistLive、OpenAPI 导出，见「阶段 9 第 0–1 段」。
 - **阶段 9 第 2 段**（2026-12-09，架构档指挥执行子代理）：`GET /jobs` status 多值；前端依赖、类型生成、api 层、主题与公共组件、总览/任务/Word 页、CI web 矩阵，见「阶段 9 第 2 段」。
 - **阶段 9 第 3、4、5 段**（2026-12-10，架构档指挥三个执行子代理各用 worktree 并行）：文献库、阅读窗格、入库与审核；引文献、综述、查新与下载（ExtensionCard、AssistPanel）；设置全部各节。三段均已合入 main，见「阶段 9 第 3–5 段」。
-- **阶段 9 第 6 段前半**（2026-12-09，架构档自验 + 子代理修复）：待定 1–4 已裁决（规格 09 第 13 节）并补口；界面按用户要求改为 Claude 风格 + 明亮蓝；自验发现 10 处问题已修；截图在 `docs/screens/`。见「阶段 9 第 6 段」。
-- **下一步**：阶段 9 第 6 段后半——用户在场验收（规格 09 第 11 节 1–6 步）。
+- **阶段 9 ★ 验收通过**（2026-12-09，用户在场，真实库）：待定 1–4 已裁决（规格 09 第 13 节）并补口；界面按用户要求改为 Claude 风格 + 明亮蓝；自验发现 10 处、在场发现 3 处问题均已修；截图在 `docs/screens/`。**阶段 9 完成**，见「阶段 9 第 6 段」。
+- **下一步**：阶段 10（Word 插入与重排引用）规格，架构档。
 
 ## 待用户决定
 
@@ -81,7 +81,7 @@
 
 ## 记录
 
-### 阶段 9 第 6 段（架构档主持，2026-12-09）
+### 阶段 9 第 6 段 ★ 验收（架构档主持，用户在场，2026-12-09）
 
 **裁决待定 1–4**（写进规格 09 第 13 节）：补 `POST /library/init/plan`、词表 YAML 语法错误带 `details.line`、`AssistPlan`/`AcquireStatus` 带 `batch_limit`/`min_interval_seconds`（`AssistPlan` 另有 `today_remaining`）、`POST /cite` 声明 409（新建 `ErrorBody`）；其余（无 digest 落盘、回溯无结束日期、`CiteResult` 手写解析、`ScrollKeeper`、窗格操作的固定参数等）接受现状；`lib/download.ts` 统一为 `saveBlob` + `downloadFromUrl`。提交 `2227989`、`18b07f4`。
 
@@ -117,6 +117,18 @@
 **保守取舍（已接受）**：`cancel_check` 不进线程池，入库这类并发调用路径在下一检查点才响应取消；前台 CLI `ConsoleJob` 未接该钩子。`AssistPlan` 新字段带缺省值 0。入库跳过项的原因显示服务端 `detail`/`reason` 原文。`-rollback` 来源显示为"（回滚）"。
 
 **小问题（未改，记录）**：综述预览里不存在的 `[[citekey]]` 与存在的同样渲染为链接（状态条已报警）；词表 YAML 错误信息是 PyYAML 英文原文；入库任务不写日志行（结果里有明细）。
+
+**用户在场验收**（真实库 `D:\Dev\papernest-library`，`serve --port 8766` + 内置浏览器；LLM 额度用户同意 ≤ 6 次，实际 3 次）：
+1. 通过：414 篇、9 页；第 3 页滚到中部开关窗格，页码与滚动不变；用户自行筛选、开窗格、打开 PDF。
+2. 通过：用户拖 2 个 PDF，预览"处理 1、跳过 1（库里已有）、预计 LLM 1 次"；入库 `2026-SciAdv-Oxygen-Vacancy-Li4Ti5O12-Transport`，LLM 1 次，无审核项。
+3. 通过：界面"重新配对"→ 新令牌粘进扩展选项页 → 测试连接"已配对（软件未在等待）"。（用户先在 Edge 扩展管理页找按钮，提示语已改为指向界面。）
+4. 通过：两篇失败的 Wiley 订阅文献（`adma.75604`、`adma.202512902`）重置为想要 → 协助下载 → 扩展取到、"已接住 2/2" → 自动入库 `2026-AdvMater-Ir-Doped-Hollandite-MnO2-Acidic-OER`、`2026-AdvMater-POM-CNT-Water-Splitting`（LLM 2 次）。`acquire_log` 两行 `route=extension`、`outcome=ok`、带字节数（handoff 行接住后改为 ok，第 0 段生效）。未遇 403，"取到的不是 PDF"路径未实测（node 测试覆盖）。
+5. 通过（用户操作后答"ok"）：已有主题 `Ir-Catalyst-Research-Trends` 改 citekey 报警、改回、保存 diff。打开时发现误报：说明文字里行内代码 `` `[[citekey]]` `` 被当引用、预览吞掉一层括号。
+6. 用户评价："ok"（可用）。
+
+**在场发现并修复**：入库跳过原因显示英文 `duplicate` → 中文映射（`b966951`）；扩展选项页与 README 的配对提示只提终端 → 同时指向界面（`a905073`，08b 规格第 248 行同步）；代码里的 `[[…]]` 被当引用 → `core/wikilinks.py` 遮掉行内代码与围栏代码块，check、docx、doctor、维护的提取都改用它，前端 `lib/maskCode.ts` 同口径（`1822cc4`）。改名时的 `rewrite_wikilinks` 未改（仍会改写代码里的 `[[旧]]`，影响极小）。
+
+检查（收尾）：pytest 1862 passed、1 skipped；ruff、pyright 无报错；node 82 项；web typecheck、vitest 36 文件 280 条、build 通过。
 
 **备份**：真实库 `state.db` 已备份到 `D:\Dev\papernest-backup\state-before-stage9-acceptance-20261209.db`（SQLite backup API，只读打开源库）。
 
