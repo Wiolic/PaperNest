@@ -32,7 +32,7 @@ class JobView(JobRecord):
 @router.get("/jobs", response_model=list[JobView])
 def list_jobs(
     ctx: CtxDep,
-    status: JobStatus | None = None,
+    status: Annotated[list[JobStatus] | None, Query(description="可重复；任一命中即返回")] = None,
     kind: str | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> list[JobView]:

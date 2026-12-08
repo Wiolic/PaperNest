@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -591,7 +591,11 @@ class CancelResult(BaseModel):
 
 
 def list_jobs(
-    ctx: ServiceContext, *, status: str | None = None, kind: str | None = None, limit: int = 50
+    ctx: ServiceContext,
+    *,
+    status: str | Sequence[str] | None = None,
+    kind: str | None = None,
+    limit: int = 50,
 ) -> list[JobRecord]:
     ctx.state.mark_stale_jobs_interrupted()
     return ctx.state.job_list(status=status, kind=kind, limit=limit)  # type: ignore[arg-type]

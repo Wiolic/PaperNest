@@ -60,6 +60,20 @@ def test_list_show_and_filters(client: TestClient, app: FastAPI) -> None:
         assert resp.status_code == 422 and _err(resp)["code"] == "invalid_argument"
 
 
+def test_list_status_repeatable(client: TestClient, app: FastAPI) -> None:
+    ok = submit(app, steps=1)
+    wait_until(client, ok, lambda r: r["status"] == "succeeded")
+    bad = submit(app, steps=1, fail=True)
+    wait_until(client, bad, lambda r: r["status"] == "failed")
+
+    both = client.get("/api/v1/jobs", params=[("status", "failed"), ("status", "succeeded")])
+    assert {j["id"] for j in both.json()} == {ok, bad}
+    only = client.get("/api/v1/jobs", params=[("status", "failed"), ("status", "running")])
+    assert [j["id"] for j in only.json()] == [bad]
+    resp = client.get("/api/v1/jobs", params=[("status", "failed"), ("status", "weird")])
+    assert resp.status_code == 422
+
+
 def test_show_missing_404(client: TestClient) -> None:
     for url in ("/api/v1/jobs/nope", "/api/v1/jobs/nope/logs"):
         resp = client.get(url)

@@ -892,15 +892,18 @@ class State:
     def job_list(
         self,
         *,
-        status: JobStatus | None = None,
+        status: JobStatus | Sequence[JobStatus] | None = None,
         kind: str | None = None,
         limit: int = 50,
     ) -> list[JobRecord]:
         clauses: list[str] = []
         args: list[Any] = []
         if status is not None:
-            clauses.append("status=?")
-            args.append(status)
+            # 单值与集合都收：集合按"任一命中"过滤
+            statuses = [status] if isinstance(status, str) else list(status)
+            if statuses:
+                clauses.append(f"status IN ({','.join('?' * len(statuses))})")
+                args.extend(statuses)
         if kind is not None:
             clauses.append("kind=?")
             args.append(kind)
