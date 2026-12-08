@@ -30,7 +30,8 @@
 - **阶段 8b ★ 验收通过**（2026-12-08，用户在场，用户日常 Edge）：4 篇订阅文献（ACS 2、Wiley 2）由扩展自动下载、接住、入库，用户未点下载；默认取法改为 `download`；验收中修了 5 处（Origin、子域主机权限、`action` 键、Wiley 模板优先、handoff 记账）。**阶段 8b 完成**，见"阶段 8b ★ 验收"。
 - **阶段 9 规格**（2026-12-08）：`docs/specs/09-frontend.md`，ARCHITECTURE、DATA_MODEL、08b 已同步，见"阶段 9 规格"。
 - **阶段 9 第 0、1 段**（2026-12-08，架构档指挥执行子代理）：扩展确认下载结果；后端补口 7 条路由、任务快照、AssistLive、OpenAPI 导出，见「阶段 9 第 0–1 段」。
-- **下一步**：阶段 9 第 2 段（前端地基，Sonnet）。
+- **阶段 9 第 2 段**（2026-12-09，架构档指挥执行子代理）：`GET /jobs` status 多值；前端依赖、类型生成、api 层、主题与公共组件、总览/任务/Word 页、CI web 矩阵，见「阶段 9 第 2 段」。
+- **下一步**：阶段 9 第 3、4、5 段（可各用 worktree 并行）。
 
 ## 待用户决定
 
@@ -77,6 +78,25 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 9 第 2 段（架构档指挥执行子代理，2026-12-09）
+
+分三块交给 Sonnet，架构档审阅后提交：
+- `024186c` `GET /jobs?status=a&status=b`（`State.job_list` 收单值或序列，`IN (...)`），重导 `web/openapi.json`。
+- `1dec56c` 依赖（react-router-dom 6、react-query 5、openapi-fetch、react-markdown、remark-gfm；dev：vitest 5、@testing-library/react 16/user-event/dom、jsdom）；`schema.d.ts`；`api/`（`token`、`sessionState`（ok/offline/expired/bad_host，401/421 粘住后不再发请求）、`errors`、`client`+`unwrap`、`sse.subscribeJob`（重连用 `?after=<seq>`，EventSource 不能设头）、`queries`（`qk`、`JOB_INVALIDATIONS` 覆盖 8 种 job kind、`pollEvery`））；`text.ts`；`test/fakeApi.ts`（`FakeApi`、`FakeEventSource`、`renderWithProviders`）；静态检查测试。`web/tsconfig.tsbuildinfo` 移出 git 并忽略。
+- `8765370` `theme.css`、`router.tsx`、`Layout`/`NavBar`/`JobIndicator`/`Toasts`/`DropZone`+全局遮罩/`ConfirmDialog`/`Modal`/`PlanApplyDialog`（`apply(confirmed)`）/`JobProgress`/`EmptyState`/`ErrorBanner`/`AsyncButton`；其余页面为占位。
+- `9076aa6` 总览、任务列表（多选状态标签）、任务详情（单条 SSE，日志按 seq 合并，`renderLive(kind, live)` 留给 AssistPanel）、Word 占位；`9f0d275` CI web 作业 Ubuntu+Windows 矩阵。
+
+检查：pytest 1842 passed、1 skipped；ruff、pyright 无报错；web typecheck、vitest 17 文件 88 条、build、gen:api 无差异。
+
+**架构档裁决**：
+- openapi-typescript 不兼容 TypeScript 7：接受 `gen:api` 用 `npx` 钉 `typescript@5.9.3` + `openapi-typescript@7.13.0`，规格 2.1、2.3 已改。
+- 加 dev 依赖 `@testing-library/dom`（RTL 16 必需 peer）：接受，规格 2.1 已改。
+- inbox 上传响应无"重复跳过"数（同名改名保留）：toast 只报放入数，接受，不补后端字段。
+- 总览"预览入库"先跳 `/ingest`、"笔记"链 `?open=`：第 3 段接上。
+- 其余取舍接受：`ToastProvider` 放路由根；窄屏导航图标用标签首字；`JobIndicator` 首屏已有任务不弹 toast；运行中任务耗时显示"—"；`.gitattributes` 已是 `eol=lf`。
+
+**待做**：CI 未在 GitHub 上跑过（未 push），Windows 上 gen:api 一致性首次 push 后看结果。
 
 ### 阶段 9 第 0–1 段（架构档指挥执行子代理，2026-12-08）
 

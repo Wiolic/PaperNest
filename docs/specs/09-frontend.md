@@ -71,7 +71,8 @@
 |---|---|---|
 | 路由 | `react-router-dom@6` | 与 React 18 配套；用 `createBrowserRouter` |
 | 数据 | `@tanstack/react-query@5` | 全部服务端数据经它；不用全局状态库 |
-| API 类型与调用 | `openapi-typescript`（dev）、`openapi-fetch` | 类型从 OpenAPI 生成，不手写 |
+| API 类型与调用 | `openapi-typescript`（不进 devDependencies，见 2.3）、`openapi-fetch` | 类型从 OpenAPI 生成，不手写 |
+| 测试补充 | `@testing-library/dom`（dev） | `@testing-library/react@16` 的必需 peer |
 | 笔记渲染 | `react-markdown`、`remark-gfm` | **不**启用原始 HTML（不加 `rehype-raw`），链接一律 `target=_blank rel="noopener noreferrer"` |
 | 测试 | `vitest`、`@testing-library/react`、`@testing-library/user-event`、`jsdom`（均 dev） | |
 
@@ -96,7 +97,7 @@ web/
 ### 2.3 类型生成
 
 - 后端加 `papernest debug openapi [--out <文件>]`：不起服务，`create_app` 后输出 `app.openapi()` 的 JSON（键排序、缩进 2、LF 结尾）。
-- `web/openapi.json` 与 `web/src/api/schema.d.ts` 都进 git。`npm run gen:api` = `openapi-typescript openapi.json -o src/api/schema.d.ts`。
+- `web/openapi.json` 与 `web/src/api/schema.d.ts` 都进 git。`npm run gen:api` 用 `npx` 钉版本运行 `openapi-typescript@7.13.0` + `typescript@5.9.3`（openapi-typescript 不兼容项目所用 TypeScript 7，第 2 段裁决），输出 `src/api/schema.d.ts`；首次运行需联网或 npm 缓存。
 - pytest 新增 `tests/unit/test_openapi_snapshot.py`：当前导出与 `web/openapi.json` 逐字节相同，否则失败并提示"运行 `uv run papernest debug openapi --out web/openapi.json` 后 `cd web && npm run gen:api`"。CI 的前端作业跑 `npm run gen:api` 后 `git diff --exit-code web/src/api/schema.d.ts`。
 - 所有路由已有 `response_model`（规格 06 第 3.1 节）；补口的新路由同样要有。
 
