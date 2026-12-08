@@ -19,6 +19,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 
+from papernest.adapters.base import cancel_check
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import JobLogLine, JobRecord, State
 from papernest.services.context import ServiceContext
@@ -387,7 +388,11 @@ def _execute(
         kind = get_kind(record.kind)
         params = _validate_params(kind, record.params)
         handle.check_cancelled()
-        result = kind.fn(ctx, params, handle)
+        token = cancel_check.set(handle.check_cancelled)
+        try:
+            result = kind.fn(ctx, params, handle)
+        finally:
+            cancel_check.reset(token)
         final = {"status": "succeeded", "result": result.model_dump(mode="json")}
     except PaperNestError as e:
         if e.code == ErrorCode.CANCELLED:

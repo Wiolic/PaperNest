@@ -90,6 +90,15 @@ def test_logs_after(client: TestClient, app: FastAPI) -> None:
     assert client.get(f"/api/v1/jobs/{job_id}/logs", params={"after": -1}).status_code == 422
 
 
+def test_cancel_reaches_adapter_backoff_via_cancel_check(client: TestClient, app: FastAPI) -> None:
+    """任务执行器给适配器层设了 cancel_check：长等待里取消能生效，终态为 cancelled 而非 failed。"""
+    job_id = submit(app, backoff=True)
+    wait_until(client, job_id, lambda r: r["status"] == "running")
+    client.post(f"/api/v1/jobs/{job_id}/cancel")
+    rec = wait_until(client, job_id, lambda r: r["status"] in TERMINAL)
+    assert rec["status"] == "cancelled"
+
+
 def test_cancel_running_job_and_clear_marker(client: TestClient, app: FastAPI) -> None:
     job_id = submit(app, hold=True)
     wait_until(client, job_id, lambda r: r["status"] == "running")

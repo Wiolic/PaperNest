@@ -9,7 +9,7 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from papernest.adapters.base import UsageRecord
+from papernest.adapters.base import UsageRecord, cancel_check
 from papernest.adapters.llm import LLMOutputError, OpenAICompatLLM
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import LlmCfg
@@ -249,3 +249,32 @@ def test_event_callback_failure_is_ignored() -> None:
 
     llm, _ = make([Reply(status=429), GOOD])
     assert llm.complete_json("extract", "s", "u", Out, on_event=boom).n == 1
+
+
+def test_backoff_wait_is_sliced_and_cancel_stops_it() -> None:
+    """退避等待按 1 秒切片检查取消：取消后最多再睡一片就抛 CANCELLED，不等满 16 秒。"""
+    sleeps: list[float] = []
+    checks = 0
+
+    def check() -> None:
+        nonlocal checks
+        checks += 1
+        if checks >= 3:  # 第 3 次检查时"用户点了取消"
+            raise PaperNestError(ErrorCode.CANCELLED, "已取消")
+
+    llm, tr = make([Reply(status=503)] * 5, sleeps=sleeps)
+    token = cancel_check.set(check)
+    try:
+        with pytest.raises(PaperNestError) as ei:
+            llm.complete_json("extract", "s", "u", Out)
+    finally:
+        cancel_check.reset(token)
+    assert ei.value.code == ErrorCode.CANCELLED
+    assert sleeps == [1.0, 1.0] and len(tr.bodies) == 1  # 没有发起第二次请求
+
+
+def test_backoff_without_cancel_hook_sleeps_in_one_piece() -> None:
+    sleeps: list[float] = []
+    llm, _ = make([Reply(status=503), GOOD], sleeps=sleeps)
+    assert llm.complete_json("extract", "s", "u", Out).n == 1
+    assert sleeps == [2.0]

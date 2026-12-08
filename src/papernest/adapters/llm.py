@@ -18,7 +18,7 @@ from typing import Any, cast
 import httpx
 from pydantic import ValidationError
 
-from papernest.adapters.base import M, Tier, UsageRecord
+from papernest.adapters.base import M, Tier, UsageRecord, cancel_check
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import LlmCfg
 
@@ -91,6 +91,21 @@ class OpenAICompatLLM:
 
     def __repr__(self) -> str:
         return f"OpenAICompatLLM(base_url={self._cfg.base_url!r})"
+
+    def _wait(self, seconds: float) -> None:
+        """退避等待切成 1 秒一片，每片检查任务是否已取消（已取消则抛 CANCELLED）。"""
+        check = cancel_check.get()
+        if check is None:
+            self._sleep(seconds)
+            return
+        left = seconds
+        while True:
+            check()
+            if left <= 0:
+                return
+            step = min(1.0, left)
+            self._sleep(step)
+            left -= step
 
     # ---- 一次 HTTP 往返（含重试） ----
 
@@ -169,7 +184,7 @@ class OpenAICompatLLM:
             if on_event is not None:
                 _emit(on_event, f"重试 {attempt + 1}：{reason}")
             base = _BACKOFF[min(attempt, len(_BACKOFF) - 1)]
-            self._sleep(min(_MAX_WAIT, max(base, wait)))
+            self._wait(min(_MAX_WAIT, max(base, wait)))
         raise PaperNestError(
             ErrorCode.EXTERNAL_SERVICE,
             "LLM 服务多次重试后仍失败（限流、超时或服务端错误）",

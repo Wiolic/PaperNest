@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
@@ -12,6 +13,11 @@ from pydantic import BaseModel, ConfigDict
 M = TypeVar("M", bound=BaseModel)
 
 Tier = Literal["extract", "summarize"]
+
+# 当前线程正在执行的任务的"取消检查"：已取消则抛 PaperNestError(CANCELLED)。
+# 由任务执行器设置、适配器在长等待（如重试退避）中调用，免得适配器依赖 services。
+# 不经任务执行器（测试、CLI 直调）时为 None，即不检查。
+cancel_check: ContextVar[Callable[[], None] | None] = ContextVar("cancel_check", default=None)
 
 
 class _Frozen(BaseModel):

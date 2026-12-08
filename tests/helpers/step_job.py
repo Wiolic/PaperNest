@@ -8,6 +8,7 @@ import time
 import pytest
 from pydantic import BaseModel
 
+from papernest.adapters.base import cancel_check
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.services import jobs
 from papernest.services.context import ServiceContext
@@ -23,6 +24,7 @@ class StepParams(BaseModel):
     gate: str | None = None
     fail: bool = False  # 做完全部步骤后失败
     hold: bool = False  # 不做步骤，一直等到被取消（最多 15 秒）
+    backoff: bool = False  # 模拟 LLM 退避等待：只通过适配器的 cancel_check 感知取消
     live: bool = False  # 每步写一个 live 快照 {"kind": "test_steps", "step": i}
 
 
@@ -31,6 +33,14 @@ class StepResult(BaseModel):
 
 
 def run_steps(ctx: ServiceContext, p: StepParams, job: JobHandle) -> StepResult:
+    if p.backoff:
+        check = cancel_check.get()
+        assert check is not None, "任务执行器没有设置 cancel_check"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            check()
+            time.sleep(0.02)
+        return StepResult(steps=0)
     if p.hold:
         job.log("holding")
         deadline = time.monotonic() + 15

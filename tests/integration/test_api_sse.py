@@ -69,7 +69,9 @@ def test_events_full_stream_order_and_close(client: TestClient, app: FastAPI) ->
     assert logs == [(1, "step 1", "1"), (2, "step 2", "2"), (3, "step 3", "3")]
     progress = [e[1] for e in events if e[0] == "progress"]
     dones = [p["done"] for p in progress]
-    assert dones == sorted(dones) and {k: progress[-1][k] for k in ("done", "total", "message")} == {
+    assert dones == sorted(dones) and {
+        k: progress[-1][k] for k in ("done", "total", "message")
+    } == {
         "done": 3,
         "total": 3,
         "message": "step 3",
