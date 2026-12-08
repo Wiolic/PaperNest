@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -15,8 +16,10 @@ from papernest.interfaces.cli.main import app
 
 
 def test_mcp_command_registered() -> None:
-    res = CliRunner().invoke(app, ["mcp", "--help"])
-    assert res.exit_code == 0 and "--library" in res.output
+    # CI 上 rich 会输出 ANSI 样式码，把 "--library" 拆开；去掉样式码再比对
+    res = CliRunner().invoke(app, ["mcp", "--help"], env={"NO_COLOR": "1", "COLUMNS": "200"})
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", res.output)
+    assert res.exit_code == 0 and "--library" in plain
 
 
 def test_stdio_roundtrip(small_lib_path: Path, tmp_path: Path) -> None:

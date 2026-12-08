@@ -39,7 +39,7 @@
 ## 开发
 
 ```
-node --test extension/test
+node --test "extension/test/*.test.js"
 ```
 
 测试不开浏览器、不联网。与软件之间的协议见 `docs/specs/08b-extension.md` 第 3.3 节。
