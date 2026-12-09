@@ -427,6 +427,13 @@ class DiscoveryCfg(_Model):
     title_duplicate_threshold: float = 0.90
 
 
+class WordCfg(_Model):
+    default_style: str = "american-chemical-society"
+    bibliography_heading: str = "References"
+    cite_position: Literal["before_punct", "after_punct"] = "before_punct"
+    csl_dir: str = ""  # 用户自定义 CSL 文件夹，空 = 不用
+
+
 class LibraryConfig(_Model):
     library: LibraryMeta = Field(default_factory=LibraryMeta)
     llm: LlmCfg = Field(default_factory=LlmCfg)
@@ -435,6 +442,7 @@ class LibraryConfig(_Model):
     network: NetworkCfg = Field(default_factory=NetworkCfg)
     acquire: AcquireCfg = Field(default_factory=AcquireCfg)
     discovery: DiscoveryCfg = Field(default_factory=DiscoveryCfg)
+    word: WordCfg = Field(default_factory=WordCfg)
 
 
 class ServeCfg(_Model):

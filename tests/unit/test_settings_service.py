@@ -338,3 +338,10 @@ def test_config_discovery_section_editable(ctx: ServiceContext) -> None:
     assert ch.old_value == 60 and ch.new_value == 30 and "overlap_days = 30" in ch.diff
     settings.apply_set_library_config(ctx, "discovery.overlap_days", "30")
     assert ctx.library.config.discovery.overlap_days == 30
+
+
+def test_library_config_word_section(ctx: ServiceContext) -> None:
+    settings.apply_set_library_config(ctx, "word.cite_position", "after_punct")
+    settings.apply_set_library_config(ctx, "word.bibliography_heading", "参考文献")
+    assert ctx.library.config.word.cite_position == "after_punct"
+    assert settings.show_library_config(ctx).config["word"]["bibliography_heading"] == "参考文献"

@@ -32,6 +32,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"  # 机构下载今日额度已用完时单独发起的请求
     UNAUTHORIZED = "unauthorized"
     BAD_HOST = "bad_host"
+    WORD_UNAVAILABLE = "word_unavailable"  # details.reason 见 WORD_REASONS
     INTERNAL = "internal"
 
 
@@ -48,3 +49,23 @@ class PaperNestError(Exception):
         self.code: str = str(code)
         self.message: str = message
         self.details: dict[str, Any] = details or {}
+
+
+# word_unavailable 的 details.reason 取值与中文文案（specs/10-word.md 第 9 节）
+WORD_REASONS: dict[str, str] = {
+    "not_running": "没有检测到正在运行的 Word，请先打开要编辑的文档",
+    "no_document": "Word 里没有打开的文档",
+    "busy": "Word 正忙，请关掉 Word 里打开的对话框后再试",
+    "ambiguous": "有多份文档匹配，请选择其中一份",
+    "unsaved": "请先保存文档",
+    "protected": "文档是只读或受保护的",
+}
+
+
+def word_unavailable(reason: str, **details: Any) -> PaperNestError:
+    """构造 Word 不可用错误；reason 必须是 WORD_REASONS 之一。"""
+    if reason not in WORD_REASONS:
+        raise ValueError(f"未知的 word_unavailable reason：{reason!r}")
+    return PaperNestError(
+        ErrorCode.WORD_UNAVAILABLE, WORD_REASONS[reason], {**details, "reason": reason}
+    )

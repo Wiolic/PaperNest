@@ -184,3 +184,12 @@ def test_discovery_and_acquire_new_keys_default_and_old_toml() -> None:
     old = LibraryConfig.model_validate({"acquire": {"min_interval_seconds": 30}})
     assert old.acquire.min_interval_seconds == 30 and old.acquire.batch_limit == 20
     assert old.discovery.overlap_days == 60
+
+
+def test_word_cfg_defaults() -> None:
+    from papernest.core.models import LibraryConfig
+
+    w = LibraryConfig().word
+    assert w.default_style == "american-chemical-society"
+    assert w.cite_position == "before_punct"
+    assert w.csl_dir == ""

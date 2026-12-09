@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 from papernest.adapters.base import (
     BrowserSession,
@@ -78,6 +78,8 @@ class ServiceContext:
     online: bool = False
     # 用系统程序打开文件；测试注入替身，不真的启动外部程序
     opener: Callable[[Path], None] = open_path
+    # 返回 WordPort 的工厂；None 表示用 services.word.com.get_word_port（测试注入 FakeWord）
+    word: Callable[[], Any] | None = None
 
     @classmethod
     def open(cls, root: Path, *, adapters: AdapterMode = "none") -> ServiceContext:
