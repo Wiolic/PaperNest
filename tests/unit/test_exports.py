@@ -178,6 +178,7 @@ _TYPE_MAP = [
     ("chapter", "incollection", "booktitle", "CHAP", "T2"),
     ("book", "book", "publisher", "BOOK", "PB"),
     ("thesis", "phdthesis", "school", "THES", "PB"),
+    ("webpage", "misc", "howpublished", "ELEC", "T2"),
     ("other", "misc", "howpublished", "GEN", "T2"),
 ]
 

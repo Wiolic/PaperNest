@@ -88,6 +88,7 @@ _BIB_MAP = {
     "chapter": ("incollection", "booktitle"),
     "book": ("book", "publisher"),
     "thesis": ("phdthesis", "school"),
+    "webpage": ("misc", "howpublished"),
     "other": ("misc", "howpublished"),
 }
 # entry_type → (RIS TY, 出处标签)
@@ -99,6 +100,7 @@ _RIS_MAP = {
     "chapter": ("CHAP", "T2"),
     "book": ("BOOK", "PB"),
     "thesis": ("THES", "PB"),
+    "webpage": ("ELEC", "T2"),
     "other": ("GEN", "T2"),
 }
 
@@ -126,7 +128,7 @@ _ORG_RE = re.compile(
 )
 
 
-def _has_cjk(s: str) -> bool:
+def has_cjk(s: str) -> bool:
     for c in s:
         if unicodedata.name(c, "").startswith(("CJK", "HIRAGANA", "KATAKANA", "HANGUL")):
             return True
@@ -152,7 +154,7 @@ def split_person_name(full: str) -> CslName:
         if len(parts) > 1 and parts[1]:
             out["suffix"] = parts[1]
         return out
-    if _has_cjk(name) or _ORG_RE.search(name):
+    if has_cjk(name) or _ORG_RE.search(name):
         return {"literal": name}
     tokens = name.split()
     suffix = ""
@@ -200,6 +202,11 @@ def render_bib_entry(r: PaperRow) -> str:
         fields.append(("pages", bib_escape(r.pages)))
     if r.doi:
         fields.append(("doi", bib_escape(r.doi)))
+    # 网址不转义：BibTeX 样式用 url 宏输出，转义反而会把 `_`、`%` 写坏
+    if r.url:
+        fields.append(("url", r.url))
+    if r.accessed:
+        fields.append(("urldate", r.accessed))
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{r.citekey},\n{body}\n}}\n"
 
@@ -236,6 +243,10 @@ def render_ris_entry(r: PaperRow) -> str:
     if r.doi:
         lines.append(f"DO  - {r.doi}")
         lines.append(f"UR  - https://doi.org/{r.doi}")
+    if r.url:
+        lines.append(f"UR  - {r.url}")
+    if r.accessed:
+        lines.append(f"Y2  - {r.accessed.replace('-', '/')}")
     lines.append(f"N1  - citekey: {r.citekey}")
     lines.append("ER  - ")
     return "\n".join(lines) + "\n"
