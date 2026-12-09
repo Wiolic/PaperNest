@@ -7,7 +7,8 @@
 # 已接受的差异（人工写的期望与 citeproc-py 输出不同、但判断可接受，本文件已按实际输出固化；理由见 docs/STATUS.md）：
 #   - 省略号用单个字符 …（APA 手册写作 . . .）。
 #   - 预印本写 [Preprint]. In *平台*（手册为书名斜体 + 平台名）；type=other 的出处写成 'In *出处*'。
-#   - 文章号（放在 pages）无 'Article' 字样；学位论文无 [学位, 学校] 标注（缺学位数据）；会议论文无 'In ... (pp. )'。
+#   - 文章号（条目 4）按第 0b 段裁决写入 number，输出 'Article e202301234'，与 APA 7 一致；学位论文无 [学位, 学校] 标注（缺学位数据）；会议论文无 'In ... (pp. )'。
+#   - 网页（条目 11）：与 APA 7 一致（机构. (年). *标题*. 网站名. 网址）；有 DOI 的条目不再写网址（paper_to_csl 规则）。
 [citations]
 1: (Berg et al., 2024)
 2: (Abbott et al., 2023; van der Waals & Hassan, 2022)
@@ -15,6 +16,7 @@
 4: (Berg et al., 2024)
 5: (Alvarez & Khan, 2024; Global Catalysis Consortium, 2020; 张伟 et al., 2021)
 6: (Lindqvist, 2019; Rao, 2018)
+7: (National Hydrogen Standards Institute, 2024)
 [bibliography]
 1: Abbott, A., Cole, B., Dunn, C., Estrada, D., Grant, F., Holt, G., Ibarra, H., Jensen, I., Keller, J., Lund, K., Moreno, L., Novak, M., Olsen, N., Park, O., Quinn, P., Santos, R., Thorne, S., Ueda, T., Vega, U., … Xu, W. (2023). Single-atom catalysts across the periodic table. *Chemical Reviews*, *123*(5), 2101–2150. https://doi.org/10.1000/chemrev.0003
 2: Alvarez, R., & Khan, S. (2024). Scaling redox flow batteries with organic electrolytes [Preprint]. In *ChemRxiv*. https://doi.org/10.1000/chemrxiv.0007
@@ -22,7 +24,8 @@
 4: Global Catalysis Consortium. (2020). Standard protocols for catalyst testing. In *Handbook of Heterogeneous Catalysis* (pp. 33–58).
 5: Haddad, N., & Idris, O. (n.d.). Internal benchmark of catalyst screening protocols. In *Journal of Fictional Catalysis*.
 6: Lindqvist, T. (2019). *Principles of surface science*. Meridian Press.
-7: Petrov, I., Costa, J., & Mori, K. (2023). Electrolyte design for stable zinc anodes. *Angewandte Chemie International Edition*, *62*(20), e202301234. https://doi.org/10.1000/angew.0004
-8: Rao, U. (2018). *Crystal growth of zeolites under confinement*. Northfield University.
-9: van der Waals, E., & Hassan, F. (2022). Weak interactions at nanoscale walls. *Nature*, *612*, 45–51. https://doi.org/10.1000/nature.0002
-10: 张伟, 李娜, & 王芳. (2021). Interface engineering of perovskite solar cells. *Proceedings of the International Conference on Fictional Materials*, 112–118. https://doi.org/10.1000/conf.0006
+7: National Hydrogen Standards Institute. (2024). *Safety guidance for alkaline electrolyzer operation*. Hydrogen Standards Portal. https://standards.example.org/guidance/electrolyzer-safety
+8: Petrov, I., Costa, J., & Mori, K. (2023). Electrolyte design for stable zinc anodes. *Angewandte Chemie International Edition*, *62*(20), Article e202301234. https://doi.org/10.1000/angew.0004
+9: Rao, U. (2018). *Crystal growth of zeolites under confinement*. Northfield University.
+10: van der Waals, E., & Hassan, F. (2022). Weak interactions at nanoscale walls. *Nature*, *612*, 45–51. https://doi.org/10.1000/nature.0002
+11: 张伟, 李娜, & 王芳. (2021). Interface engineering of perovskite solar cells. *Proceedings of the International Conference on Fictional Materials*, 112–118. https://doi.org/10.1000/conf.0006

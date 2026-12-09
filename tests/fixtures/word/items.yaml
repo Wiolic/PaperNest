@@ -119,3 +119,12 @@ items:
     authors: [Uma Rao]
     year: 2018
     journal: Northfield University
+  # 11 网页；机构作者，网站名写在 journal，有 url 与访问日期，无 DOI
+  - citekey: 2024-Web-Electrolyzer-Safety-Guidance
+    entry_type: webpage
+    title: Safety guidance for alkaline electrolyzer operation
+    authors: [National Hydrogen Standards Institute]
+    year: 2024
+    journal: Hydrogen Standards Portal
+    url: https://standards.example.org/guidance/electrolyzer-safety
+    accessed: 2025-03-14

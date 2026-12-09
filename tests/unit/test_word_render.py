@@ -23,22 +23,8 @@ from tests.helpers.word_fixture import load_cites, load_csl_items, load_expected
 ITEMS = load_csl_items()
 CITES = load_cites()
 
-# 规格 3.1 的可行性核对：这个样式的输出与官方指南相差太大、无法用 3.4 的局部处理补救，
-# 建议从内置表删除；在架构档确认前用 xfail 保留（见 docs/STATUS.md）。
-_XFAIL = {
-    "angewandte-chemie": "样式文件输出 Chicago 式带标题条目，与 Angewandte 指南不符，无法补救",
-}
 
-
-def _style_params() -> list:
-    out = []
-    for sid in BUILTIN_NAMES:
-        marks = [pytest.mark.xfail(reason=_XFAIL[sid], strict=True)] if sid in _XFAIL else []
-        out.append(pytest.param(sid, marks=marks, id=sid))
-    return out
-
-
-@pytest.mark.parametrize("style", _style_params())
+@pytest.mark.parametrize("style", list(BUILTIN_NAMES))
 def test_style_matches_expected_text(style: str) -> None:
     rendered = render(style, ITEMS, CITES)
     exp_cites, exp_bib = load_expected(style)
@@ -58,7 +44,7 @@ def test_numbering_follows_document_order_and_repeats_share_number() -> None:
     assert runs_text(r.citations[0]) == runs_text(r.citations[3]) == "[1]"
     assert runs_text(r.citations[2]) == "[4], [5]"
     assert runs_text(r.bibliography[0]).startswith("[1] ")
-    assert len(r.bibliography) == 10
+    assert len(r.bibliography) == 11
 
 
 def test_swapping_citations_renumbers() -> None:
@@ -241,3 +227,91 @@ def test_separate_label() -> None:
     assert separate_label([Run("[1] A")], 1) == [Run("[1] A")]  # 已有空格
     assert separate_label([Run("2024 report")], 1) == [Run("2024 report")]  # 不是本条编号
     assert separate_label([], 1) == []
+
+
+# ---- 多语言 layout（规格 3.3a）：通用机制，不按样式 id ----
+
+_MULTI_CSL = """<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info>
+    <title>Multi</title>
+    <id>http://example.invalid/multi</id>
+    <category citation-format="numeric"/>
+    <updated>2026-01-01T00:00:00+00:00</updated>
+  </info>
+  <citation>
+    <layout prefix="[" suffix="]" delimiter=",">
+      <text variable="citation-number"/>
+    </layout>
+    <layout locale="en" prefix="(" suffix=")" delimiter=";">
+      <text variable="citation-number"/>
+    </layout>
+  </citation>
+  <bibliography>
+    <layout suffix="。">
+      <text variable="citation-number" suffix=". "/>
+      <text variable="title"/>
+    </layout>
+    <layout locale="en" suffix=".">
+      <text variable="citation-number" suffix=") "/>
+      <text variable="title"/>
+    </layout>
+  </bibliography>
+</style>
+"""
+
+
+def _multi_items() -> dict[str, dict[str, object]]:
+    return {
+        "zh1": {"id": "zh1", "type": "book", "title": "中文书", "language": "zh"},
+        "en1": {"id": "en1", "type": "book", "title": "English book", "language": "en"},
+        "en2": {"id": "en2", "type": "book", "title": "Second", "language": "en-US"},
+        "none": {"id": "none", "type": "book", "title": "No language"},
+        "de1": {"id": "de1", "type": "book", "title": "Buch", "language": "de"},
+    }
+
+
+def test_multi_layout_picks_variant_by_item_language(tmp_path: Path) -> None:
+    (tmp_path / "multi.csl").write_text(_MULTI_CSL, encoding="utf-8")
+    cites = [["zh1"], ["en1"], ["en1", "en2"], ["zh1", "en1"], ["none"], ["de1"], ["en2"]]
+    r = render("multi", _multi_items(), cites, csl_dir=tmp_path)
+    got = [runs_text(c) for c in r.citations]
+    # 单一语言且匹配 en → 英文 layout；中文、无语言、无匹配语言、混合 → 默认 layout
+    assert got == ["[1]", "(2)", "(2;3)", "[1,2]", "[4]", "[5]", "(3)"]
+    # 编号以默认变体（引用顺序）为准：zh1=1 en1=2 en2=3 none=4 de1=5
+    bib = [runs_text(b) for b in r.bibliography]
+    assert bib == ["1. 中文书。", "2) English book.", "3) Second.", "4. No language。", "5. Buch。"]
+
+
+def test_multi_layout_is_not_applied_without_locale_layouts(tmp_path: Path) -> None:
+    """多个 layout 但都没有 locale 时不拆变体，行为同旧（取第一个）。"""
+    text = _MULTI_CSL.replace(' locale="en"', "")
+    (tmp_path / "multi.csl").write_text(text, encoding="utf-8")
+    r = render("multi", _multi_items(), [["en1"]], csl_dir=tmp_path)
+    assert runs_text(r.citations[0]) == "[1]"
+
+
+def test_gbt_english_items_use_et_al_and_chinese_use_deng() -> None:
+    zh_authors = [{"literal": n} for n in ("张伟", "李娜", "王芳", "赵磊")]
+    items = {
+        "en": {
+            "id": "en", "type": "article-journal", "title": "English paper", "language": "en",
+            "author": [{"family": f, "given": "A"} for f in ("Aa", "Bb", "Cc", "Dd")],
+            "container-title": "Nature", "issued": {"date-parts": [[2020]]},
+        },
+        "zh": {
+            "id": "zh", "type": "article-journal", "title": "中文论文", "language": "zh",
+            "author": zh_authors,
+            "container-title": "化学学报", "issued": {"date-parts": [[2020]]},
+        },
+    }  # fmt: skip
+    for sid in (
+        "china-national-standard-gb-t-7714-2015-numeric",
+        "china-national-standard-gb-t-7714-2015-author-date",
+    ):
+        r = render(sid, items, [["en"], ["zh"]])
+        texts = [runs_text(b) for b in r.bibliography]
+        en = next(t for t in texts if "English paper" in t)
+        zh = next(t for t in texts if "中文论文" in t)
+        assert "et al." in en and "等" not in en
+        assert "等" in zh and "et al." not in zh

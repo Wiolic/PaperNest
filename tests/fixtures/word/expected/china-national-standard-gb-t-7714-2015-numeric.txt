@@ -7,8 +7,10 @@
 # 已接受的差异（人工写的期望与 citeproc-py 输出不同、但判断可接受，本文件已按实际输出固化；理由见 docs/STATUS.md）：
 #   - 编号折叠不支持：写 [6,7,8]，标准为 [6-8]。
 #   - 有 DOI 的条目一律写 [J/OL]（样式把 DOI 当作联机载体标志），标准对仅有 DOI 的期刊论文通常写 [J]。
-#   - 超过 3 位作者写'等'而不是 et al.：样式靠默认区域 zh-CN 的术语，citeproc-py 不按条目语言切换，英文文献也是'等'（标准要求英文用 et al.）。
-#   - 书与学位论文缺文献类型标志 [M]、[D]（样式只在部分类型里输出标志）；预印本写 [A/OL]；type=other 用 '//' 连接出处。
+#   - 英文文献（language=en）现在写 et al.：已启用样式自带的英文 layout，render 按条目语言取变体（规格 3.3a）；中文条目仍写'等'。
+#   - 缺文献类型标志：书 [M]、学位论文 [D]、type=other [Z] 均不输出，没有 DOI/网址的期刊论文也缺 [J]。原因是 citeproc-py 的缺陷——`[类型标志/载体标志]` 这个 group 里的载体标志宏静态上'调用了变量'（medium、URL、DOI），三者都没有时被当作'调用的变量全空'而整组丢掉（CSL 规范只算实际执行到的分支）。属引擎行为，非数据不足，规格 3.4 的输出后处理补不回，见 STATUS。预印本写 [A/OL]。
+#   - 文章号（规格 3.2 的裁决：只写 number、不写 page）：该样式只认 page，条目 4 的 e202301234 不再输出（GB/T 写成 `62(20).`）。见 STATUS 待决。
+#   - 网页（条目 11）：[EB/OL]、(更新年份)[引用日期]、网址，与标准 4.6 一致；网站名（Hydrogen Standards Portal）不输出，样式只印 publisher 变量——接受。
 [citations]
 1: ^{[1]}
 2: ^{[2,3]}
@@ -16,14 +18,16 @@
 4: ^{[1]}
 5: ^{[6,7,8]}
 6: ^{[9,10]}
+7: ^{[11]}
 [bibliography]
 1: [1] BERG A, MENDEZ C, OKAFOR D. Synthesis of mesoporous TiO2 supports for H2O2 production[J/OL]. Journal of the American Chemical Society, 2024, 146(12): 8001-8012. DOI:10.1000/jacs.0001.
 2: [2] VAN DER WAALS E, HASSAN F. Weak interactions at nanoscale walls[J/OL]. Nature, 2022, 612: 45-51. DOI:10.1000/nature.0002.
-3: [3] ABBOTT A, COLE B, DUNN C, 等. Single-atom catalysts across the periodic table[J/OL]. Chemical Reviews, 2023, 123(5): 2101-2150. DOI:10.1000/chemrev.0003.
-4: [4] PETROV I, COSTA J, MORI K. Electrolyte design for stable zinc anodes[J/OL]. Angewandte Chemie International Edition, 2023, 62(20): e202301234. DOI:10.1000/angew.0004.
+3: [3] ABBOTT A, COLE B, DUNN C, et al. Single-atom catalysts across the periodic table[J/OL]. Chemical Reviews, 2023, 123(5): 2101-2150. DOI:10.1000/chemrev.0003.
+4: [4] PETROV I, COSTA J, MORI K. Electrolyte design for stable zinc anodes[J/OL]. Angewandte Chemie International Edition, 2023, 62(20). DOI:10.1000/angew.0004.
 5: [5] HADDAD N, IDRIS O. Internal benchmark of catalyst screening protocols//Journal of Fictional Catalysis.
 6: [6] 张伟, 李娜, 王芳. Interface engineering of perovskite solar cells[C/OL]//Proceedings of the International Conference on Fictional Materials. 2021: 112-118. DOI:10.1000/conf.0006.
 7: [7] ALVAREZ R, KHAN S. Scaling redox flow batteries with organic electrolytes[A/OL]//ChemRxiv. (2024). DOI:10.1000/chemrxiv.0007.
 8: [8] GLOBAL CATALYSIS CONSORTIUM. Standard protocols for catalyst testing//Handbook of Heterogeneous Catalysis. 2020: 33-58.
 9: [9] LINDQVIST T. Principles of surface science. Meridian Press, 2019.
 10: [10] RAO U. Crystal growth of zeolites under confinement. Northfield University, 2018.
+11: [11] NATIONAL HYDROGEN STANDARDS INSTITUTE. Safety guidance for alkaline electrolyzer operation[EB/OL]. (2024)[2025-03-14]. https://standards.example.org/guidance/electrolyzer-safety.

@@ -27,7 +27,7 @@ def _csl(key: str) -> dict:
         ("2020-Chapter-Catalyst-Testing", "chapter"),
         ("2019-Book-Surface-Science", "book"),
         ("2018-Thesis-Zeolite-Growth", "thesis"),
-        ("unknown-JFC-Lab-Report", "article"),  # other
+        ("unknown-JFC-Lab-Report", "document"),  # other
     ],
 )
 def test_type_map_covers_all_entry_types(key: str, csl_type: str) -> None:
@@ -45,6 +45,7 @@ def test_all_eight_entry_types_present_in_fixture() -> None:
         "chapter",
         "book",
         "thesis",
+        "webpage",
         "other",
     }
 
@@ -127,3 +128,52 @@ def test_iso_abbr_matches_by_journal_name_normalization() -> None:
         update={"journal": "journal of the american chemical society"}
     )
     assert paper_to_csl(p, VOCAB)["container-title-short"] == "J. Am. Chem. Soc."
+
+
+# ---- 网页、文章号、language（阶段 10 第 0b 段） ----
+
+
+def test_webpage_csl_fields() -> None:
+    csl = _csl("2024-Web-Electrolyzer-Safety-Guidance")
+    assert csl["type"] == "webpage"
+    assert csl["container-title"] == "Hydrogen Standards Portal"
+    assert csl["URL"] == "https://standards.example.org/guidance/electrolyzer-safety"
+    assert csl["accessed"] == {"date-parts": [[2025, 3, 14]]}
+    assert csl["issued"] == {"date-parts": [[2024]]}
+    assert csl["author"] == [{"literal": "National Hydrogen Standards Institute"}]
+    assert "DOI" not in csl and "publisher" not in csl
+
+
+def test_url_on_other_types_only_without_doi() -> None:
+    base = BY_KEY["2024-JACS-Mesoporous-TiO2"]
+    with_doi = base.model_copy(update={"url": "https://example.org/x"})
+    assert "URL" not in paper_to_csl(with_doi, VOCAB)  # 有 DOI 不写，避免 APA 重复印网址
+    no_doi = base.model_copy(update={"url": "https://example.org/x", "doi": None})
+    assert paper_to_csl(no_doi, VOCAB)["URL"] == "https://example.org/x"
+    assert "accessed" not in paper_to_csl(no_doi, VOCAB)
+
+
+@pytest.mark.parametrize(
+    ("pages", "key"),
+    [
+        ("8001–8012", "page"),
+        ("8001-8012", "page"),
+        ("45", "page"),
+        ("1234", "page"),  # 纯数字且短：页码
+        ("12345", "number"),  # 长度 ≥ 5：文章号
+        ("e202301234", "number"),
+        ("L123", "number"),
+        ("S12-S20", "page"),  # 含区间符的永远是页码
+    ],
+)
+def test_article_number_vs_page(pages: str, key: str) -> None:
+    p = BY_KEY["2024-JACS-Mesoporous-TiO2"].model_copy(update={"pages": pages})
+    csl = paper_to_csl(p, VOCAB)
+    other = "page" if key == "number" else "number"
+    assert csl[key] == pages and other not in csl
+
+
+def test_language_by_title_cjk() -> None:
+    assert _csl("2024-JACS-Mesoporous-TiO2")["language"] == "en"
+    p = BY_KEY["2024-JACS-Mesoporous-TiO2"].model_copy(update={"title": "介孔二氧化钛载体的合成"})
+    assert paper_to_csl(p, VOCAB)["language"] == "zh"

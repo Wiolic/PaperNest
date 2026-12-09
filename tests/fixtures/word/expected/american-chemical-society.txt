@@ -9,6 +9,8 @@
 #   - 编号折叠不支持：写 6,7,8，指南为 6–8。
 #   - 标题由样式做标题式大写（指南同样要求）；citeproc-py 的算法把 Across、Under 等介词也大写，指南会小写——接受。
 #   - DOI 句末不加句点；预印本、学位论文、书章的细节（无学位、出版地数据）与指南例子略有出入——接受。
+#   - 文章号（规格 3.2 的裁决：只写 number、不写 page）：该样式只认 page，条目 4 的 e202301234 不再输出（ACS 写成 `*62* (20).`）。见 STATUS 待决。
+#   - 网页（条目 11）：样式把访问日期写成 (accessed 2025-03-14)，ACS 指南为 (accessed March 14, 2025)，句末无句点——接受。
 [citations]
 1: ^{1}
 2: ^{2,3}
@@ -16,14 +18,16 @@
 4: ^{1}
 5: ^{6,7,8}
 6: ^{9,10}
+7: ^{11}
 [bibliography]
 1: (1) Berg, A.; Mendez, C.; Okafor, D. Synthesis of Mesoporous TiO2 Supports for H2O2 Production. *J. Am. Chem. Soc.* **2024**, *146* (12), 8001–8012. https://doi.org/10.1000/jacs.0001
 2: (2) van der Waals, E.; Hassan, F. Weak Interactions at Nanoscale Walls. *Nature* **2022**, *612*, 45–51. https://doi.org/10.1000/nature.0002
 3: (3) Abbott, A.; Cole, B.; Dunn, C.; Estrada, D.; Grant, F.; Holt, G.; Ibarra, H.; Jensen, I.; Keller, J.; Lund, K.; Moreno, L.; Novak, M.; Olsen, N.; Park, O.; Quinn, P.; Santos, R.; Thorne, S.; Ueda, T.; Vega, U.; Walsh, V.; Xu, W. Single-atom Catalysts Across the Periodic Table. *Chem. Rev.* **2023**, *123* (5), 2101–2150. https://doi.org/10.1000/chemrev.0003
-4: (4) Petrov, I.; Costa, J.; Mori, K. Electrolyte Design for Stable Zinc Anodes. *Angew. Chem. Int. Ed.* **2023**, *62* (20), e202301234. https://doi.org/10.1000/angew.0004
+4: (4) Petrov, I.; Costa, J.; Mori, K. Electrolyte Design for Stable Zinc Anodes. *Angew. Chem. Int. Ed.* **2023**, *62* (20). https://doi.org/10.1000/angew.0004
 5: (5) Haddad, N.; Idris, O. Internal Benchmark of Catalyst Screening Protocols. *Journal of Fictional Catalysis*.
 6: (6) 张伟; 李娜; 王芳. Interface Engineering of Perovskite Solar Cells. In *Proceedings of the International Conference on Fictional Materials*; 2021; pp 112–118. https://doi.org/10.1000/conf.0006
 7: (7) Alvarez, R.; Khan, S. Scaling Redox Flow Batteries with Organic Electrolytes. *ChemRxiv*. 2024. https://doi.org/10.1000/chemrxiv.0007
 8: (8) Global Catalysis Consortium. Standard Protocols for Catalyst Testing. In *Handbook of Heterogeneous Catalysis*; 2020; pp 33–58.
 9: (9) Lindqvist, T. *Principles of Surface Science*; Meridian Press, 2019.
 10: (10) Rao, U. Crystal Growth of Zeolites Under Confinement, Northfield University, 2018.
+11: (11) National Hydrogen Standards Institute. *Safety guidance for alkaline electrolyzer operation*. Hydrogen Standards Portal. https://standards.example.org/guidance/electrolyzer-safety (accessed 2025-03-14)

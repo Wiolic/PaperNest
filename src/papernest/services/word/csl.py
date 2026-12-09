@@ -6,7 +6,7 @@ from typing import Any
 
 from papernest.core.models import Paper
 from papernest.core.vocab import Vocab
-from papernest.services.exports import split_person_name
+from papernest.services.exports import has_cjk, split_person_name
 
 # 与 exports 的 BibTeX/RIS 映射同表（规格 0.1）
 _CSL_TYPE = {
@@ -17,9 +17,20 @@ _CSL_TYPE = {
     "chapter": "chapter",
     "book": "book",
     "thesis": "thesis",
-    "other": "article",
+    "webpage": "webpage",
+    # 第 1 段核对：映射为 article 时 Nature 把它当预印本输出残缺（"Preprint at."）
+    "other": "document",
 }
 _PUBLISHER_TYPES = frozenset({"book", "thesis"})
+_RANGE_SEP = ("-", "–", "—")
+
+
+def _is_article_number(pages: str) -> bool:
+    """无区间分隔符且含字母或长度 ≥ 5 视为文章号（规格 3.2）。"""
+    p = pages.strip()
+    if any(c in p for c in _RANGE_SEP):
+        return False
+    return any(c.isalpha() for c in p) or len(p) >= 5
 
 
 def paper_to_csl(paper: Paper, journals: Vocab) -> dict[str, Any]:
@@ -46,9 +57,17 @@ def paper_to_csl(paper: Paper, journals: Vocab) -> dict[str, Any]:
     if paper.issue:
         out["issue"] = paper.issue
     if paper.pages:
-        out["page"] = paper.pages
+        out["number" if _is_article_number(paper.pages) else "page"] = paper.pages
     if paper.doi:
         out["DOI"] = paper.doi
+    # 其他类型有 DOI 时不写 URL，避免 APA 等样式把网址再印一遍（10b 第 1 节）
+    if paper.url and (entry_type == "webpage" or not paper.doi):
+        out["URL"] = paper.url
+    if paper.accessed is not None:
+        a = paper.accessed
+        out["accessed"] = {"date-parts": [[a.year, a.month, a.day]]}
     if paper.year is not None:
         out["issued"] = {"date-parts": [[paper.year]]}
+    # 多语言 layout（规格 3.3a）按它选变体；标题含中日韩字符视为中文
+    out["language"] = "zh" if has_cjk(paper.title) else "en"
     return out
