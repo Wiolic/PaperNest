@@ -196,5 +196,5 @@ papernest/                      仓库根
 ## 10. 版本与升级
 
 - 软件版本遵循语义化版本，`CHANGELOG.md` 记录。
-- 库有独立的 `format_version`（整数）。软件打开库时：版本相同直接用；库较旧则先把 `notes/` 与 `.papernest/state.db` 备份到 `.papernest/backups/<时间戳>/`，再依次执行迁移函数；库比软件新则拒绝打开并提示升级软件。
+- 库有独立的 `format_version`（整数）。软件打开库时：版本相同直接用；库较旧则先把 `notes/`、`vocab/`、`papernest.toml` 与 `.papernest/state.db` 备份到 `.papernest/backups/<时间戳>/`，再依次执行迁移函数；库比软件新则拒绝打开并提示升级软件。
 - 索引库有自己的 `schema_version`，不匹配时直接删除重建。

@@ -810,7 +810,10 @@ class Library:
     # ---- 格式迁移 ----
 
     def backup(self) -> Path:
-        """迁移前备份 notes/ 与 state.db 到 .papernest/backups/<时间戳>/。"""
+        """迁移前备份 notes/、vocab/、papernest.toml 与 state.db 到 .papernest/backups/<时间戳>/。
+
+        vocab/ 与配置也要备份：v1→v2 迁移会改写 journals.yaml 与 format_version。
+        """
         base = self.state_dir / "backups" / datetime.now().strftime("%Y%m%d-%H%M%S")
         dest = base
         n = 2
@@ -820,6 +823,12 @@ class Library:
         dest.mkdir(parents=True)
         if self.notes_dir.is_dir():
             shutil.copytree(self.notes_dir, dest / "notes")
+        vocab_dir = self.root / "vocab"
+        if vocab_dir.is_dir():
+            shutil.copytree(vocab_dir, dest / "vocab")
+        config_file = self.root / CONFIG_NAME
+        if config_file.is_file():
+            shutil.copy2(config_file, dest / CONFIG_NAME)
         state_db = self.state_dir / "state.db"
         if state_db.is_file():
             shutil.copy2(state_db, dest / "state.db")

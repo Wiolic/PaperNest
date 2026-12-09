@@ -371,6 +371,9 @@ def test_migrate_v1_to_v2_backfills_iso_abbr(small_lib_path: Path) -> None:
     assert notes_after == notes_before  # 笔记字节不变
     backups = list((small_lib_path / ".papernest" / "backups").iterdir())
     assert len(backups) == 1 and (backups[0] / "notes").is_dir()
+    # 迁移前的词表与配置原样备份
+    assert (backups[0] / "vocab" / "journals.yaml").read_text(encoding="utf-8") == _V1_JOURNALS
+    assert "format_version = 1" in (backups[0] / "papernest.toml").read_text(encoding="utf-8")
 
 
 # ---- commit_files ----
