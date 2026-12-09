@@ -87,6 +87,8 @@
 7. 前端：没有任何 `entry_type` 中文标签映射可补（界面目前不显示该字段）；"非期刊材料"文案全部改为"非学术文献"（`web/src/text.ts`、`IngestFlow`、CLI `--include-non-journal` 帮助）。`web/openapi.json` 与 `schema.d.ts` 已重新生成（`EntryType` 多两值）。
 8. CSL `type` 一列与 `paper_to_csl` 属第 1 段，本段未做。
 
+**架构档裁决（2026-12-09）**：1–5、7、8 照准。6：`Library.backup` 扩为同时备份 `vocab/` 与 `papernest.toml`（提交 `6bb5952`，ARCHITECTURE 第 10 节同步）。另在审读中补：`split_person_name` 识别 `John Smith, Jr.`（`f94a906`）；`test_review.py` 写死的旧 `PROMPT_VERSION`（`02f9c3b`）。P01 prompt 审读通过。
+
 ### 阶段 10 第 1 段：样式可行性核对
 
 方法：用 `tests/fixtures/word/items.yaml`（10 条虚构条目）与 `cites.yaml`（6 处引用，含一处三篇、一处重复引用）渲染 8 个内置样式；期望文字（`tests/fixtures/word/expected/<id>.txt`）先按各指南人工写，再与 citeproc-py 输出逐字比对。差异判断为"期望写错"的改期望；可接受的差异按实际输出固化并在期望文件头逐条写明原因；不可接受的样式在 `tests/unit/test_word_render.py` 里 `xfail(strict=True)`。**没有删除任何样式文件，也没有改内置表。** 剩余可用样式：7 个（只去掉 Angewandte 的话），ACS、Nature、GB/T 顺序编码、APA（作者-年份）、GB/T 著者-出版年均在，不触发"不足 5 个"的停止条件。
@@ -121,12 +123,20 @@
 7. **`render` 接口增补**：`render(..., csl_dir=None)` 的 `csl_dir` 只是参数，`[word] csl_dir` 配置接线属第 2 段；`list_styles` 对用户目录文件会真加载一次来暴露错误，对内置文件只做 XML 探测。`services/word/__init__.py` 目前只有文档字符串。
 8. `uv.lock` 因 `word` 组加入 `citeproc-py` 已更新；wheel 已验证包含 `word_styles/*.csl` 与 `README.md`（hatch 的 `packages` 自动带上，没改 build 配置）。
 
+**架构档裁决（2026-12-09，规格 10 第 0.1、3.1、3.2、3.3a 节已改）**：
+- 待决 1：`other` → CSL `document`，照建议改。
+- 待决 2：GB/T 的"等"根源是上游样式把 CSL-M 英文 layout 注释掉了（citeproc-py 不支持多 layout）。定为第 3.3a 节：内置 GB/T 两份启用自带英文 layout，`render` 通用支持多 locale layout，`paper_to_csl` 写 `language`；缺 `[M]` `[D]` 由第 0b 段查因；`[J/OL]` 按上游样式接受，★ 验收时请用户看。
+- 待决 3：删除 Angewandte，内置 7 个；旧文档升级的 `wiley` 映射改到 ACS（规格第 8 节）。
+- 待决 4：`pages` 无区间分隔符且含字母或长度 ≥ 5 → 写 `number` 不写 `page`。
+- 待决 5–8 照准。以上由第 0b 段实现。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
 - PDF 文本抽取从 PyMuPDF 换成 pypdfium2：PyMuPDF 是 AGPL 许可，不适合随 MIT 软件一起分发。
 - 机构下载从"逐篇"放宽为"可排队、逐篇按间隔下载、单批 ≤ 20"，并允许按出版商规则自动点击下载按钮（阶段 8 规格，用户 2026-12-05 裁定）。
 - 会议论文、预印本、书章、专著、学位论文改为正式条目照常入库，只跳过"非学术文献"（阶段 10 规格第 0.1 节，架构档 2026-12-09 定；原为只收期刊论文）。库格式因此升到 v2。
+- 网页也作正式条目入库与引用（用户 2026-12-09 提出）：数据模型并入库格式 v2（阶段 10 第 0b 段），抓取与网址入库为新增阶段 10b（`docs/specs/10b-web-ingest.md`）。
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录

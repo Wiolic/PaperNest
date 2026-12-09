@@ -222,7 +222,7 @@ added: 2026-07-18T14:03:22
 | book | 出版社 | `@book` | `BOOK` | `book` |
 | thesis | 学位授予单位 | `@phdthesis` | `THES` | `thesis` |
 | webpage | 网站或发布机构名 | `@misc`（`url`、`urldate`） | `ELEC`（`UR`、`Y2`） | `webpage`（`URL`、`accessed`） |
-| other | 任意出处 | `@misc` | `GEN` | `article` |
+| other | 任意出处 | `@misc` | `GEN` | `document` |
 
 其他类型有 `url` 时：BibTeX 写 `url`，RIS 写 `UR`，CSL 只在 `doi` 为空时写 `URL`（详见 `specs/10b-web-ingest.md` 第 1 节）。
 - 提炼标题：3–6 个英文词，连字符连接；元素符号与领域缩写保持原大小写，其余首字母大写。
