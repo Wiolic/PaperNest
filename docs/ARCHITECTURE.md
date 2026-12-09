@@ -22,7 +22,7 @@ services/     ingest dedupe si_pairing review acquire discovery citations topics
               performance regenerate exports maintenance enrich doctor word jobs
               overview（阶段 9：总览页的只读汇总）
      │  调用 adapters 和 core
-adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser receiver
+adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser receiver web
      │  只依赖 core 的纯模块与第三方库；除 base、http 外互不依赖
 core/         models note_io library index state vocab citekey textsim
               不依赖上面任何一层，不做网络访问
@@ -49,7 +49,7 @@ papernest/                      仓库根
     core/        models.py note_io.py library.py index.py state.py
                  vocab.py citekey.py textsim.py errors.py
     adapters/    base.py http.py llm.py crossref.py openalex.py unpaywall.py
-                 pdf_text.py secrets.py browser.py receiver.py
+                 pdf_text.py secrets.py browser.py receiver.py web.py
     services/    <上面列出的每个服务一个模块>  context.py
     prompts/     <每个 LLM 任务一个模块：system 模板 + pydantic 返回模型>
     word_styles/ 内置 CSL 样式文件与来源/许可说明（阶段 10，进 wheel）
@@ -86,6 +86,7 @@ papernest/                      仓库根
 | `secrets` | 通过 `keyring` 读写系统凭据库。环境变量 `PAPERNEST_LLM_API_KEY` 优先。任何地方都不把密钥写入库目录、日志或任务记录。 |
 | `browser` | **实验性，默认关**（阶段 8 验收：对 Cloudflare 站点无效）。纯函数（规则、人机验证检测、`citation_pdf_url` 抽取）供 8b 共用。Playwright 驱动系统自带 Edge（`channel="msedge"`，有界面，持久化用户目录在 `.papernest/browser/profile`）。只提供"打开登录窗口"与"按 DOI 取回一篇 PDF"两件事；后者可读页面声明的 PDF 地址、按包内出版商规则点击下载按钮（阶段 8 用户裁定允许），遇人机验证或登录失效交还用户。不做任何伪装或绕过（无 stealth、不改 UA/指纹、不解验证码、不碰密码），细则见 `specs/08-discovery.md` 第 7 节。 |
 | `receiver` | 阶段 8b：浏览器扩展的本机接收端（标准库 HTTP 服务，只绑 `127.0.0.1`，只在 `acquire assist` 运行期间监听）。校验 Host、扩展 Origin、配对令牌，只收 PDF 且有大小上限；清单、闸门、入库判断由服务层以处理器对象注入。细则见 `specs/08b-extension.md` 第 3 节。 |
+| `web` | 阶段 10b：按网址抓取网页或 PDF（共享 `http` 客户端，不进缓存，不执行脚本、不带 cookie）。只允许 http/https，拒绝解析到本机与内网的地址（含重定向目标），有大小与重定向上限。细则见 `specs/10b-web-ingest.md` 第 2 节。 |
 | `base` | 各适配器的 Protocol 与返回数据类（`WorkMeta`、`PdfText`、`OaResult`、`UsageRecord` …），服务层与测试替身都以它为准。 |
 | `http` | 共享 HTTP 客户端：httpx、按主机的最小请求间隔、磁盘缓存、User-Agent。 |
 
@@ -169,6 +170,7 @@ papernest/                      仓库根
 | 索引 | 标准库 sqlite3 + FTS5 | 零额外依赖 |
 | 相似度 | rapidfuzz | 比 difflib 快两个数量级，许可宽松 |
 | PDF 文本 | pypdfium2 | 旧系统用的 PyMuPDF 是 AGPL，不适合随 MIT 软件分发 |
+| 网页正文 | trafilatura（可选依赖组 `web`，阶段 10b） | 正文与元数据抽取质量好，Apache-2.0；不用浏览器、不执行脚本 |
 | HTTP | httpx | 同步异步通用，测试易打桩 |
 | LLM | openai SDK（指向任意兼容端点） | DeepSeek 等供应商均兼容 |
 | API | FastAPI + uvicorn | OpenAPI 自动生成 |

@@ -53,6 +53,16 @@
 - 只在副本上做：原文档不改。副本存在原文件旁，名为 `<原名>-纯文本.docx`（重名加 `-2`、`-3`）。
 - 不做"把 EndNote/Zotero 引文识别成本库条目"（需要按域里的 DOI 或标题去库里匹配，留待以后；记入 PLAN 阶段 12 之后的候选）。
 
+### 0.3 网页条目（用户 2026-12-09 定）
+
+用户要求网页也能入库与引用。数据模型部分并入库格式 v2，在本阶段**第 0b 段**实现；抓取与网址入库是独立的阶段 10b，见 `docs/specs/10b-web-ingest.md`。第 0b 段的内容即 10b 第 1 节：
+
+- `entry_type` 增 `webpage`；frontmatter 增可选键 `url`、`accessed`（紧跟 `doi`，只在非空时写出，旧笔记不改写）；`core.models.normalize_url`。
+- 主文件可为 `papers/<ck>.html`（`Library` 的主文件扩展名集合加 `html`）；citekey 中段回退词 `Web`。
+- 导出映射：BibTeX `@misc` + `howpublished`/`url`/`urldate`；RIS `ELEC` + `T2`/`UR`/`Y2`；CSL `webpage` + `container-title`/`URL`/`accessed`。其他类型有 `url` 时的写法见 10b 第 1 节。
+- `paper_to_csl` 按上表；`tests/fixtures/word/items.yaml` 加 1 条虚构网页条目，每个保留样式补期望文字（GB/T 7714 应出 `[EB/OL]` 与访问日期）。
+- `index.db` 加 `url`、`accessed` 列；doctor `webpage_incomplete`；`url` 归一后相同视为重复（入库查重的 `url` 层在 10b 第 2 段接入）。
+
 ## 1. 范围
 
 做：
@@ -476,6 +486,7 @@ Word 未运行态、多文档下拉、插入成功 toast、合并开关透传、
 |---|---|---|---|
 | 0 | 第 0.1 节全部：`entry_type` 新值、P01、入库写入、`skip_non_journal` 新含义、citekey 回退、导出映射、`iso_abbr`、`format_version` 2 与迁移；`split_person_name` | — | P01 改动由架构档审读 |
 | 1 | 样式可行性核对（3.1）、内置 CSL 文件与 README、`render.py`、`paper_to_csl`、`store.py`、样例条目与期望文字 | 0 | 核对结论写 STATUS，样式表若有删减由架构档确认后再进第 2 段 |
+| 0b | 第 0.3 节：`webpage` 数据模型、`url`/`accessed`、导出与 CSL 映射、网页样例与期望文字 | 1 | 2026-12-09 插入；完成后阶段 10b 可与本阶段第 2–4 段并行 |
 | 2 | `port.py`、`tests/fakes/word.py`、`refresh.py`、插入/刷新/换样式/表移动/状态、`word_cites` 与 rename/merge 同步、`com.py`、配置节与错误码 | 1 | |
 | 3 | `locate.py`、`analyze_text` 抽取、自动建议、纯文本副本、旧文档升级 | 2 | |
 | 4 | 三入口、OpenAPI 再生成、前端 Word 页与引文献页按钮、vitest | 3 | 可与第 3 段后半并行（先做插入/刷新/样式的入口与界面） |

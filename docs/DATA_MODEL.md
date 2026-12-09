@@ -9,7 +9,7 @@
   papernest.toml            库配置 + format_version
   profile.md                 课题背景（注入 LLM 提示词）
   notes/<citekey>.md         ★真源：元数据 (YAML frontmatter) + 精读笔记正文
-  papers/<citekey>.<ext>     ★真源：主文件（pdf）
+  papers/<citekey>.<ext>     ★真源：主文件（pdf；网页条目为抓取到的 html 快照，v2）
   papers/<citekey>_SI.<ext>  ★真源：补充材料；多个时 _SI2、_SI3 …
   text/<citekey>.txt         全文文字缓存（可由 papers/ 重新抽取，但保留以省时间）
   topics/<名称>.md           主题综述，用 [[citekey]] 引用
@@ -142,10 +142,12 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 | `year` | int \| null | 是 | 1800–2100；未知为 null。取**卷期年**（Crossref 优先 `published-print`，再 `published-online`、`published`、`issued`），与引用格式一致；只有在线首发年时用在线年。旧库多为在线年，不回改 | year（旧 `unknown` → null） |
 | `journal` | str \| null | 是 | 期刊全名；非期刊条目为"出处"（会议录、预印本平台、书名、出版社、学位授予单位，按 `entry_type` 见第 4 节表） | journal（旧 `unknown` → null） |
 | `doi` | str \| null | 是 | 小写、不带 `https://doi.org/` 前缀；无则 null | doi（旧 `N/A` 等占位值 → null） |
+| `url` | str \| null | 否（可选键，v2） | 只在非空时写出；`core.models.normalize_url` 归一（仅 http/https，scheme 与主机名小写，去默认端口与 `#片段`）；`webpage` 必须有，其他类型可有（如从网址入库的 PDF） | 新增 |
+| `accessed` | date \| null | 否（可选键，v2） | 只在非空时写出；`YYYY-MM-DD` 不带引号，读入为 date；网页抓取当天的本地日期，`webpage` 必须有 | 新增 |
 | `volume` | str \| null | 是 | | 新增 |
 | `issue` | str \| null | 是 | | 新增 |
 | `pages` | str \| null | 是 | 页码范围或文章号 | 新增 |
-| `entry_type` | str | 是 | `article`（默认）\| `review` \| `conference` \| `preprint` \| `chapter` \| `book` \| `thesis` \| `other`（`conference`、`chapter` 为 v2 新增）；由入库 P01 判定，用于 citekey 回退词、导出与引用样式 | 新增，迁移时一律 `article` |
+| `entry_type` | str | 是 | `article`（默认）\| `review` \| `conference` \| `preprint` \| `chapter` \| `book` \| `thesis` \| `webpage` \| `other`（`conference`、`chapter`、`webpage` 为 v2 新增）；由入库 P01 判定，用于 citekey 回退词、导出与引用样式 | 新增，迁移时一律 `article` |
 | `type` | str \| null | 是 | `computational` \| `experimental` \| `combined` \| `review` | 类型：计算 / 实验 / 计算+实验（含 实验+计算）/ 综述 |
 | `tags` | list[str] | 是 | 入库时 1–4 个；取值应在 `vocab/tags.yaml` 中 | tags |
 | `keywords` | list[str] | 是 | 入库时 5–10 个，可为 `[]` | keywords |
@@ -159,6 +161,7 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 | `si_files` | list[str] | 是 | `papers/` 下的文件名 | si_files |
 | `added` | datetime | 是 | ISO 8601 本地时间，秒精度，如 `2026-07-18T14:03:22` | added（日期）+ 旧文件 mtime 的时间部分 |
 
+- 可选键（`url`、`accessed`）缺失时按 null 读入，为 null 时不写出；其余键必须出现。`entry_type = webpage` 而缺 `url` 或 `accessed` 时笔记读入不拒绝，由 doctor 报 `webpage_incomplete`（warning）。
 - 模型禁止未知键（`extra="forbid"`）。读到未知键时报校验错误而不是静默丢弃。
 - `tags` 1–4、`keywords` 5–10 是**入库时**对 LLM 输出的要求，不是文件校验规则；文件校验只要求类型正确。
 - `doi` 的唯一归一化函数是 `core.models.normalize_doi`：URL 解码；去 `https://doi.org/`、`http://dx.doi.org/`、`doi:` 等前缀；去首尾空白与尾随的 `.,;:`（以及不成对的尾随 `)`、`]`）；转小写；R05 的缺失占位值（`textsim.is_missing_doi`）→ null。不符合 `^10\.\d{4,9}/\S+$` 的值：笔记校验**不**拒绝（避免手写或旧数据整篇读不进来），由 doctor 报 `doi_invalid`（warning）；入库与查新入口按 null 处理并记警告。
@@ -208,7 +211,7 @@ added: 2026-07-18T14:03:22
 - 校验正则：`^(\d{4}|unknown)-[A-Za-z0-9]+-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`。
 - 年份未知写 `unknown`；期刊未知时缩写写 `unknown`。
 - 期刊缩写取自 `vocab/journals.yaml`；表里没有时由 LLM 建议，并作为待确认项写入词表（标 `unreviewed: true`）。同一期刊只能有一个缩写。
-- 非期刊条目（v2，`specs/10-word.md` 第 0.1 节）：出处在 `journals.yaml` 里就用其缩写；否则按 `entry_type` 用固定词——`conference` → `Conf`，`preprint` → `Preprint`，`chapter` → `Chapter`，`book` → `Book`，`thesis` → `Thesis`，`other` → `unknown`。这些出处不由 LLM 建议缩写、不自动收编进 `journals.yaml`。
+- 非期刊条目（v2，`specs/10-word.md` 第 0.1 节）：出处在 `journals.yaml` 里就用其缩写；否则按 `entry_type` 用固定词——`conference` → `Conf`，`preprint` → `Preprint`，`chapter` → `Chapter`，`book` → `Book`，`thesis` → `Thesis`，`webpage` → `Web`，`other` → `unknown`。这些出处不由 LLM 建议缩写、不自动收编进 `journals.yaml`。
 
 | entry_type | `journal` 的含义 | BibTeX | RIS `TY` | CSL `type` |
 |---|---|---|---|---|
@@ -218,7 +221,10 @@ added: 2026-07-18T14:03:22
 | chapter | 书名 | `@incollection` | `CHAP` | `chapter` |
 | book | 出版社 | `@book` | `BOOK` | `book` |
 | thesis | 学位授予单位 | `@phdthesis` | `THES` | `thesis` |
+| webpage | 网站或发布机构名 | `@misc`（`url`、`urldate`） | `ELEC`（`UR`、`Y2`） | `webpage`（`URL`、`accessed`） |
 | other | 任意出处 | `@misc` | `GEN` | `article` |
+
+其他类型有 `url` 时：BibTeX 写 `url`，RIS 写 `UR`，CSL 只在 `doi` 为空时写 `URL`（详见 `specs/10b-web-ingest.md` 第 1 节）。
 - 提炼标题：3–6 个英文词，连字符连接；元素符号与领域缩写保持原大小写，其余首字母大写。
 - 撞名时追加 `-2`、`-3`…
 - citekey 一经生成即为稳定标识。改名只能通过 `maintenance.rename`，它负责同步全部文件、`related`、`topics/` 里的 `[[…]]`、`performance.csv` 和 `state.db`。
@@ -304,6 +310,7 @@ source_overrides: {}         # 可选：期刊名 → OpenAlex source id
 ```sql
 meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version（当前 3，不符即删库重建）, built_at
 papers(citekey TEXT PRIMARY KEY, title, year INT, journal, journal_norm, doi,
+       url, accessed,                                  -- v2（阶段 10 第 0b 段），schema_version 随之加 1
        volume, issue, pages, entry_type, type, methods, system, status, rating INT,
        added TEXT, has_pdf INT, si_count INT, is_top_journal INT,
        note_size INT, note_mtime REAL, note_hash TEXT)
@@ -396,5 +403,5 @@ word_cites(cite_id TEXT PRIMARY KEY,                    -- 阶段 10：Word 引�
 - 例外：`state.db` 的**纯增量**改动（新表、给已有表加可空列、给枚举型文本列新增取值）不递增 `format_version`，只递增 state 自己的 `schema_version`，由 `State` 打开时自动补建（`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`）。删列、改列含义、删除枚举取值仍按上一条处理。
 - 例外：`papernest.toml` 新增**带默认值**的配置键（如 `max_si_chars`、`max_upload_mb`）不递增 `format_version`：缺这个键的旧文件按默认值读。删除键或改键含义仍按第一条处理。
 - `index.db` 的任何改动只递增其 `schema_version`（不符即重建），不算格式改动。
-- **v2**（阶段 10）：`entry_type` 新增 `conference`、`chapter`；`journals.yaml` 新增可选键 `iso_abbr`；`[ingest] skip_non_journal` 改为只跳过 `other`。`migrate_v1_to_v2` 不改笔记，只给 `journals.yaml` 各条从 `aliases` 里第一个含句点且不等于全名的写法回填 `iso_abbr`。
+- **v2**（阶段 10）：`entry_type` 新增 `conference`、`chapter`；`journals.yaml` 新增可选键 `iso_abbr`；`[ingest] skip_non_journal` 改为只跳过 `other`；`entry_type` 新增 `webpage`，frontmatter 新增可选键 `url`、`accessed`，主文件可为 `html`（网页条目，`specs/10b-web-ingest.md`）。`migrate_v1_to_v2` 不改笔记，只给 `journals.yaml` 各条从 `aliases` 里第一个含句点且不等于全名的写法回填 `iso_abbr`。
 - 例外（阶段 8，一次性）：`vocab/discovery.yaml` 在阶段 8 首次被代码读写，其新增键全部可选、旧内容 `fields: []` 仍合法，因此第一次定义它不递增 `format_version`。此后对它的改动按第一条处理。
