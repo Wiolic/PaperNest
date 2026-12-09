@@ -156,6 +156,29 @@
 - 待决 4（非法 url 归一为 null）：接受；阶段 10b 入库遇到时记警告。
 - 待决 5 及其余实现细节照准。
 
+### 阶段 10b 第 1 段（执行档，2026-12-09）
+
+完成（规格 10b 第 2、3、5 节中适配器与抽取部分；服务 `ingest_web`、REST/CLI/MCP/前端留给第 2、3 段）：
+
+- `adapters/web.py`：`HttpWebFetcher`（`WebFetcher` 协议与 `FetchedPage` 在 `adapters/base.py`）。逐跳手动重定向（≤5 次）、每一跳先做地址检查、流式读取超限即中止、只收 html/xhtml/pdf、超时 30 秒。**失败表达**：`fetch` 抛 `WebFetchError`，带 `reason`（`network_error`/`http_status`/`blocked_address`/`unsupported_content`/`too_large`/`too_many_redirects`/`invalid_url`）、中文 `message`、`status`（仅 `http_status`）；服务层逐条捕获即可。非法网址由调用者用 `validate_web_url` 转 `INVALID_ARGUMENT`。`HttpClient` 加 `open_plain_client`（沿用 UA 与 transport，不跟随重定向、不进缓存）。
+- `services/web_extract.py`：`extract_web(page) -> WebExtract`、`classify_fetched(page, extract, *, min_text_chars) -> Route`（`Route` 带 `kind`、`reason`、`doi_hint`、`pdf_hint`）。trafilatura 惰性导入。
+- 配置 `[web]`（`WebCfg`）并入 `LibraryConfig` 与设置页可编辑节；依赖组 `web = ["trafilatura"]`（装的是 2.4.0，Apache-2.0）并入 `all`。
+- 测试：`tests/unit/test_web_fetch.py`、`test_web_extract.py`，样例 `tests/fixtures/web/`（虚构）。
+
+待架构档决定（执行档按最保守做法处理）：
+
+1. **DNS 重绑定**：地址检查与实际连接各查一次 DNS，中间有竞态；未做连接级钉 IP（需自定义 transport）。已在模块注释说明。是否要钉，请决定。
+2. **地址黑名单比规格宽**：除回环/私有/链路本地/保留/组播/未指定外，凡 `not is_global` 的也拒（含 100.64.0.0/10 共享地址段）；`localhost` 与 `*.localhost` 按名拒绝；解析失败报 `network_error`。
+3. **`extract_web` 对 PDF**：不调 trafilatura，只返回 `site_name`（主机名）的空抽取；`classify_fetched` 先判 PDF。
+4. **`paper_landing` 判据**：`citation_doi`、`dc.identifier`（含 `dc.identifier.doi`、`prism.doi`，须是合法 DOI）或 `citation_pdf_url`，三者有其一；落地页判定先于 `too_short`（论文落地页正文常很短）。
+5. **标题**：尾缀去除只作用于 `<title>` 后备（规格原文）；trafilatura 标题不再处理。分隔符 ` - `、` | `、` – `、` — `、` · `、` :: `、`｜`、`_`，且尾缀须与站点名（忽略大小写）一致。
+6. **作者**：trafilatura 作者按 `;` 拆分；`<meta name="author">` 不拆（机构名里可能有逗号）。
+7. **年份**：`datePublished`（JSON-LD、itemprop）并入"发布日期"一档，`og:updated_time` 并入"修改日期"一档（规格只列了 `dateModified`）。
+8. **编码**：`gb2312`/`gbk` 声明一律按 `gb18030`（超集）解码；头与 meta 都解不了时先试 UTF-8，再用 trafilatura 的 `decode_file`。
+9. **`WebCfg` 加了下限校验**（`max_page_mb` 1–200、其余非负），规格未写。
+10. **ErrorCode.NOT_SUPPORTED** 已存在，直接用；未改 DATA_MODEL/ARCHITECTURE/specs。
+11. 同主机间隔 `per_host_interval_s` 只进配置，抓取器本身不限速（规格把间隔放在 `plan_ingest_urls`，第 2 段做）。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
