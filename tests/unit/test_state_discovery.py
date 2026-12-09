@@ -48,9 +48,9 @@ def _cols(db: Path, table: str) -> set[str]:
 # ---- 建表与升级 ----
 
 
-def test_schema_version_is_5_and_fresh_db_has_everything(state: State) -> None:
-    assert SCHEMA_VERSION == 5
-    assert state.schema_version() == 5
+def test_schema_version_is_6_and_fresh_db_has_everything(state: State) -> None:
+    assert SCHEMA_VERSION == 6
+    assert state.schema_version() == 6
     with sqlite3.connect(state.db_path) as c:
         names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"discovery_runs", "discovery_hits", "acquire_log", "wanted"} <= names
