@@ -1288,6 +1288,7 @@ pdf = [
     { name = "python-docx" },
 ]
 word = [
+    { name = "citeproc-py" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
 ]
 
@@ -1304,6 +1305,7 @@ dev = [
 requires-dist = [
     { name = "citeproc-py", marker = "extra == 'all'" },
     { name = "citeproc-py", marker = "extra == 'export'" },
+    { name = "citeproc-py", marker = "extra == 'word'" },
     { name = "fastapi" },
     { name = "filelock" },
     { name = "httpx" },

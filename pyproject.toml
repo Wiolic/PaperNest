@@ -27,7 +27,7 @@ dependencies = [
 llm = ["openai"]
 pdf = ["pypdfium2", "python-docx"]
 export = ["openpyxl", "python-docx", "citeproc-py"]
-word = ["pywin32; sys_platform == 'win32'"]
+word = ["citeproc-py", "pywin32; sys_platform == 'win32'"]
 acquire = ["playwright"]
 mcp = ["mcp"]
 all = [
