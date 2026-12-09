@@ -130,6 +130,22 @@
 - 待决 4：`pages` 无区间分隔符且含字母或长度 ≥ 5 → 写 `number` 不写 `page`。
 - 待决 5–8 照准。以上由第 0b 段实现。
 
+### 阶段 10 第 0b 段
+
+执行档做了：网页条目数据模型（10b 第 1 节）与第 1 段核对后的裁决 1–5。按最保守做法处理、请架构档审读的地方：
+
+1. **文章号规则让 4 个样式丢了文章号**（规格 3.2 照做，但副作用要看）：`pages` 为文章号时只写 `number` 不写 `page`，IEEE 现在出 `Art. no. e202301234`、APA 出 `Article e202301234`（变好）；但 ACS、Nature、Elsevier、GB/T 两个样式只认 `page`，条目 4 的文章号**整个消失**（ACS `*62* (20).`，Nature `**62**, (2023)`，卷号后多一个逗号）。试过同时写 `page` 和 `number`：七个样式全部正确（IEEE、APA 照样出 `Art. no.`/`Article`，其余样式印页码位置的文章号）。建议规格 3.2 改为"文章号同时写 `page` 与 `number`"。当前代码照规格只写 `number`，期望文件已按实际输出固化并在文件头注明。
+2. **GB/T 缺 `[M]`、`[D]` 的原因（已查明，未修）**：不是数据不足，是 citeproc-py 的缺陷。样式里 `[类型标志/载体标志]` 是一个 `group`，其中载体标志宏 `medium-id` 含 `if variable="medium"` / `else-if variable="URL DOI"` 分支；citeproc-py 判断"group 里调用的变量是否全空"用的是**静态**检查（把没走到的分支也算作调用了变量），三者都没有时整个 group 被当作"变量全空"而丢掉。结果：书 `[M]`、学位论文 `[D]`、`other` 的 `[Z]`、**没有 DOI/网址的期刊论文 `[J]`** 都不输出；有 DOI 或网址时正常（`[M/OL]`、`[D/OL]`）。CSL 规范只算实际执行到的分支，citeproc-js 无此问题。规格 3.4 只允许输出后处理，补不回；真要修需要对 citeproc-py 的 `Group.process` 打运行时补丁（通用、与样式无关，约 10 行），属 3.4 的扩展，请架构档决定。测试里没有对 `[M]`/`[D]` 的断言。
+3. **GB/T 的"网站名"不输出**：`paper_to_csl` 按规格把网站名写 `container-title`，GB/T 样式对 `webpage` 只印 `publisher`，所以 `Hydrogen Standards Portal` 在 GB/T 里不出现。标准 4.6 里它属"出版者"、非必填，接受；若要印，网页另写 `publisher`（也会影响 APA 等，需核对）。
+4. **规格 3.3a 的实现细节**：①变体样式用 ElementTree 改 XML（每个有多 layout 的 citation/bibliography 只留一个）后以 `io.BytesIO` 交 citeproc-py，变体的区域取 layout `locale` 属性的第一个词（`en` → 它的主方言 en-US）；`ET.register_namespace("", CSL 命名空间)` 是模块级调用。②按条目键对齐靠 `bib.keys`（citeproc-py 的 `CiteProcJSON` 会把键转小写，已还原成调用方写法）；键只差大小写的两条会互相覆盖（引擎既有行为）。③"全部条目语言一致"按变体归并：`en` 与 `en-US` 算一致。④条目没有 `language` 视为默认。⑤`citation` 与 `bibliography` 分别判断是否多 layout，只改多 layout 的那一段。
+5. **新增局部处理 4（规格 3.4 同类）**：去掉每条结尾多余空白（`other` 改 `document` 后 IEEE 样式的 layout 后缀会留下 `. `）。写在 `fix_punctuation`。
+6. **`url` 非法时静默为 null**：`normalize_url` 对非 http/https、无主机名的值返回 None（同 `normalize_doi` 对坏值的处理），笔记里手写 `url: ftp://…` 会读成空，随后 doctor 报 `webpage_incomplete`（仅 webpage）。DATA_MODEL 没写非法 url 的处理，如要报错需架构档定。
+7. **`Library.main_file` 没有扩展名集合**：现实现是 `papers/<ck>.<[a-z0-9]+>` 精确匹配，`html` 本来就能找到；只补了测试（`X.html` 与 `X-2.pdf` 不互相带走）。`pdf` 仍优先于其他扩展名。BibTeX 的 `url` 原样输出、不做 `\` 转义（`_`、`%` 转义会写坏网址）。
+8. `PaperRow` 增 `url`、`accessed`（`accessed` 为 `YYYY-MM-DD` 字符串）；`index.db` schema_version 3 → 4（自动重建）。`split_person_name` 用的 `_has_cjk` 改名为公开的 `has_cjk`（`paper_to_csl` 取 `language` 用）。前端没有 `entry_type` 显示名表，没有补；`web/openapi.json` 与 `schema.d.ts` 已重新生成。
+9. 样例：`items.yaml` 加第 11 条网页条目（机构作者、网站名、url、accessed），`cites.yaml` 加第 7 处引用（放最后，不改变原有编号）。angewandte 的样式文件、README 行、期望文件、xfail 已删。
+
+七个样式下网页条目的实际输出与结论见提交 `word: 删 Angewandte…` 与 `tests/fixtures/word/expected/*.txt`。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
