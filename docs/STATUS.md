@@ -179,6 +179,11 @@
 10. **ErrorCode.NOT_SUPPORTED** 已存在，直接用；未改 DATA_MODEL/ARCHITECTURE/specs。
 11. 同主机间隔 `per_host_interval_s` 只进配置，抓取器本身不限速（规格把间隔放在 `plan_ingest_urls`，第 2 段做）。
 
+**架构档验收与裁决（2026-12-09）**：
+- 审读 `adapters/web.py`、`services/web_extract.py` 后补两处小改：重定向每一跳先查 scheme 再解析主机名（非 http(s) 目标不去做 DNS 查询）；trafilatura 标题同样过 `strip_site_suffix`（它常常就是 `<title>` 原文，尾缀与站点名不一致时不动）——即待决 5 改为"标题后两级都去尾缀"。
+- 待决 1（DNS 重绑定）：接受为已知限制，不钉 IP。理由：攻击需控制域名解析且恰在两次查询间切换，只能发 GET；本软件单用户本机运行。若以后 MCP 网址入库开放给无人值守流程再议。
+- 待决 2、3、4、6、7、8、9、10、11：照准。`paper_landing` 先于 `too_short` 是对的（规格 3.2 顺序本就如此）。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
