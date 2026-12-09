@@ -248,3 +248,41 @@ def test_watermark_list_sorted_by_field(state: State) -> None:
     got = state.watermark_list()
     assert [w.field for w in got] == ["a", "b"]
     assert got[0].history == [{"date": "2025-06-01", "note": "旧"}]
+
+
+def test_word_cites_roundtrip(state: State) -> None:
+    state.add_word_cite("c1", ["a2020", "b2021"])
+    state.add_word_cite("c1", ["a2020", "b2021"])  # 同内容：忽略
+    assert state.get_word_cite("c1") == ["a2020", "b2021"]
+    assert state.get_word_cite("nope") is None
+    with pytest.raises(PaperNestError) as ei:
+        state.add_word_cite("c1", ["x"])
+    assert ei.value.code == ErrorCode.INVALID_ARGUMENT
+    state.add_word_cite("c2", ["z"])
+    assert state.get_word_cites(["c1", "c2", "c3"]) == {"c1": ["a2020", "b2021"], "c2": ["z"]}
+    assert state.get_word_cites([]) == {}
+
+
+def test_word_cites_replace_dedupes(state: State) -> None:
+    state.add_word_cite("c1", ["old", "new", "keep"])
+    state.add_word_cite("c2", ["keep"])
+    state.add_word_cite("c3", ["old"])
+    assert state.replace_citekey_in_word_cites({"old": "new"}) == 2
+    assert state.get_word_cite("c1") == ["new", "keep"]
+    assert state.get_word_cite("c2") == ["keep"]
+    assert state.get_word_cite("c3") == ["new"]
+    assert state.replace_citekey_in_word_cites({}) == 0
+
+
+def test_word_cites_table_created_on_upgrade(tmp_path: Path) -> None:
+    lib = Library.create(tmp_path / "lib", "t")
+    s = State(lib)
+    s.schema_version()
+    s.close()
+    with sqlite3.connect(s.db_path) as c:
+        c.execute("DROP TABLE word_cites")
+        c.execute("UPDATE meta SET value='5' WHERE key='schema_version'")
+    s2 = State(lib)
+    assert s2.schema_version() == SCHEMA_VERSION
+    s2.add_word_cite("c1", ["a"])
+    s2.close()

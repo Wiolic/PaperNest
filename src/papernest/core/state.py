@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal, get_args
 
@@ -24,7 +24,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 from papernest.core.models import normalize_doi
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS llm_usage(
 CREATE TABLE IF NOT EXISTS task_marks(
     task TEXT, citekey TEXT, input_hash TEXT, outcome TEXT, detail TEXT, at TEXT,
     PRIMARY KEY (task, citekey));
+CREATE TABLE IF NOT EXISTS word_cites(
+    cite_id TEXT PRIMARY KEY, citekeys TEXT NOT NULL, created TEXT NOT NULL);
 """
 
 # v4（阶段 8）给 wanted 表补的列；新库的 CREATE TABLE 里已含
@@ -1600,3 +1602,84 @@ class State:
             )
             for r in rows
         ]
+
+    # ---- word_cites（Word 引用控件的库侧登记） ----
+
+    def add_word_cite(self, cite_id: str, citekeys: list[str]) -> None:
+        """登记一条引用；同 id 同内容忽略，内容不同报错（只增不改）。"""
+        if not cite_id or not citekeys or any(not k or ";" in k for k in citekeys):
+            raise _bad("word_cites 的 cite_id 与 citekeys 不合法", cite_id=cite_id)
+        joined = ";".join(citekeys)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT citekeys FROM word_cites WHERE cite_id=?", (cite_id,)
+            ).fetchone()
+            if row is not None:
+                if row["citekeys"] != joined:
+                    raise _bad("cite_id 已登记且内容不同", cite_id=cite_id)
+                return
+            conn.execute(
+                "INSERT INTO word_cites(cite_id, citekeys, created) VALUES(?,?,?)",
+                (cite_id, joined, _now()),
+            )
+
+    def get_word_cite(self, cite_id: str) -> list[str] | None:
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT citekeys FROM word_cites WHERE cite_id=?", (cite_id,))
+                .fetchone()
+            )
+        return None if row is None else str(row["citekeys"]).split(";")
+
+    def get_word_cites(self, ids: Iterable[str]) -> dict[str, list[str]]:
+        wanted = list(dict.fromkeys(ids))
+        out: dict[str, list[str]] = {}
+        with self._lock:
+            conn = self._connect()
+            for i in range(0, len(wanted), 500):
+                chunk = wanted[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                for r in conn.execute(
+                    f"SELECT cite_id, citekeys FROM word_cites WHERE cite_id IN ({marks})",
+                    chunk,
+                ):
+                    out[r["cite_id"]] = str(r["citekeys"]).split(";")
+        return out
+
+    def replace_citekey_in_word_cites(self, mapping: dict[str, str]) -> int:
+        """把登记里的旧 citekey 换成新的（换后去重保序）；返回改动的行数。"""
+        if not mapping:
+            return 0
+        changed = 0
+        with self._tx() as conn:
+            for r in conn.execute("SELECT cite_id, citekeys FROM word_cites").fetchall():
+                old = str(r["citekeys"]).split(";")
+                new = list(dict.fromkeys(mapping.get(k, k) for k in old))
+                if new != old:
+                    conn.execute(
+                        "UPDATE word_cites SET citekeys=? WHERE cite_id=?",
+                        (";".join(new), r["cite_id"]),
+                    )
+                    changed += 1
+        return changed
+
+    def word_cites_touching(self, citekeys: Iterable[str]) -> dict[str, list[str]]:
+        """含任一给定 citekey 的登记行（cite_id → citekeys）；供改名预览与回滚快照。"""
+        keys = set(citekeys)
+        with self._lock:
+            rows = self._connect().execute("SELECT cite_id, citekeys FROM word_cites").fetchall()
+        out: dict[str, list[str]] = {}
+        for r in rows:
+            parts = str(r["citekeys"]).split(";")
+            if keys.intersection(parts):
+                out[r["cite_id"]] = parts
+        return out
+
+    def restore_word_cites(self, rows: dict[str, list[str]]) -> None:
+        """按快照把登记行的 citekeys 写回（回滚用）。"""
+        with self._tx() as conn:
+            for cite_id, keys in rows.items():
+                conn.execute(
+                    "UPDATE word_cites SET citekeys=? WHERE cite_id=?", (";".join(keys), cite_id)
+                )
