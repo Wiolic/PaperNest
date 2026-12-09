@@ -11,6 +11,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import sha256_file
 from papernest.core.note_io import read_note
 from papernest.core.state import ReviewItem
+from papernest.prompts import ingest_extract
 from papernest.services import review
 from papernest.services.ingest import run_ingest
 from papernest.services.ingest_si import si_review_payload
@@ -80,7 +81,7 @@ def test_payload_common_fields(env: Env) -> None:
     ingest(env, "c10")
     p = only(env, "duplicate").payload
     assert set(p) >= {"source", "job_id", "extract_ref", "resolved", "si", "message"}
-    assert p["extract_ref"]["prompt_version"] == "ingest_extract/4"
+    assert p["extract_ref"]["prompt_version"] == ingest_extract.PROMPT_VERSION
     assert p["resolved"]["doi"] == "10.5555/fx.c10"
     assert p["match"] == "2023-JACS-Nickel-Catalyst-Selective" and p["similarity"] >= 0.9
     assert p["new_doi"] == "10.5555/fx.c10" and p["match_doi"]
