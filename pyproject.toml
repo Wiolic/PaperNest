@@ -30,6 +30,7 @@ export = ["openpyxl", "python-docx", "citeproc-py"]
 word = ["citeproc-py", "pywin32; sys_platform == 'win32'"]
 acquire = ["playwright"]
 mcp = ["mcp"]
+web = ["trafilatura"]
 all = [
     "openai",
     "pypdfium2",
@@ -39,6 +40,7 @@ all = [
     "pywin32; sys_platform == 'win32'",
     "playwright",
     "mcp",
+    "trafilatura",
 ]
 
 [project.scripts]

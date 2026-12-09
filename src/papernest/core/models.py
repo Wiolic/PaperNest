@@ -427,6 +427,12 @@ class DiscoveryCfg(_Model):
     title_duplicate_threshold: float = 0.90
 
 
+class WebCfg(_Model):
+    max_page_mb: int = Field(default=10, ge=1, le=200)
+    min_text_chars: int = Field(default=500, ge=0)
+    per_host_interval_s: float = Field(default=2, ge=0)
+
+
 class LibraryConfig(_Model):
     library: LibraryMeta = Field(default_factory=LibraryMeta)
     llm: LlmCfg = Field(default_factory=LlmCfg)
@@ -435,6 +441,7 @@ class LibraryConfig(_Model):
     network: NetworkCfg = Field(default_factory=NetworkCfg)
     acquire: AcquireCfg = Field(default_factory=AcquireCfg)
     discovery: DiscoveryCfg = Field(default_factory=DiscoveryCfg)
+    web: WebCfg = Field(default_factory=WebCfg)
 
 
 class ServeCfg(_Model):
