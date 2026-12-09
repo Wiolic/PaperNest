@@ -1,0 +1,121 @@
+# 阶段 10 样式可行性核对用的虚构条目（规格 10 第 3.5 节）。全部为编造，不对应真实文献。
+# 只列与引用渲染有关的 Paper 字段；其余字段由测试辅助函数补默认值。
+journals:
+  - {name: Journal of the American Chemical Society, abbr: JACS, iso_abbr: J. Am. Chem. Soc.}
+  - {name: Nature, abbr: Nature, iso_abbr: Nature}
+  - {name: Chemical Reviews, abbr: ChemRev, iso_abbr: Chem. Rev.}
+  - {name: Angewandte Chemie International Edition, abbr: Angew, iso_abbr: Angew. Chem. Int. Ed.}
+  # 故意不给 iso_abbr：核对"缺缩写时退回全名"
+  - {name: Journal of Fictional Catalysis, abbr: JFC}
+
+items:
+  # 1 普通期刊文章；标题含化学式（纯文本写法）
+  - citekey: 2024-JACS-Mesoporous-TiO2
+    entry_type: article
+    title: Synthesis of mesoporous TiO2 supports for H2O2 production
+    authors: [Anna Berg, Carlos Mendez, Dana Okafor]
+    year: 2024
+    journal: Journal of the American Chemical Society
+    volume: "146"
+    issue: "12"
+    pages: 8001–8012
+    doi: 10.1000/jacs.0001
+  # 2 van der Waals 类姓名；无期号
+  - citekey: 2022-Nature-Wall-Interaction
+    entry_type: article
+    title: Weak interactions at nanoscale walls
+    authors: [Erik van der Waals, Fatima Hassan]
+    year: 2022
+    journal: Nature
+    volume: "612"
+    pages: 45–51
+    doi: 10.1000/nature.0002
+  # 3 综述；21 位作者触发 et al.
+  - citekey: 2023-ChemRev-Single-Atom
+    entry_type: review
+    title: Single-atom catalysts across the periodic table
+    authors:
+      - Aaron Abbott
+      - Beatrice Cole
+      - Caleb Dunn
+      - Diana Estrada
+      - Felix Grant
+      - Gina Holt
+      - Hector Ibarra
+      - Irene Jensen
+      - Jonas Keller
+      - Kira Lund
+      - Luis Moreno
+      - Mina Novak
+      - Nils Olsen
+      - Olga Park
+      - Pedro Quinn
+      - Rita Santos
+      - Sven Thorne
+      - Tara Ueda
+      - Uri Vega
+      - Vera Walsh
+      - Wen Xu
+    year: 2023
+    journal: Chemical Reviews
+    volume: "123"
+    issue: "5"
+    pages: 2101–2150
+    doi: 10.1000/chemrev.0003
+  # 4 只有文章号（无页码范围）；期刊有 iso_abbr
+  - citekey: 2023-Angew-Electrolyte-Design
+    entry_type: article
+    title: Electrolyte design for stable zinc anodes
+    authors: [Ivan Petrov, Julia Costa, Kenji Mori]
+    year: 2023
+    journal: Angewandte Chemie International Edition
+    volume: "62"
+    issue: "20"
+    pages: e202301234
+    doi: 10.1000/angew.0004
+  # 5 无年份；other；期刊表里没有 iso_abbr；无卷期页
+  - citekey: unknown-JFC-Lab-Report
+    entry_type: other
+    title: Internal benchmark of catalyst screening protocols
+    authors: [Nora Haddad, Omar Idris]
+    year: null
+    journal: Journal of Fictional Catalysis
+  # 6 会议论文；中文姓名
+  - citekey: 2021-Conf-Perovskite-Interface
+    entry_type: conference
+    title: Interface engineering of perovskite solar cells
+    authors: [张伟, 李娜, 王芳]
+    year: 2021
+    journal: Proceedings of the International Conference on Fictional Materials
+    pages: 112–118
+    doi: 10.1000/conf.0006
+  # 7 预印本；无卷期页
+  - citekey: 2024-Preprint-Flow-Batteries
+    entry_type: preprint
+    title: Scaling redox flow batteries with organic electrolytes
+    authors: [Rosa Alvarez, Samir Khan]
+    year: 2024
+    journal: ChemRxiv
+    doi: 10.1000/chemrxiv.0007
+  # 8 书章；机构作者
+  - citekey: 2020-Chapter-Catalyst-Testing
+    entry_type: chapter
+    title: Standard protocols for catalyst testing
+    authors: [Global Catalysis Consortium]
+    year: 2020
+    journal: Handbook of Heterogeneous Catalysis
+    pages: 33–58
+  # 9 专著；单作者
+  - citekey: 2019-Book-Surface-Science
+    entry_type: book
+    title: Principles of surface science
+    authors: [Tomas Lindqvist]
+    year: 2019
+    journal: Meridian Press
+  # 10 学位论文
+  - citekey: 2018-Thesis-Zeolite-Growth
+    entry_type: thesis
+    title: Crystal growth of zeolites under confinement
+    authors: [Uma Rao]
+    year: 2018
+    journal: Northfield University

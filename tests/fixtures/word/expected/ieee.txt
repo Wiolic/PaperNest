@@ -1,0 +1,29 @@
+# 期望文字：首版按各样式对应的官方投稿指南人工编写；与 citeproc-py 输出有差异的行逐条判断后，可接受的按实际输出固化（见下方"已接受的差异"），不可接受的样式在测试里 xfail。
+# 标记：*斜体*  **粗体**  ^{上标}  _{下标}  ~{小型大写}。
+# 标题大小写：样式要求改的由样式改（如 ACS、Nature 的书名），否则按条目原样（样例标题均为句首大写）。
+# 数据见 ../items.yaml，引用序列见 ../cites.yaml；[citations] 每行对应一处引用，[bibliography] 每行一条（样式决定的顺序）。
+# 样式：ieee
+# IEEE Editorial Style Manual：每个编号各自方括号，连续三个以上写 [6]–[8]；超过 6 位作者写第一作者 et al.；期刊缩写斜体。
+# 已接受的差异（人工写的期望与 citeproc-py 输出不同、但判断可接受，本文件已按实际输出固化；理由见 docs/STATUS.md）：
+#   - 编号折叠不支持：写 [6], [7], [8]，指南为 [6]–[8]。
+#   - 文章号（只有 e202301234）写成 'p. e202301234'：数据里文章号放在 pages，样式无从知道是文章号（指南写 Art. no.）。
+#   - type=other 丢掉出处名；预印本丢掉平台名；会议论文 doi 前是句点而非逗号；书名保持条目原样的大小写。
+#   - 引号用弯引号，句点/逗号移入引号内（局部处理 3）。
+[citations]
+1: [1]
+2: [2], [3]
+3: [4], [5]
+4: [1]
+5: [6], [7], [8]
+6: [9], [10]
+[bibliography]
+1: [1] A. Berg, C. Mendez, and D. Okafor, “Synthesis of mesoporous TiO2 supports for H2O2 production,” *J. Am. Chem. Soc.*, vol. 146, no. 12, pp. 8001–8012, 2024, doi: 10.1000/jacs.0001.
+2: [2] E. van der Waals and F. Hassan, “Weak interactions at nanoscale walls,” *Nature*, vol. 612, pp. 45–51, 2022, doi: 10.1000/nature.0002.
+3: [3] A. Abbott *et al.*, “Single-atom catalysts across the periodic table,” *Chem. Rev.*, vol. 123, no. 5, pp. 2101–2150, 2023, doi: 10.1000/chemrev.0003.
+4: [4] I. Petrov, J. Costa, and K. Mori, “Electrolyte design for stable zinc anodes,” *Angew. Chem. Int. Ed.*, vol. 62, no. 20, p. e202301234, 2023, doi: 10.1000/angew.0004.
+5: [5] N. Haddad and O. Idris, “Internal benchmark of catalyst screening protocols.”
+6: [6] 张伟, 李娜, and 王芳, “Interface engineering of perovskite solar cells,” in *Proceedings of the International Conference on Fictional Materials*, 2021, pp. 112–118. doi: 10.1000/conf.0006.
+7: [7] R. Alvarez and S. Khan, “Scaling redox flow batteries with organic electrolytes,” 2024. doi: 10.1000/chemrxiv.0007.
+8: [8] Global Catalysis Consortium, “Standard protocols for catalyst testing,” in *Handbook of Heterogeneous Catalysis*, 2020, pp. 33–58.
+9: [9] T. Lindqvist, *Principles of surface science*. Meridian Press, 2019.
+10: [10] U. Rao, “Crystal growth of zeolites under confinement,” Northfield University, 2018.

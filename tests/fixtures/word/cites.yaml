@@ -1,0 +1,8 @@
+# 文档顺序的每处引用（对应 items.yaml 的 citekey）：多篇一处、前文重复引用各一次，共 6 处
+cites:
+  - [2024-JACS-Mesoporous-TiO2]
+  - [2022-Nature-Wall-Interaction, 2023-ChemRev-Single-Atom]
+  - [2023-Angew-Electrolyte-Design, unknown-JFC-Lab-Report]
+  - [2024-JACS-Mesoporous-TiO2]
+  - [2021-Conf-Perovskite-Interface, 2024-Preprint-Flow-Batteries, 2020-Chapter-Catalyst-Testing]
+  - [2019-Book-Surface-Science, 2018-Thesis-Zeolite-Growth]
