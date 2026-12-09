@@ -1,0 +1,90 @@
+"""Word 端口协议与数据类（规格 10 第 4.2 节）。纯模块：不出现 Range/Find/偏移量等 COM 概念。"""
+
+from __future__ import annotations
+
+from contextlib import AbstractContextManager
+from typing import Literal, Protocol
+
+from pydantic import BaseModel, Field
+
+from papernest.services.word.render import Run, Runs
+
+CITE_PREFIX = "papernest:cite:"
+BIB_TAG = "papernest:bibliography"
+OBJECT_MARK = "￼"  # 段落文字里控件内文字的占位字符
+
+
+class DocInfo(BaseModel):
+    key: str  # FullName；未保存的新文档为 Name
+    name: str
+    path: str | None = None  # 未保存过为 None
+    saved: bool = True  # Document.Saved
+    active: bool = False
+    read_only: bool = False
+    protected: bool = False  # 增：ProtectionType != wdNoProtection（规格只在 4.3 提到）
+
+
+class ControlRef(BaseModel):
+    handle: str  # ContentControl.ID（Word 会话内唯一）
+    tag: str
+    text: str
+    story: Literal["main", "other"] = "main"
+    para_index: int = 0  # 主文中的段落序号（0 起）；other 为 -1
+    # 增：控件当前的逐 run 格式，供刷新判断"是否真的变了"；空表示端口没有提供，只比文字
+    runs: list[Run] = Field(default_factory=list)
+
+
+class ParagraphText(BaseModel):
+    index: int
+    text: str  # 控件内文字用 OBJECT_MARK 单字符占位；控件 handle 按出现顺序列在 controls
+    controls: list[str] = Field(default_factory=list)
+    style_name: str = ""
+    in_table: bool = False
+
+
+class SelectionInfo(BaseModel):
+    para_index: int  # 光标（选区末尾）所在的主文段落
+    in_control: str | None = None  # 光标在某控件内部时的 handle
+    after_control: str | None = None  # 紧邻其后（中间无字符）的控件 handle
+    has_selection: bool = False
+
+
+class FieldRef(BaseModel):
+    handle: str
+    code: str  # 域代码前 120 字符
+
+
+class DocPort(Protocol):
+    info: DocInfo
+    track_revisions: bool
+
+    def controls(self) -> list[ControlRef]: ...  # 文档顺序，含主文与其他文字流（含参考文献表控件）
+    def paragraphs(self) -> list[ParagraphText]: ...  # 只主文
+    def selection(self) -> SelectionInfo: ...
+    def insert_control_at_selection(self, tag: str, runs: Runs) -> str: ...  # 选区末尾
+    def replace_control(self, handle: str, tag: str, runs: Runs) -> str: ...  # 增：原位换成新控件
+    def insert_control_after_anchor(
+        self, para_index: int, anchor: str, before_punct: bool, tag: str, runs: Runs
+    ) -> str | None: ...
+    def set_control_runs(self, handle: str, runs: Runs) -> None: ...
+    def set_control_tag(self, handle: str, tag: str) -> None: ...
+    def delete_control(self, handle: str, keep_text: bool) -> None: ...
+    def bibliography(self) -> list[str]: ...  # 参考文献表控件 handle
+    # heading 为空串则不加标题段（第 5.5 节"没有表时在光标处新建"：先建再 move）
+    def create_bibliography_at_end(self, heading: str) -> str: ...
+    def move_bibliography_to_selection(self, handle: str) -> None: ...
+    def set_bibliography(self, handle: str, entries: list[Runs]) -> None: ...
+    def read_store(self) -> list[str]: ...  # 本命名空间的部件 XML
+    def write_store(self, xml: str) -> None: ...  # 整体替换：删旧部件、加新部件
+    def fields(self) -> list[FieldRef]: ...
+    def find_text_in_paragraph(self, para_index: int, text: str) -> list[int]: ...
+    def replace_marker_with_control(
+        self, para_index: int, occurrence: int, marker: str, tag: str, runs: Runs
+    ) -> bool: ...
+    def replace_paragraphs_with_bibliography(self, first: int, last: int) -> str: ...
+    def undo_record(self, name: str) -> AbstractContextManager[None]: ...
+
+
+class WordPort(Protocol):
+    def documents(self) -> list[DocInfo]: ...
+    def open_document(self, key: str) -> DocPort: ...  # 只连接已打开的文档
