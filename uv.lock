@@ -1303,9 +1303,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "citeproc-py", marker = "extra == 'all'" },
-    { name = "citeproc-py", marker = "extra == 'export'" },
-    { name = "citeproc-py", marker = "extra == 'word'" },
+    { name = "citeproc-py", marker = "extra == 'all'", specifier = ">=0.12.3,<0.13" },
+    { name = "citeproc-py", marker = "extra == 'export'", specifier = ">=0.12.3,<0.13" },
+    { name = "citeproc-py", marker = "extra == 'word'", specifier = ">=0.12.3,<0.13" },
     { name = "fastapi" },
     { name = "filelock" },
     { name = "httpx" },

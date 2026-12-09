@@ -6,7 +6,7 @@
 # GB/T 7714—2015 著者-出版年制：文献表按著者字顺（西文在前、中文在后），年份紧随著者；文内 (著者, 年)。
 # 已接受的差异（人工写的期望与 citeproc-py 输出不同、但判断可接受，本文件已按实际输出固化；理由见 docs/STATUS.md）：
 #   - 正文多篇引用不按字顺排序，按文中给出的顺序；两位作者也只写第一作者加'等'；无年份的引用省略年份。
-#   - 与顺序编码样式同样的情况：英文文献现写 et al.（启用自带英文 layout，含正文引用），有 DOI 的写 [J/OL]，书与学位论文缺 [M]、[D]（原因同上）；条目 4 的文章号 e202301234 按页码位置印出（规格 3.2 裁决：同时写 page 与 number）。
+#   - 与顺序编码样式同样的情况：英文文献现写 et al.（启用自带英文 layout，含正文引用），有 DOI 的写 [J/OL]，书、学位论文、other 的 [M]、[D]、[Z] 正常输出（由 citeproc_patch 补丁修正）；条目 4 的文章号 e202301234 按页码位置印出（规格 3.2 裁决：同时写 page 与 number）。
 #   - 文献表按著者字顺（西文在前、中文在后）符合标准。
 #   - 网页（条目 11）：[EB/OL]、年份重复出现在著者后与 (更新年份) 中，网站名不输出——均为上游样式行为，接受。
 [citations]
@@ -21,11 +21,11 @@
 1: ABBOTT A, COLE B, DUNN C, et al., 2023. Single-atom catalysts across the periodic table[J/OL]. Chemical Reviews, 123(5): 2101-2150. DOI:10.1000/chemrev.0003.
 2: ALVAREZ R, KHAN S, 2024. Scaling redox flow batteries with organic electrolytes[A/OL]//ChemRxiv. (2024). DOI:10.1000/chemrxiv.0007.
 3: BERG A, MENDEZ C, OKAFOR D, 2024. Synthesis of mesoporous TiO2 supports for H2O2 production[J/OL]. Journal of the American Chemical Society, 146(12): 8001-8012. DOI:10.1000/jacs.0001.
-4: GLOBAL CATALYSIS CONSORTIUM, 2020. Standard protocols for catalyst testing//Handbook of Heterogeneous Catalysis. 33-58.
-5: HADDAD N, IDRIS O. Internal benchmark of catalyst screening protocols//Journal of Fictional Catalysis.
-6: LINDQVIST T, 2019. Principles of surface science. Meridian Press.
+4: GLOBAL CATALYSIS CONSORTIUM, 2020. Standard protocols for catalyst testing[M]//Handbook of Heterogeneous Catalysis. 33-58.
+5: HADDAD N, IDRIS O. Internal benchmark of catalyst screening protocols[Z]//Journal of Fictional Catalysis.
+6: LINDQVIST T, 2019. Principles of surface science[M]. Meridian Press.
 7: NATIONAL HYDROGEN STANDARDS INSTITUTE, 2024. Safety guidance for alkaline electrolyzer operation[EB/OL]. (2024)[2025-03-14]. https://standards.example.org/guidance/electrolyzer-safety.
 8: PETROV I, COSTA J, MORI K, 2023. Electrolyte design for stable zinc anodes[J/OL]. Angewandte Chemie International Edition, 62(20): e202301234. DOI:10.1000/angew.0004.
-9: RAO U, 2018. Crystal growth of zeolites under confinement. Northfield University.
+9: RAO U, 2018. Crystal growth of zeolites under confinement[D]. Northfield University.
 10: VAN DER WAALS E, HASSAN F, 2022. Weak interactions at nanoscale walls[J/OL]. Nature, 612: 45-51. DOI:10.1000/nature.0002.
 11: 张伟, 李娜, 王芳, 2021. Interface engineering of perovskite solar cells[C/OL]//Proceedings of the International Conference on Fictional Materials. 112-118. DOI:10.1000/conf.0006.

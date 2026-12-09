@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.services.word import citeproc_patch
 
 log = logging.getLogger(__name__)
 
@@ -407,6 +408,7 @@ def render(
     样式有多语言 layout 时按条目 `language` 在各变体的输出里挑（见上方"多语言 layout"）；
     编号与排序以默认变体为准。
     """
+    citeproc_patch.apply()
     paths = style_paths(csl_dir)
     if style not in paths:
         raise _style_error(f"样式不存在：{style}", available=sorted(paths))
