@@ -1,1 +1,330 @@
-"""Word 引用（阶段 10）：本包的算法写在纯模块里，COM 只在 com.py。"""
+"""Word 引用（阶段 10）：服务函数（规格 10 第 5 节）。
+
+算法写在纯模块里（`refresh`、`render`、`store`），COM 只在 `com.py`；本文件把它们接到端口上，
+并负责 Word 全进程锁、撤销记录与警告。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from papernest.core.errors import ErrorCode, PaperNestError, word_unavailable
+from papernest.core.note_io import read_note
+from papernest.services.context import ServiceContext
+from papernest.services.word._lock import word_lock
+from papernest.services.word.csl import paper_to_csl
+from papernest.services.word.port import BIB_TAG, CITE_PREFIX, DocInfo, DocPort, WordPort
+from papernest.services.word.refresh import (
+    LibItem,
+    LibraryView,
+    RefreshPlan,
+    RefreshResult,
+    UnknownCite,
+    cite_id_of,
+    compute_refresh,
+    new_cite_id,
+)
+from papernest.services.word.render import Run, StyleInfo, list_styles
+from papernest.services.word.store import CiteEntry, DocStore, parse, pick_part
+
+MAX_CITE_KEYS = 20
+REVISION_WARNING = "修订模式开着，引用的改动会显示为修订"
+_PLACEHOLDER = [Run("[…]")]
+
+__all__ = [
+    "REVISION_WARNING",
+    "DocStatus",
+    "InsertResult",
+    "RefreshResult",
+    "StyleInfo",
+    "UnknownCite",
+    "document_status",
+    "insert_citation",
+    "list_documents",
+    "list_word_styles",
+    "move_bibliography_here",
+    "refresh_document",
+    "resolve_document",
+    "set_style",
+]
+
+
+class InsertResult(BaseModel):
+    cite_id: str
+    merged: bool
+    rendered_text: str
+    refresh: RefreshResult
+
+
+class DocStatus(BaseModel):
+    document: DocInfo
+    style: str | None  # 部件里没有样式 = 尚未使用
+    citations: int
+    references: int
+    unknown: list[UnknownCite] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)  # 库里已无的 citekey（含按快照渲染与占位）
+    other_story_citations: int
+    bibliographies: int
+    track_revisions: bool
+    legacy_citemap: bool  # 旁边有旧系统的 <名>.citemap.json
+    warnings: list[str] = Field(default_factory=list)
+
+
+# ---- 端口与文档 ----
+
+
+def _get_port(ctx: ServiceContext) -> WordPort:
+    if ctx.word is not None:
+        return ctx.word()
+    from papernest.services.word.com import get_word_port
+
+    return get_word_port()
+
+
+def resolve_document(word: WordPort, doc: str | None) -> DocPort:
+    """规格 5.1：不传 doc 取唯一或活动文档；传了按 key、name、name 子串（唯一）依次匹配。"""
+    docs = word.documents()
+    if not docs:
+        raise word_unavailable("no_document")
+    if not doc:
+        pick = docs[0] if len(docs) == 1 else next((d for d in docs if d.active), docs[0])
+        return word.open_document(pick.key)
+    hit = [d for d in docs if d.key == doc]
+    if not hit:
+        hit = [d for d in docs if d.name.lower() == doc.lower()]
+    if not hit:
+        hit = [d for d in docs if doc.lower() in d.name.lower()]
+    if not hit:
+        raise PaperNestError(ErrorCode.NOT_FOUND, f"找不到文档：{doc}", {"doc": doc})
+    if len(hit) > 1:
+        raise word_unavailable("ambiguous", documents=[{"key": d.key, "name": d.name} for d in hit])
+    return word.open_document(hit[0].key)
+
+
+@contextmanager
+def _session(ctx: ServiceContext, doc: str | None, *, write: bool) -> Iterator[DocPort]:
+    with word_lock():
+        d = resolve_document(_get_port(ctx), doc)
+        if write and (d.info.read_only or d.info.protected):
+            raise word_unavailable("protected")
+        yield d
+
+
+def _csl_dir(ctx: ServiceContext) -> Path | None:
+    raw = ctx.library.config.word.csl_dir.strip()
+    if not raw:
+        return None
+    p = Path(raw)
+    # 相对路径按库根解析（规格未写，取保守）
+    return p if p.is_absolute() else ctx.library.root / p
+
+
+def _lib_view(ctx: ServiceContext) -> LibraryView:
+    cfg = ctx.library.config.note.sections
+
+    def get_item(key: str) -> LibItem | None:
+        try:
+            path = ctx.library.note_path(key)
+        except PaperNestError:
+            return None
+        if not path.is_file():
+            return None
+        paper = read_note(path, cfg).paper
+        return LibItem(paper_to_csl(paper, ctx.vocab), paper.doi)
+
+    return LibraryView(
+        get_item=get_item,
+        find_by_doi=ctx.index.find_by_doi,
+        word_cite=ctx.state.get_word_cite,
+    )
+
+
+def _load_store(d: DocPort) -> tuple[DocStore, list[str]]:
+    xml, warnings = pick_part(d.read_store())
+    return parse(xml), warnings
+
+
+# ---- 刷新的执行 ----
+
+
+def _plan(
+    ctx: ServiceContext,
+    d: DocPort,
+    store: DocStore,
+    style: str,
+    make_cite_id: Callable[[], str] = new_cite_id,
+) -> RefreshPlan:
+    return compute_refresh(
+        d.controls(),
+        d.paragraphs(),
+        store,
+        _lib_view(ctx),
+        style=style,
+        csl_dir=_csl_dir(ctx),
+        make_cite_id=make_cite_id,
+    )
+
+
+def _apply(ctx: ServiceContext, d: DocPort, plan: RefreshPlan, extra: list[str]) -> RefreshResult:
+    for cid, keys in plan.new_word_cites:
+        ctx.state.add_word_cite(cid, keys)
+    for handle, tag in plan.tag_updates:
+        d.set_control_tag(handle, tag)
+    for handle, runs in plan.run_updates:
+        d.set_control_runs(handle, runs)
+    handle = plan.bib_handle
+    if plan.create_bib:
+        handle = d.create_bibliography_at_end(ctx.library.config.word.bibliography_heading)
+    if handle is not None and plan.bib_changed:
+        d.set_bibliography(handle, plan.bib_entries)
+    old, _ = pick_part(d.read_store())
+    if old != plan.store_xml and (plan.store.cites or old is not None):
+        d.write_store(plan.store_xml)
+    result = plan.result
+    result.warnings = [*extra, *result.warnings]
+    if d.track_revisions:
+        result.warnings.append(REVISION_WARNING)
+    result.document = d.info.name
+    return result
+
+
+def _style_of(ctx: ServiceContext, store: DocStore) -> str:
+    return store.style or ctx.library.config.word.default_style
+
+
+def _refresh(
+    ctx: ServiceContext, d: DocPort, store: DocStore, style: str, extra: list[str]
+) -> RefreshResult:
+    return _apply(ctx, d, _plan(ctx, d, store, style), extra)
+
+
+# ---- 公开函数 ----
+
+
+def list_documents(ctx: ServiceContext) -> list[DocInfo]:
+    with word_lock():
+        return _get_port(ctx).documents()
+
+
+def list_word_styles(ctx: ServiceContext) -> list[StyleInfo]:
+    return list_styles(_csl_dir(ctx))
+
+
+def refresh_document(ctx: ServiceContext, doc: str | None = None) -> RefreshResult:
+    with _session(ctx, doc, write=True) as d:
+        store, warns = _load_store(d)
+        with d.undo_record("PaperNest：刷新引用"):
+            return _refresh(ctx, d, store, _style_of(ctx, store), warns)
+
+
+def set_style(ctx: ServiceContext, doc: str | None, style: str) -> RefreshResult:
+    usable = [s.id for s in list_word_styles(ctx) if s.available]
+    if style not in usable:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, f"没有这个样式：{style}", {"available": usable}
+        )
+    with _session(ctx, doc, write=True) as d:
+        store, warns = _load_store(d)
+        with d.undo_record("PaperNest：换样式"):
+            return _refresh(ctx, d, store, style, warns)
+
+
+def insert_citation(
+    ctx: ServiceContext,
+    doc: str | None,
+    citekeys: list[str],
+    merge_adjacent: bool = True,
+) -> InsertResult:
+    keys = list(dict.fromkeys(citekeys))
+    if not keys:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "请至少选择一篇文献")
+    if len(keys) > MAX_CITE_KEYS:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"一处引用最多 {MAX_CITE_KEYS} 篇，当前 {len(keys)} 篇",
+            {"max": MAX_CITE_KEYS},
+        )
+    view = _lib_view(ctx)
+    missing = [k for k in keys if view.get_item(k) is None]
+    if missing:
+        raise PaperNestError(
+            ErrorCode.CITEKEY_NOT_FOUND,
+            f"库里没有这些文献：{', '.join(missing)}",
+            {"missing": missing},
+        )
+    with _session(ctx, doc, write=True) as d:
+        store, warns = _load_store(d)
+        style = _style_of(ctx, store)
+        with d.undo_record("PaperNest：插入引用"):
+            controls = d.controls()
+            sel = d.selection()
+            target = (sel.in_control or sel.after_control) if merge_adjacent else None
+            old = next(
+                (c for c in controls if c.handle == target and c.story == "main"),
+                None,
+            )
+            old_keys: list[str] | None = None
+            if old is not None and (cid := cite_id_of(old.tag)) is not None:
+                entry = next((c for c in store.cites if c.id == cid), None)
+                old_keys = list(entry.keys) if entry else view.word_cite(cid)
+            all_keys = list(dict.fromkeys([*old_keys, *keys])) if old_keys else keys
+            new_id = new_cite_id()
+            tag = CITE_PREFIX + new_id
+            ctx.state.add_word_cite(new_id, all_keys)
+            store.cites.append(CiteEntry(new_id, tuple(all_keys)))
+            if old is not None and old_keys:
+                handle = d.replace_control(old.handle, tag, _PLACEHOLDER)
+                store.cites = [c for c in store.cites if c.id != cite_id_of(old.tag)]
+                merged = True
+            else:
+                if old is not None:
+                    warns.append("光标所在的引用无法识别，没有合并，已在原处另插一处")
+                handle = d.insert_control_at_selection(tag, _PLACEHOLDER)
+                merged = False
+            result = _refresh(ctx, d, store, style, warns)
+            text = next((c.text for c in d.controls() if c.handle == handle), "")
+            if not text:  # 刷新可能因 DOI 修复等原因换过 tag，按新 tag 再找一次
+                text = next((c.text for c in d.controls() if c.tag.endswith(new_id)), "")
+            return InsertResult(cite_id=new_id, merged=merged, rendered_text=text, refresh=result)
+
+
+def move_bibliography_here(ctx: ServiceContext, doc: str | None = None) -> RefreshResult:
+    with _session(ctx, doc, write=True) as d:
+        store, warns = _load_store(d)
+        with d.undo_record("PaperNest：移动参考文献表"):
+            bibs = d.bibliography()
+            # 没有表时在光标处新建、不加标题：先在文末建（无标题）再移过来
+            handle = bibs[0] if bibs else d.create_bibliography_at_end("")
+            d.move_bibliography_to_selection(handle)
+            return _refresh(ctx, d, store, _style_of(ctx, store), warns)
+
+
+def document_status(ctx: ServiceContext, doc: str | None = None) -> DocStatus:
+    with _session(ctx, doc, write=False) as d:
+        store, warns = _load_store(d)
+        plan = _plan(ctx, d, store, _style_of(ctx, store))
+        res = plan.result
+        controls = d.controls()
+        legacy = False
+        if d.info.path:  # 只读检查旁边有没有旧系统的 citemap，不打开
+            p = Path(d.info.path)
+            legacy = p.with_name(p.stem + ".citemap.json").is_file()
+        return DocStatus(
+            document=d.info,
+            style=store.style,
+            citations=res.citations,
+            references=res.references,
+            unknown=res.unknown,
+            missing=[*res.from_snapshot, *res.missing],
+            other_story_citations=sum(
+                1 for c in controls if c.tag.startswith(CITE_PREFIX) and c.story != "main"
+            ),
+            bibliographies=sum(1 for c in controls if c.tag == BIB_TAG and c.story == "main"),
+            track_revisions=d.track_revisions,
+            legacy_citemap=legacy,
+            warnings=[*warns, *res.warnings],
+        )
