@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,9 @@ _RISKY_CHARS = set(':,#[]{}"')
 _RISKY_FIRST = set("-?:,[]{}#&*!|>'\"%@`")
 _ESCAPE_EXTRA = {"\x7f": "\\u007f", "\x85": "\\u0085", " ": "\\u2028", " ": "\\u2029"}
 
+
+# 可选键：为 null 时不写出（DATA_MODEL 3.2）
+_OPTIONAL_KEYS = frozenset({"url", "accessed"})
 
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
@@ -143,6 +146,8 @@ def _value(v: Any) -> str:
         v = v.value
     if isinstance(v, datetime):
         return " " + v.isoformat(timespec="seconds")
+    if isinstance(v, date):
+        return " " + v.isoformat()
     if isinstance(v, bool):
         raise TypeError("frontmatter 不应出现布尔值")
     if isinstance(v, int):
@@ -157,6 +162,8 @@ def _value(v: Any) -> str:
 def dump_note(note: Note) -> str:
     lines = ["---"]
     for key in Paper.model_fields:
+        if key in _OPTIONAL_KEYS and getattr(note.paper, key) is None:
+            continue
         lines.append(f"{key}:{_value(getattr(note.paper, key))}")
     lines.append("---")
     out = "\n".join(lines) + "\n"

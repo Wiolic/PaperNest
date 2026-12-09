@@ -1938,6 +1938,7 @@
           "chapter",
           "book",
           "thesis",
+          "webpage",
           "other"
         ],
         "title": "EntryType",
@@ -3562,6 +3563,18 @@
         "additionalProperties": false,
         "description": "笔记 frontmatter；字段声明顺序即写出顺序。",
         "properties": {
+          "accessed": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accessed"
+          },
           "added": {
             "format": "date-time",
             "title": "Added",
@@ -3705,6 +3718,17 @@
               }
             ]
           },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
           "volume": {
             "anyOf": [
               {
@@ -3804,6 +3828,17 @@
       "PaperRow": {
         "additionalProperties": false,
         "properties": {
+          "accessed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accessed"
+          },
           "added": {
             "title": "Added",
             "type": "string"
@@ -3951,6 +3986,17 @@
               }
             ],
             "title": "Type"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           },
           "volume": {
             "anyOf": [

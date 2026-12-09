@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import unquote
+from urllib.parse import SplitResult, unquote, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -41,6 +41,7 @@ class EntryType(StrEnum):
     CHAPTER = "chapter"
     BOOK = "book"
     THESIS = "thesis"
+    WEBPAGE = "webpage"
     OTHER = "other"
 
 
@@ -82,11 +83,46 @@ def is_valid_doi(doi: str | None) -> bool:
     return doi is not None and _DOI_RE.fullmatch(doi) is not None
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def normalize_url(raw: str | None) -> str | None:
+    """网址的唯一归一化入口（DATA_MODEL 3.2）。
+
+    只允许 http/https；scheme 与主机名小写；去默认端口、去 `#片段`；保留查询串；
+    不去尾斜杠。空串、非 http(s)、无主机名的返回 None。
+    """
+    if raw is None:
+        return None
+    s = raw.strip().strip("<>\"'").strip()
+    if not s:
+        return None
+    try:
+        parts = urlsplit(s)
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or not host:
+        return None
+    netloc = host.lower()
+    if ":" in netloc:  # IPv6 字面量要加回方括号
+        netloc = f"[{netloc}]"
+    if parts.username is not None:
+        userinfo = parts.username + (f":{parts.password}" if parts.password is not None else "")
+        netloc = f"{userinfo}@{netloc}"
+    if port is not None and port != _DEFAULT_PORTS[scheme]:
+        netloc = f"{netloc}:{port}"
+    return urlunsplit(SplitResult(scheme, netloc, parts.path, parts.query, ""))
+
+
 _STR_FIELDS = (
     "citekey",
     "title",
     "journal",
     "doi",
+    "url",
     "volume",
     "issue",
     "pages",
@@ -113,6 +149,9 @@ class Paper(_Model):
     year: int | None = Field(strict=True, ge=1800, le=2100)
     journal: str | None
     doi: str | None
+    # 可选键（v2）：缺省 null，只在非空时写出
+    url: str | None = None
+    accessed: date | None = None
     volume: str | None
     issue: str | None
     pages: str | None
@@ -161,12 +200,25 @@ class Paper(_Model):
     def _doi(cls, v: str | None) -> str | None:
         return normalize_doi(v)
 
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        return normalize_url(v)
+
     @field_validator("title")
     @classmethod
     def _title(cls, v: str) -> str:
         v = re.sub(r"\s*[\r\n]+\s*", " ", v).strip()
         if not v:
             raise ValueError("title 不能为空")
+        return v
+
+    @field_validator("accessed", mode="before")
+    @classmethod
+    def _accessed(cls, v: Any) -> Any:
+        # YAML 里无引号日期读出 date；datetime 只取日期部分
+        if isinstance(v, datetime):
+            return v.date()
         return v
 
     @field_validator("added")

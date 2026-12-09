@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from papernest.core.errors import PaperNestError
-from papernest.core.models import CITEKEY_RE, Note, PerformanceRow, is_valid_doi
+from papernest.core.models import CITEKEY_RE, EntryType, Note, PerformanceRow, is_valid_doi
 from papernest.core.note_io import read_note
 from papernest.core.textsim import find_similar_titles
 from papernest.core.wikilinks import finditer_outside_code
@@ -165,6 +165,31 @@ def check(ctx: ServiceContext) -> DoctorReport:
             f"{len(bad_doi)} 篇的 DOI 格式不合法",
             bad_doi,
             values={ck: notes[ck].paper.doi for ck in bad_doi},
+        )
+
+    # 6c. webpage_incomplete —— 网页条目必须有 url 与 accessed；手写容错，读入不拒绝
+    incomplete = [
+        ck
+        for ck, n in notes.items()
+        if n.paper.entry_type == EntryType.WEBPAGE and (not n.paper.url or n.paper.accessed is None)
+    ]
+    if incomplete:
+        add(
+            "webpage_incomplete",
+            "warning",
+            f"{len(incomplete)} 篇网页条目缺 url 或 accessed",
+            incomplete,
+            missing={
+                ck: [
+                    k
+                    for k, v in (
+                        ("url", notes[ck].paper.url),
+                        ("accessed", notes[ck].paper.accessed),
+                    )
+                    if not v
+                ]
+                for ck in incomplete
+            },
         )
 
     # 7. similar_titles

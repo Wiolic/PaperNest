@@ -2174,7 +2174,7 @@ export interface components {
          * EntryType
          * @enum {string}
          */
-        EntryType: "article" | "review" | "conference" | "preprint" | "chapter" | "book" | "thesis" | "other";
+        EntryType: "article" | "review" | "conference" | "preprint" | "chapter" | "book" | "thesis" | "webpage" | "other";
         /**
          * ErrorBody
          * @description 统一错误体（形状同 app.py 的错误处理器），供路由声明非 2xx 响应。
@@ -2799,6 +2799,8 @@ export interface components {
          * @description 笔记 frontmatter；字段声明顺序即写出顺序。
          */
         Paper: {
+            /** Accessed */
+            accessed?: string | null;
             /**
              * Added
              * Format: date-time
@@ -2839,6 +2841,8 @@ export interface components {
             /** Title */
             title: string;
             type: components["schemas"]["PaperType"] | null;
+            /** Url */
+            url?: string | null;
             /** Volume */
             volume: string | null;
             /** Year */
@@ -2864,6 +2868,8 @@ export interface components {
         };
         /** PaperRow */
         PaperRow: {
+            /** Accessed */
+            accessed?: string | null;
             /** Added */
             added: string;
             /** Authors */
@@ -2908,6 +2914,8 @@ export interface components {
             title: string;
             /** Type */
             type: string | null;
+            /** Url */
+            url?: string | null;
             /** Volume */
             volume: string | null;
             /** Year */

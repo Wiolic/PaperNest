@@ -227,6 +227,7 @@ _FALLBACK_ABBR = {
     "chapter": "Chapter",
     "book": "Book",
     "thesis": "Thesis",
+    "webpage": "Web",
     "other": None,  # 写 unknown
 }
 

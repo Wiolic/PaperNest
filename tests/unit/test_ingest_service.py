@@ -173,6 +173,7 @@ def test_skip_non_journal_only_skips_other(env: Env) -> None:
         ("chapter", "Chapter"),
         ("book", "Book"),
         ("thesis", "Thesis"),
+        ("webpage", "Web"),
         ("other", None),
     ],
 )

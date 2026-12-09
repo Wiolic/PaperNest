@@ -26,13 +26,14 @@ from papernest.core.models import CITEKEY_RE, Note, PaperType, PerformanceRow, S
 from papernest.core.note_io import read_note
 from papernest.core.vocab import Vocab
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE papers(
   citekey TEXT PRIMARY KEY, title TEXT, year INT, journal TEXT, journal_norm TEXT, doi TEXT,
-  volume TEXT, issue TEXT, pages TEXT, entry_type TEXT, type TEXT, methods TEXT, system TEXT,
+  url TEXT, accessed TEXT, volume TEXT, issue TEXT, pages TEXT, entry_type TEXT, type TEXT,
+  methods TEXT, system TEXT,
   status TEXT, rating INT, added TEXT, has_pdf INT, si_count INT, is_top_journal INT,
   note_size INT, note_mtime REAL, note_hash TEXT);
 CREATE INDEX papers_doi ON papers(doi);
@@ -123,6 +124,8 @@ class PaperRow(_Model):
     year: int | None
     journal: str | None
     doi: str | None
+    url: str | None = None
+    accessed: str | None = None
     volume: str | None
     issue: str | None
     pages: str | None
@@ -432,9 +435,10 @@ class Index:
         ck = p.citekey
         journal_norm = vocab.journal_key(p.journal) if p.journal else None
         cur = tx.execute(
-            "INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                ck, p.title, p.year, p.journal, journal_norm, p.doi, p.volume, p.issue, p.pages,
+                ck, p.title, p.year, p.journal, journal_norm, p.doi, p.url,
+                p.accessed.isoformat() if p.accessed else None, p.volume, p.issue, p.pages,
                 p.entry_type.value, p.type.value if p.type else None, p.methods, p.system,
                 p.status.value, p.rating, p.added.isoformat(timespec="seconds"),
                 0, 0, int(vocab.is_top_journal(p.journal)), size, mtime, digest,
@@ -593,7 +597,8 @@ class Index:
             out.append(
                 PaperRow(
                     citekey=ck, title=r["title"], authors=[a[0] for a in authors.get(ck, [])],
-                    year=r["year"], journal=r["journal"], doi=r["doi"], volume=r["volume"],
+                    year=r["year"], journal=r["journal"], doi=r["doi"], url=r["url"],
+                    accessed=r["accessed"], volume=r["volume"],
                     issue=r["issue"], pages=r["pages"], entry_type=r["entry_type"],
                     type=r["type"], tags=[t[0] for t in tags.get(ck, [])],
                     keywords=[k[0] for k in kws.get(ck, [])], methods=r["methods"],
