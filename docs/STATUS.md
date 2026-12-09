@@ -35,7 +35,9 @@
 - **阶段 9 ★ 验收通过**（2026-12-09，用户在场，真实库）：待定 1–4 已裁决（规格 09 第 13 节）并补口；界面按用户要求改为 Claude 风格 + 明亮蓝；自验发现 10 处、在场发现 3 处问题均已修；截图在 `docs/screens/`。**阶段 9 完成**，见「阶段 9 第 6 段」。
 - **CI 修复**（2026-12-09）：自阶段 2 起 CI 一直红——`test_mcp_command_registered` 被 rich 的 ANSI 样式码打断、扩展测试命令 `node --test extension/test` 在 Node 22 不接受目录。均已修，见"阶段 10 规格"。
 - **阶段 10 规格**（2026-12-09）：`docs/specs/10-word.md`，ARCHITECTURE、DATA_MODEL 已同步（库格式升到 v2）；两项"待用户决定"已由架构档裁决，见"阶段 10 规格"。
-- **下一步**：阶段 10 第 0 段（非期刊条目、库格式 v2），执行档。
+- **阶段 10 第 0、1、0b 段**（2026-12-09，架构档指挥执行子代理）：非期刊条目与库格式 v2；CSL 样式核对（保留 7 个，删 Angewandte）、`store`/`paper_to_csl`/`render`、GB/T 多语言 layout；网页条目数据模型（`webpage`、`url`、`accessed`）。见「阶段 10 第 0、1、0b 段」。
+- **计划调整**（2026-12-09，用户定）：网页入库与引用；新增阶段 10b（`docs/specs/10b-web-ingest.md`），PLAN 已写入。
+- **下一步**：阶段 10 第 2 段（开头先做文章号与 citeproc-py 补丁两项），执行档；阶段 10b 第 1 段可在 worktree 并行。
 
 ## 待用户决定
 
@@ -146,6 +148,14 @@
 
 七个样式下网页条目的实际输出与结论见提交 `word: 删 Angewandte…` 与 `tests/fixtures/word/expected/*.txt`。
 
+**架构档裁决（2026-12-09，规格 10 第 3.2、3.3a、14 节已改）**：
+- 待决 1：文章号同时写 `page` 与 `number`，照建议。
+- 待决 2：批准 citeproc-py `Group` 通用补丁（锁版本、集中一个模块、带测试），见规格 3.3a 末条。
+- 以上两项放在第 2 段开头做，并更新 7 份期望文字。
+- 待决 3（GB/T 不印网站名）：接受，标准里非必填。
+- 待决 4（非法 url 归一为 null）：接受；阶段 10b 入库遇到时记警告。
+- 待决 5 及其余实现细节照准。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
@@ -156,6 +166,16 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 10 第 0、1、0b 段（架构档指挥执行子代理，2026-12-09）
+
+- 开工前推送 `579ca46`（CI 修复）与阶段 10 规格，CI 首次转绿（run 48134691801）。
+- **第 0 段**（`5b2edc7` `fadb6cb` `5052bf6`）：`entry_type` 增 `conference`/`chapter`；P01 改判 `entry_type`（`ingest_extract/5`，架构档审读通过）；`skip_non_journal` 只跳 `other`；citekey 回退词；BibTeX/RIS 逐类映射；`split_person_name`；`iso_abbr`；`FORMAT_VERSION = 2` 与 `migrate_v1_to_v2`。架构档审读补：迁移备份含 `vocab/` 与 `papernest.toml`（`6bb5952`）、`John Smith, Jr.`（`f94a906`）、测试写死旧 prompt 版本（`02f9c3b`）。
+- **第 1 段**（`b079145` `016f2f1` `598c401`）：`services/word/{store,csl,render}.py`，内置 CSL 取自 `citation-style-language/styles@24d8c63`；样例 10 条与逐样式期望文字；3 项通用局部处理（标号空格、双句点、引号内标点）；编号折叠 citeproc-py 不支持，接受。
+- **网页条目**（用户提出）：架构档写 10b 规格、改 DATA_MODEL/ARCHITECTURE/PLAN（`71abcf3`），裁决（`419d4c9`）。
+- **第 0b 段**（`6c8997a` `52970af` `0f800d3` `6052281`）：`webpage`、`url`、`accessed`、`normalize_url`、index 列、doctor `webpage_incomplete`、导出映射；删 Angewandte；`other` → `document`；文章号写 `number`；GB/T 启用英文 layout，`render` 通用多 locale layout，英文文献出 `et al.`。
+- **坑**：GB/T 缺 `[M]`/`[D]`/`[Z]`/无 DOI 期刊 `[J]` 是 citeproc-py `Group` 静态变量检查的缺陷（已裁决打通用补丁，第 2 段开头做）；只写 `number` 会让五个样式丢文章号（已裁决两者都写）。
+- **待用户留意**：GB/T 对有 DOI 的期刊文章印 `[J/OL]`（上游样式所为），★ 验收时请看是否接受；ACS 网页访问日期印 `2025-03-14` 而非指南的英文月份。
 
 ### 阶段 10 规格（架构档，2026-12-09）
 

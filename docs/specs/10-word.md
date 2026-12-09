@@ -153,7 +153,7 @@ word_cites(cite_id TEXT PRIMARY KEY, citekeys TEXT NOT NULL, created TEXT NOT NU
 
 ### 3.2 `paper_to_csl(paper, journals) -> dict`
 
-- `id` = citekey；`type` 按第 0.1 节表；`language` 见第 3.3a 节；`pages` 不含区间分隔符（`-`、`–`）且含字母或长度 ≥ 5 时视为文章号，写 `number` 而不写 `page`（第 1 段核对：IEEE、APA 才能印出 `Art. no.`、`Article`）；`title`；`container-title` = `journal`；`container-title-short` = `journals.yaml` 里该刊的 `iso_abbr`（没有就不写，样式自动退回全名）；book/thesis 的 `journal` 写进 `publisher` 而不是 `container-title`；`volume`、`issue`、`page`（`pages`）、`DOI`、`issued` = `{"date-parts": [[year]]}`（`year` 为空不写）。
+- `id` = citekey；`type` 按第 0.1 节表；`language` 见第 3.3a 节；`pages` 不含区间分隔符（`-`、`–`）且含字母或长度 ≥ 5 时视为文章号，**同时**写 `number` 与 `page`（第 1 段核对：IEEE、APA 靠 `number` 印出 `Art. no.`、`Article`；第 0b 段核对：只写 `number` 时 ACS、Nature、Elsevier、GB/T 丢文章号，两者都写七个样式都对）；`title`；`container-title` = `journal`；`container-title-short` = `journals.yaml` 里该刊的 `iso_abbr`（没有就不写，样式自动退回全名）；book/thesis 的 `journal` 写进 `publisher` 而不是 `container-title`；`volume`、`issue`、`page`（`pages`）、`DOI`、`issued` = `{"date-parts": [[year]]}`（`year` 为空不写）。
 - 作者：`authors` 是"名 姓"全名串（DATA_MODEL 3.2），这里拆成 CSL 姓名。拆法抽成一个公共函数 `split_person_name(full) -> CslName`，放 `services/exports.py`，RIS 的 `AU` 改用它（与阶段 7 口径一致的增强，`test_author_names_not_split_by_last_word` 补例）：
   - 含 CJK 字符、只有一个词、或整串像机构名（含 `and`、`University`、`Consortium`、`Group`、`Institute`、`Laboratory`、`Collaboration`，不区分大小写）→ `{"literal": 原串}`；
   - 末尾的 `Jr.`、`Sr.`、`II`、`III`、`IV` → `suffix`；
@@ -179,6 +179,7 @@ GB/T 7714 要求西文文献用 `et al.`、中文用"等"。上游两个 GB/T �
 - `render` 通用支持：样式的 `citation` 或 `bibliography` 下有多个 `layout` 且至少一个带 `locale` 时，按 layout 拆出若干变体样式（每个只留一个 layout），全部变体用同一组条目与同一引用序列渲染（编号与排序以无 `locale` 的默认变体为准），每条文献表条目取其 `language` 匹配的变体的输出，没有匹配的用默认变体；每处引用里所有条目语言一致时取该语言变体，否则取默认变体。任何样式都按此规则，不按样式 id 判断。
 - `paper_to_csl` 写 `language`：标题含中日韩字符为 `zh`，否则 `en`。
 - 缺 `[M]`（专著）、`[D]`（学位论文）的原因第 0b 段先查明：属 `paper_to_csl` 数据不足（如缺 `publisher-place`）的补数据；属 citeproc-py 缺陷且能用 3.4 通用修补的修；否则记 STATUS。
+- 第 0b 段查明缺 `[M]` `[D]` `[Z]`（及无 DOI/网址的期刊 `[J]`）是 citeproc-py 的缺陷：`Group` 用静态检查判断"组内变量是否都为空"，把未走到的 `choose` 分支里的 `medium`/`URL`/`DOI` 也算进去，三者都没有时整组被丢。**定**：允许一个对 citeproc-py 的通用运行时补丁（第 2 段开头做），条件——集中在 `services/word/citeproc_patch.py`，注释写明缺陷与上游位置；只在 citeproc-py 版本等于测试过的版本时打补丁，版本不符时不打并记警告（`pyproject` 把 citeproc-py 锁到该小版本）；与样式无关；有单元测试覆盖补丁前后。这是第 3.4 节"只做输出后处理"之外的唯一例外。
 
 ### 3.4 局部处理（只在第 1 段核对证明需要时加，逐条写进代码注释与 STATUS）
 
@@ -497,7 +498,7 @@ Word 未运行态、多文档下拉、插入成功 toast、合并开关透传、
 | 0 | 第 0.1 节全部：`entry_type` 新值、P01、入库写入、`skip_non_journal` 新含义、citekey 回退、导出映射、`iso_abbr`、`format_version` 2 与迁移；`split_person_name` | — | P01 改动由架构档审读 |
 | 1 | 样式可行性核对（3.1）、内置 CSL 文件与 README、`render.py`、`paper_to_csl`、`store.py`、样例条目与期望文字 | 0 | 核对结论写 STATUS，样式表若有删减由架构档确认后再进第 2 段 |
 | 0b | 第 0.3 节：`webpage` 数据模型、`url`/`accessed`、导出与 CSL 映射、网页样例与期望文字；第 1 段核对后的改定：删 Angewandte、`other` → `document`、文章号写 `number`、第 3.3a 节多语言 layout | 1 | 2026-12-09 插入；完成后阶段 10b 可与本阶段第 2–4 段并行 |
-| 2 | `port.py`、`tests/fakes/word.py`、`refresh.py`、插入/刷新/换样式/表移动/状态、`word_cites` 与 rename/merge 同步、`com.py`、配置节与错误码 | 1 | |
+| 2 | 开头先做第 0b 段裁决的两项：文章号同时写 `page` 与 `number`（第 3.2 节）、citeproc-py `Group` 补丁（第 3.3a 节末条），并更新 7 份期望文字；然后 `port.py`、`tests/fakes/word.py`、`refresh.py`、插入/刷新/换样式/表移动/状态、`word_cites` 与 rename/merge 同步、`com.py`、配置节与错误码 | 1 | |
 | 3 | `locate.py`、`analyze_text` 抽取、自动建议、纯文本副本、旧文档升级 | 2 | |
 | 4 | 三入口、OpenAPI 再生成、前端 Word 页与引文献页按钮、vitest | 3 | 可与第 3 段后半并行（先做插入/刷新/样式的入口与界面） |
 | 5 | 架构档自验：在架构档本机 Word 上用虚构样例库走第 13 节 1–7、9、11、12（不调真实 LLM） | 4 | |
