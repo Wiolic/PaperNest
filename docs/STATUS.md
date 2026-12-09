@@ -87,6 +87,40 @@
 7. 前端：没有任何 `entry_type` 中文标签映射可补（界面目前不显示该字段）；"非期刊材料"文案全部改为"非学术文献"（`web/src/text.ts`、`IngestFlow`、CLI `--include-non-journal` 帮助）。`web/openapi.json` 与 `schema.d.ts` 已重新生成（`EntryType` 多两值）。
 8. CSL `type` 一列与 `paper_to_csl` 属第 1 段，本段未做。
 
+### 阶段 10 第 1 段：样式可行性核对
+
+方法：用 `tests/fixtures/word/items.yaml`（10 条虚构条目）与 `cites.yaml`（6 处引用，含一处三篇、一处重复引用）渲染 8 个内置样式；期望文字（`tests/fixtures/word/expected/<id>.txt`）先按各指南人工写，再与 citeproc-py 输出逐字比对。差异判断为"期望写错"的改期望；可接受的差异按实际输出固化并在期望文件头逐条写明原因；不可接受的样式在 `tests/unit/test_word_render.py` 里 `xfail(strict=True)`。**没有删除任何样式文件，也没有改内置表。** 剩余可用样式：7 个（只去掉 Angewandte 的话），ACS、Nature、GB/T 顺序编码、APA（作者-年份）、GB/T 著者-出版年均在，不触发"不足 5 个"的停止条件。
+
+逐样式结论：
+
+- `american-chemical-society`：**通过（有可接受差异）**。正文取上标（指南允许上标/括号斜体/方括号斜体三种，样式选上标）；标题做标题式大写，但算法把介词大写（`Single-atom Catalysts Across the Periodic Table`，指南为 `Across` 小写、连字符后大写）；编号折叠不支持（`6,7,8`）；条目标号 `(1) ` 需要局部处理 1。
+- `nature`：**通过（有可接受差异）**。作者、期刊、卷、年格式与指南一致，超过 5 位作者写 `Abbott, A. *et al.*`（需局部处理 2，否则出现 `et al..`）。差异：折叠不支持；书/学位论文在标题后多一个句点（`*Principles of Surface Science*. (Meridian Press, 2019).`）；预印本多出平台名（`*ChemRxiv* Preprint at https://doi.org/…`）。**`type=other` 条目输出残缺**：`…*Journal of Fictional Catalysis* Preprint at.`，因为规格 0.1 把 `other` 映射为 CSL `article`，Nature 样式把 `article` 当预印本。见下"待决 1"。
+- `angewandte-chemie`：**建议删除**。样式文件（上游 2026-09 更新版）输出带标题、全刊名的 Chicago 式条目，与 Angewandte 指南不符，无法用 3.4 的局部处理补救（需要样式专门分支）。差异示例：期望 `[1] A. Berg, C. Mendez, D. Okafor, *J. Am. Chem. Soc.* **2024**, *146*, 8001–8012.`，实际 `1. A. Berg, C. Mendez, D. Okafor, “Synthesis of mesoporous TiO2 supports for H2O2 production”, *Journal of the American Chemical Society* 146 (2024): 8001–8012, https://doi.org/10.1000/jacs.0001.`；超过 6 位作者写 `et al.`（指南列全部），文献表标号是 `1.` 而非 `[1]`。测试已 xfail；等架构档确认后再从内置表与 `word_styles/` 删除（`BUILTIN_NAMES` 与 `README.md` 同步）。
+- `elsevier-with-titles`：**通过（有可接受差异）**。正文 `[1]`、`[2,3]` 与指南一致；条目 `A. Berg, C. Mendez, D. Okafor, Synthesis…, J. Am. Chem. Soc. 146 (2024) 8001–8012.` 与指南例子一致（期刊名缩写、不斜体、不写期号，用 `iso_abbr`）。差异：折叠不支持；书章/会议论文年份后是 `: pp.` 而非 `, pp.`；无年份写 `(n.d.)`。
+- `ieee`：**通过（有可接受差异）**。正文 `[2], [3]`；条目与指南一致，超过 6 位作者写 `A. Abbott *et al.*`。需要局部处理 3（引号内逗号：citeproc-py 把逗号留在引号外，写成 `“Title”,`；指南为 `“Title,”`）。差异：折叠不支持（`[6], [7], [8]`，指南 `[6]–[8]`）；文章号写成 `p. e202301234`（数据里文章号放在 `pages`，样式无从知道，指南为 `Art. no.`）；预印本丢掉平台名、`type=other` 丢掉出处名；会议论文 doi 前是句点。
+- `china-national-standard-gb-t-7714-2015-numeric`：**有差异但可接受，建议架构档重点复核**。正文上标 `[1]`、`[2,3]`、作者姓大写名缩写、期刊全名、页码连字符均与标准一致。差异：折叠不支持（`[6,7,8]`，标准 `[6-8]`）；**有 DOI 的条目一律 `[J/OL]`**（样式把 DOI 当作联机载体标志）；**超过 3 位作者写"等"而不是 `et al.`**（样式靠默认区域 zh-CN 的术语，citeproc-py 不按条目语言切换区域，加 `language: "en"` 试过无效；标准要求英文文献写 `et al.`）；书、学位论文缺 `[M]`、`[D]` 标志（样式只在部分类型里输出）。英文期刊论文是典型输入，"等"会天天出现——见"待决 2"。
+- `china-national-standard-gb-t-7714-2015-author-date`：**有差异但可接受，同上**。文献表按著者字顺、西文在前中文在后，符合标准。差异：正文多篇不排序；两位作者也只写第一作者加"等"；无年份的引用省略年份；与顺序编码相同的"等"、`[J/OL]`、缺 `[M]` `[D]`。
+- `apa`：**通过**。正文 `(Abbott et al., 2023; van der Waals & Hassan, 2022)`（字顺、et al. 规则）、文献表字顺、21 位作者"前 19 位 + 省略号 + 最后一位"全部与 APA 7 一致。差异均为稀有类型：省略号用单字符 `…`（手册 `. . .`）；预印本写 `[Preprint]. In *ChemRxiv*`；文章号无 `Article` 字样；学位论文无 `[Doctoral dissertation, …]`（无学位数据）；会议论文无 `In … (pp. )`。
+
+**编号折叠**：citeproc-py 不支持（`collapse="citation-number"` 不生效），三篇连号输出 `6,7,8` / `[6], [7], [8]`，接受不折叠。
+
+加入的 3.4 局部处理（均在 `services/word/render.py`，与样式无关，没有任何样式专门分支）：
+
+1. `separate_label`：样式声明 `second-field-align` 的编号类文献表，标签与正文之间补一个空格。citeproc-py 不实现 `second-field-align`，输出是 `[1]A. Berg`。只在条目开头恰好是本条编号时才补。
+2. `fix_punctuation`（双点）：相邻两个句点合并成一个（含跨 run，例如斜体 `*et al.*` 后样式再加 `.`）；三个点与 `. . .` 省略号不动。
+3. `fix_punctuation`（引号内标点）：区域选项 `punctuation-in-quote` 为真（en-US 默认）时，`”,` → `,”`、`”.` → `.”`。citeproc-py 读了该选项但注释掉了实现。
+
+待决（执行档按最保守做法，请架构档裁决）：
+
+1. **`other` 的 CSL 类型**：规格 0.1 把 `other` 映射为 `article`，Nature 把它当预印本输出 `Preprint at.`，GB/T 输出 `[A/OL]` / `//`。试过映射为 `document`：Nature 输出 `…*Journal of Fictional Catalysis*.`，IEEE 输出完整出处，明显更好。建议 `other` 改 `document`（同改 DATA_MODEL/规格 0.1 的 CSL 列与 `paper_to_csl`、测试）。当前代码按规格写 `article`。
+2. **GB/T 两个样式的"等"与 `[J/OL]`**：英文文献 >3 位作者写"等"、仅有 DOI 也写 `[J/OL]`、书与学位论文无 `[M]` `[D]`。citeproc-py 不能按条目语言切区域。可选：(a) 接受；(b) 按条目语言（CJK 出现与否）把条目分成两次渲染再拼回，属 3.3/3.4 的扩展，需要架构档批准；(c) 把两个 GB/T 样式换成别的实现。
+3. **Angewandte**：建议删除，见上。删除后内置 7 个。若要保留 Angewandte，需要自备一份正确的 CSL（放用户目录即可，`[word] csl_dir`）。
+4. **文章号**：`Paper` 把文章号放在 `pages`（如 `e202301234`），CSL 里是 `page`，IEEE/APA 写不出 `Art. no.`/`Article`。可选：`paper_to_csl` 对"不含连字符且含字母"的 `pages` 额外写 `number`——这是对规格 3.2 的增补，没有自行加。
+5. **`paper_to_csl` 的 `journals` 参数**取 `Vocab`（规格写"journals"）；期刊名匹配复用 `Vocab.journal()` 的归一化，没有另写。
+6. **标题大小写**：ACS、Nature 的样式自己做标题式大写，样例条目的标题因此被改写（书名、会议论文名也会）；这是样式文件的行为，没做处理。
+7. **`render` 接口增补**：`render(..., csl_dir=None)` 的 `csl_dir` 只是参数，`[word] csl_dir` 配置接线属第 2 段；`list_styles` 对用户目录文件会真加载一次来暴露错误，对内置文件只做 XML 探测。`services/word/__init__.py` 目前只有文档字符串。
+8. `uv.lock` 因 `word` 组加入 `citeproc-py` 已更新；wheel 已验证包含 `word_styles/*.csl` 与 `README.md`（hatch 的 `packages` 自动带上，没改 build 配置）。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
