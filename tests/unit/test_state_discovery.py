@@ -78,7 +78,7 @@ def test_upgrade_from_v3_is_lossless_and_idempotent(lib: Library) -> None:
     db = _build_v3(lib)
     s = State(lib)
     try:
-        assert s.schema_version() == 5
+        assert s.schema_version() == SCHEMA_VERSION
         item = s.wanted_get("w-old")
         assert item is not None
         assert item.title == "旧标题" and item.doi == "10.1/x"
@@ -92,7 +92,7 @@ def test_upgrade_from_v3_is_lossless_and_idempotent(lib: Library) -> None:
         s.close()
     s2 = State(lib)  # 再次打开：不重复加列、不丢数据
     try:
-        assert s2.schema_version() == 5
+        assert s2.schema_version() == SCHEMA_VERSION
         got = s2.wanted_get("w-old")
         assert got is not None and got.attempts == 2 and got.citekey == "ck"
     finally:
@@ -106,7 +106,7 @@ def test_upgrade_when_columns_already_present_is_safe(lib: Library) -> None:
         c.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
     s = State(lib)
     try:
-        assert s.schema_version() == 5
+        assert s.schema_version() == SCHEMA_VERSION
     finally:
         s.close()
 
