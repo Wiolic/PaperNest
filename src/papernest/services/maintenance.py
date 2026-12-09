@@ -142,6 +142,19 @@ def ledger_hook(
     return HookItem(label, do, undo)
 
 
+def word_cites_hook(ctx: ServiceContext, mapping: Mapping[str, str]) -> HookItem:
+    """同步改写 state.word_cites 里的 citekey；回滚时按快照写回。"""
+    before = ctx.state.word_cites_touching(mapping)
+
+    def do() -> None:
+        ctx.state.replace_citekey_in_word_cites(dict(mapping))
+
+    def undo() -> None:
+        ctx.state.restore_word_cites(before)
+
+    return HookItem("Word 引用登记 citekey 改名", do, undo)
+
+
 def run_txn(ctx: ServiceContext, steps: list[CommitItem], operation: str) -> Path | None:
     """调用方已持有写锁；提交事务并同步索引。返回回收目录。"""
     trash_dir = ctx.library.commit_files(steps, operation)
@@ -606,6 +619,7 @@ class RenamePlan(BaseModel):
     renames: list[RenameItem]
     note_edits: list[str]  # 内容要改（related / 正文引用）的其他笔记
     topic_edits: list[str]  # 正文里 [[old]] 要改的 topics 文件
+    word_cites: int = 0  # state word_cites 里要改写的登记行数
     vocab: VocabChange | None = None
     warnings: list[str] = Field(default_factory=list)
 
@@ -617,6 +631,7 @@ class RenameResult(BaseModel):
     performance_rows: int
     ledger_rows: int
     vocab_changed: bool = False
+    word_cites: int = 0
 
 
 def _build_rename(
@@ -663,6 +678,7 @@ def _build_rename(
         renames=items,
         note_edits=note_edits,
         topic_edits=topic_edits,
+        word_cites=len(ctx.state.word_cites_touching(mapping)),
         vocab=vocab,
         warnings=warnings,
     )
@@ -715,6 +731,7 @@ def _rename_steps(ctx: ServiceContext, plan: RenamePlan) -> list[CommitItem]:
                 "台账 citekey 改名",
             )
         )
+    steps.append(word_cites_hook(ctx, mapping))  # 笔记与文件步骤之后
     if plan.vocab is not None:
         steps.extend(_vocab_steps(ctx, plan.vocab))
     return steps
@@ -746,6 +763,7 @@ def _rename_result(ctx: ServiceContext, plan: RenamePlan) -> RenameResult:
         renamed=[RenamePair(old=i.old, new=i.new) for i in plan.renames],
         notes_edited=plan.note_edits,
         topics_edited=plan.topic_edits,
+        word_cites=plan.word_cites,
         performance_rows=sum(len(i.performance_row_ids) for i in plan.renames),
         ledger_rows=sum(len(i.ledger_sha256) for i in plan.renames),
         vocab_changed=plan.vocab is not None,
@@ -825,6 +843,7 @@ class MergePlan(BaseModel):
     note_edits: list[str]
     topic_edits: list[str]
     ledger_sha256: list[str] = Field(default_factory=list)
+    word_cites: int = 0  # state word_cites 里要改写的登记行数
     performance_row_map: dict[str, str] = Field(default_factory=dict)  # 旧 row_id → 新 row_id
     warnings: list[str] = Field(default_factory=list)
 
@@ -838,6 +857,7 @@ class MergeResult(BaseModel):
     keywords_taken: bool
     notes_edited: list[str]
     topics_edited: list[str]
+    word_cites: int = 0
 
 
 def _row_seq(row_id: str, ck: str) -> int:
@@ -908,6 +928,7 @@ def _build_merge(ctx: ServiceContext, winner: str, loser: str) -> MergePlan:
         note_edits=note_edits,
         topic_edits=topic_edits,
         ledger_sha256=[r.sha256 for r in ctx.state.ledger_list() if r.citekey == loser],
+        word_cites=len(ctx.state.word_cites_touching([loser])),
         performance_row_map=perf_map,
         warnings=warnings,
     )
@@ -994,6 +1015,7 @@ def apply_merge(ctx: ServiceContext, plan: MergePlan) -> MergeResult:
             steps.append(
                 ledger_hook(ctx, rows, lambda r: (r.outcome, winner, r.detail), "台账改指 winner")
             )
+        steps.append(word_cites_hook(ctx, mapping))
         steps.append(_verify_hook(ctx, baseline))
         trash_dir = run_txn(ctx, steps, "merge")
     assert trash_dir is not None
@@ -1006,6 +1028,7 @@ def apply_merge(ctx: ServiceContext, plan: MergePlan) -> MergeResult:
         keywords_taken=plan.keywords_from_loser is not None,
         notes_edited=plan.note_edits,
         topics_edited=plan.topic_edits,
+        word_cites=plan.word_cites,
     )
 
 

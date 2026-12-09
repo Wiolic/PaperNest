@@ -2644,6 +2644,11 @@ export interface components {
             warnings?: string[];
             /** Winner */
             winner: string;
+            /**
+             * Word Cites
+             * @default 0
+             */
+            word_cites: number;
         };
         /** MergeRequest */
         MergeRequest: {
@@ -2670,6 +2675,11 @@ export interface components {
             trash_id: string;
             /** Winner */
             winner: string;
+            /**
+             * Word Cites
+             * @default 0
+             */
+            word_cites: number;
         };
         /** MoveRec */
         MoveRec: {
@@ -3233,6 +3243,11 @@ export interface components {
             vocab?: components["schemas"]["VocabChange"] | null;
             /** Warnings */
             warnings?: string[];
+            /**
+             * Word Cites
+             * @default 0
+             */
+            word_cites: number;
         };
         /** RenameRequest */
         RenameRequest: {
@@ -3258,6 +3273,11 @@ export interface components {
              * @default false
              */
             vocab_changed: boolean;
+            /**
+             * Word Cites
+             * @default 0
+             */
+            word_cites: number;
         };
         /** ResetBody */
         ResetBody: {

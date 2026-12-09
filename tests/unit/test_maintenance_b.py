@@ -488,3 +488,26 @@ def test_normalize_fault_injection_rolls_back(small_lib_path: Path) -> None:
             assert not [m for m in c.vocab.methods if m.unreviewed], f"k={k}"
         finally:
             c.close()
+
+
+def test_rename_syncs_word_cites(ctx: ServiceContext) -> None:
+    ctx.state.add_word_cite("c1", [X, OTHER])
+    ctx.state.add_word_cite("c2", [OTHER])
+    plan = mt.plan_rename(ctx, X, NEW)
+    assert plan.word_cites == 1
+    assert ctx.state.get_word_cite("c1") == [X, OTHER]  # 预览不写
+    res = mt.apply_rename(ctx, plan)
+    assert res.word_cites == 1
+    assert ctx.state.get_word_cite("c1") == [NEW, OTHER]
+    assert ctx.state.get_word_cite("c2") == [OTHER]
+
+
+def test_merge_syncs_word_cites(ctx: ServiceContext) -> None:
+    ctx.state.add_word_cite("c1", [X2, X])
+    ctx.state.add_word_cite("c2", [X2])
+    plan = mt.plan_merge(ctx, X, X2)
+    assert plan.word_cites == 2
+    res = mt.apply_merge(ctx, plan)
+    assert res.word_cites == 2
+    assert ctx.state.get_word_cite("c1") == [X]
+    assert ctx.state.get_word_cite("c2") == [X]

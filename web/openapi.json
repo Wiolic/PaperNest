@@ -3157,6 +3157,11 @@
           "winner": {
             "title": "Winner",
             "type": "string"
+          },
+          "word_cites": {
+            "default": 0,
+            "title": "Word Cites",
+            "type": "integer"
           }
         },
         "required": [
@@ -3231,6 +3236,11 @@
           "winner": {
             "title": "Winner",
             "type": "string"
+          },
+          "word_cites": {
+            "default": 0,
+            "title": "Word Cites",
+            "type": "integer"
           }
         },
         "required": [
@@ -4900,6 +4910,11 @@
             },
             "title": "Warnings",
             "type": "array"
+          },
+          "word_cites": {
+            "default": 0,
+            "title": "Word Cites",
+            "type": "integer"
           }
         },
         "required": [
@@ -4963,6 +4978,11 @@
             "default": false,
             "title": "Vocab Changed",
             "type": "boolean"
+          },
+          "word_cites": {
+            "default": 0,
+            "title": "Word Cites",
+            "type": "integer"
           }
         },
         "required": [
