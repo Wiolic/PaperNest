@@ -169,8 +169,10 @@ def test_url_on_other_types_only_without_doi() -> None:
 def test_article_number_vs_page(pages: str, key: str) -> None:
     p = BY_KEY["2024-JACS-Mesoporous-TiO2"].model_copy(update={"pages": pages})
     csl = paper_to_csl(p, VOCAB)
-    other = "page" if key == "number" else "number"
-    assert csl[key] == pages and other not in csl
+    assert csl["page"] == pages
+    assert ("number" in csl) == (key == "number")
+    if key == "number":
+        assert csl["number"] == pages
 
 
 def test_language_by_title_cjk() -> None:

@@ -9,7 +9,7 @@
 #   - 条目 5（type=other）按第 0b 段裁决映射为 CSL document 后，样式输出 `*出处*.`，不再有残缺的 'Preprint at.'。
 #   - 预印本多出平台名（ChemRxiv Preprint at <doi>）；书与学位论文在书名/标题后多一个句点；会议论文多写 doi。
 #   - 书名由样式做标题式大写。
-#   - 文章号（规格 3.2 的裁决：只写 number、不写 page）：该样式只认 page，条目 4 的 e202301234 不再输出（Nature 写成 `**62**, (2023)`，卷号后多一个逗号）。见 STATUS 待决。
+#   - 文章号（规格 3.2 裁决：同时写 page 与 number）：条目 4 的 e202301234 按页码位置印出（Nature 写成 `**62**, e202301234 (2023).`）。
 #   - 网页（条目 11）：`机构. 标题. *网站名* 网址 (年份).`，不写访问日期（Nature 指南不要求）——接受。
 [citations]
 1: ^{1}
@@ -23,7 +23,7 @@
 1: 1. Berg, A., Mendez, C. & Okafor, D. Synthesis of mesoporous TiO2 supports for H2O2 production. *J. Am. Chem. Soc.* **146**, 8001–8012 (2024).
 2: 2. van der Waals, E. & Hassan, F. Weak interactions at nanoscale walls. *Nature* **612**, 45–51 (2022).
 3: 3. Abbott, A. *et al.* Single-atom catalysts across the periodic table. *Chem. Rev.* **123**, 2101–2150 (2023).
-4: 4. Petrov, I., Costa, J. & Mori, K. Electrolyte design for stable zinc anodes. *Angew. Chem. Int. Ed.* **62**, (2023).
+4: 4. Petrov, I., Costa, J. & Mori, K. Electrolyte design for stable zinc anodes. *Angew. Chem. Int. Ed.* **62**, e202301234 (2023).
 5: 5. Haddad, N. & Idris, O. Internal benchmark of catalyst screening protocols. *Journal of Fictional Catalysis*.
 6: 6. 张伟, 李娜 & 王芳. Interface engineering of perovskite solar cells. in *Proceedings of the International Conference on Fictional Materials* 112–118 (2021). doi:10.1000/conf.0006.
 7: 7. Alvarez, R. & Khan, S. Scaling redox flow batteries with organic electrolytes. *ChemRxiv* Preprint at https://doi.org/10.1000/chemrxiv.0007 (2024).

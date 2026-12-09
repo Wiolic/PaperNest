@@ -57,7 +57,10 @@ def paper_to_csl(paper: Paper, journals: Vocab) -> dict[str, Any]:
     if paper.issue:
         out["issue"] = paper.issue
     if paper.pages:
-        out["number" if _is_article_number(paper.pages) else "page"] = paper.pages
+        out["page"] = paper.pages
+        # 文章号两个字段都写：各样式按自己的宏取 page 或 number
+        if _is_article_number(paper.pages):
+            out["number"] = paper.pages
     if paper.doi:
         out["DOI"] = paper.doi
     # 其他类型有 DOI 时不写 URL，避免 APA 等样式把网址再印一遍（10b 第 1 节）

@@ -8,7 +8,7 @@
 #   - 编号折叠不支持：写 [6,7,8]，指南为 [6–8]。
 #   - 书章、会议论文年份后写 ': pp.'，指南例子为 ', pp.'（样式在缺出版社时的行为）；无年份写 (n.d.)。
 #   - 期刊名不斜体（指南例子本身即不斜体），书名保持条目原样的大小写。
-#   - 文章号（规格 3.2 的裁决：只写 number、不写 page）：该样式只认 page，条目 4 的 e202301234 不再输出（Elsevier 写成 `62 (2023).`）。见 STATUS 待决。
+#   - 文章号（规格 3.2 裁决：同时写 page 与 number）：条目 4 的 e202301234 按页码位置印出（Elsevier 写成 `62 (2023) e202301234.`）。
 #   - 网页（条目 11）：与指南一致，访问日期写成 (accessed March 14, 2025)。
 [citations]
 1: [1]
@@ -22,7 +22,7 @@
 1: [1] A. Berg, C. Mendez, D. Okafor, Synthesis of mesoporous TiO2 supports for H2O2 production, J. Am. Chem. Soc. 146 (2024) 8001–8012. https://doi.org/10.1000/jacs.0001.
 2: [2] E. van der Waals, F. Hassan, Weak interactions at nanoscale walls, Nature 612 (2022) 45–51. https://doi.org/10.1000/nature.0002.
 3: [3] A. Abbott, B. Cole, C. Dunn, D. Estrada, F. Grant, G. Holt, H. Ibarra, I. Jensen, J. Keller, K. Lund, L. Moreno, M. Novak, N. Olsen, O. Park, P. Quinn, R. Santos, S. Thorne, T. Ueda, U. Vega, V. Walsh, W. Xu, Single-atom catalysts across the periodic table, Chem. Rev. 123 (2023) 2101–2150. https://doi.org/10.1000/chemrev.0003.
-4: [4] I. Petrov, J. Costa, K. Mori, Electrolyte design for stable zinc anodes, Angew. Chem. Int. Ed. 62 (2023). https://doi.org/10.1000/angew.0004.
+4: [4] I. Petrov, J. Costa, K. Mori, Electrolyte design for stable zinc anodes, Angew. Chem. Int. Ed. 62 (2023) e202301234. https://doi.org/10.1000/angew.0004.
 5: [5] N. Haddad, O. Idris, Internal benchmark of catalyst screening protocols, Journal of Fictional Catalysis (n.d.).
 6: [6] 张伟, 李娜, 王芳, Interface engineering of perovskite solar cells, in: Proceedings of the International Conference on Fictional Materials, 2021: pp. 112–118. https://doi.org/10.1000/conf.0006.
 7: [7] R. Alvarez, S. Khan, Scaling redox flow batteries with organic electrolytes, ChemRxiv (2024). https://doi.org/10.1000/chemrxiv.0007.
