@@ -141,6 +141,10 @@ def split_person_name(full: str) -> CslName:
     "姓, 名" 理解。
     """
     name = " ".join(full.split())
+    head, sep, tail = name.rpartition(",")
+    if sep and "," not in head and tail.strip().lower() in _NAME_SUFFIXES:
+        # "John Smith, Jr." 的逗号只是隔开后缀，不是"姓, 名"
+        name = f"{head.strip()} {tail.strip()}"
     if "," in name:
         family, _, rest = name.partition(",")
         parts = [p.strip() for p in rest.split(",")]

@@ -205,6 +205,8 @@ def test_split_person_name_cases() -> None:
     assert split("Johannes van der Waals") == {"family": "van der Waals", "given": "Johannes"}
     assert split("Ana de la Cruz") == {"family": "de la Cruz", "given": "Ana"}
     assert split("John Smith Jr.") == {"family": "Smith", "given": "John", "suffix": "Jr."}
+    assert split("John Smith, Jr.") == {"family": "Smith", "given": "John", "suffix": "Jr."}
+    assert split("Smith, John, III") == {"family": "Smith", "given": "John", "suffix": "III"}
     assert split("W. A. Goddard III") == {"family": "Goddard", "given": "W. A.", "suffix": "III"}
     assert split("Madonna") == {"literal": "Madonna"}
     assert split("Smith Jr.") == {"literal": "Smith Jr."}
