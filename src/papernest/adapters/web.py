@@ -155,9 +155,10 @@ class HttpWebFetcher:
         cur = url.strip()
         with self._http.open_plain_client(timeout=FETCH_TIMEOUT_S) as client:
             for hop in range(MAX_REDIRECTS + 1):
-                check_address(cur, self._resolve)
+                # 先查 scheme 再解析主机名：非 http(s) 的重定向目标不必去做 DNS 查询
                 if urlsplit(cur).scheme.lower() not in ("http", "https"):
                     raise WebFetchError("invalid_url", "只支持 http/https 网址", url=cur)
+                check_address(cur, self._resolve)
                 try:
                     with client.stream("GET", cur) as resp:
                         if resp.status_code in _REDIRECT_STATUS and resp.headers.get("location"):

@@ -234,7 +234,8 @@ def extract_web(page: FetchedPage) -> WebExtract:
 
     title = (
         scan.first("citation_title", "og:title")
-        or (tfd.get("title") or "").strip()
+        # trafilatura 的标题常常就是 <title> 原文，同样去站点名尾缀（不一致时不动）
+        or strip_site_suffix((tfd.get("title") or "").strip(), site_name)
         or (strip_site_suffix(scan.title, site_name) if scan.title else None)
     ) or None
     if not title:
