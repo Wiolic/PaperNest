@@ -50,6 +50,23 @@ class LLMClient(Protocol):
     ) -> str: ...
 
 
+class FetchedPage(_Frozen):
+    """网页抓取结果（规格 10b 第 2 节）。content_type 已去参数并小写，charset 取自 HTTP 头。"""
+
+    final_url: str
+    status: int
+    content_type: str
+    charset: str | None = None
+    body: bytes
+    fetched_at: datetime
+
+
+class WebFetcher(Protocol):
+    def fetch(self, url: str) -> FetchedPage:
+        """失败抛 adapters.web.WebFetchError（带机器可读的 reason）。"""
+        ...
+
+
 class AuthorName(_Frozen):
     given: str | None = None
     family: str | None = None

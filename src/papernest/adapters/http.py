@@ -73,6 +73,7 @@ class HttpClient:
         self._sleep = sleep
         self._lock = threading.Lock()
         self._last: dict[str, float] = {}
+        self._transport = transport
         self._client = httpx.Client(
             headers={"User-Agent": ua},
             timeout=timeout,
@@ -215,6 +216,18 @@ class HttpClient:
                 {"host": host, "status": resp.status_code},
             )
         return HttpResult(status=resp.status_code, data=resp.content)
+
+    def open_plain_client(self, *, timeout: float) -> httpx.Client:
+        """不跟随重定向、不进缓存、不限速的客户端，沿用 User-Agent 与（测试用）transport。
+
+        网页抓取（adapters/web）要逐跳检查地址，所以不能用上面的 follow_redirects 客户端。
+        """
+        return httpx.Client(
+            headers={"User-Agent": self.user_agent},
+            timeout=timeout,
+            transport=self._transport,
+            follow_redirects=False,
+        )
 
     def close(self) -> None:
         self._client.close()
