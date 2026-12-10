@@ -245,3 +245,20 @@ def test_plain_attribute_error_passes_through(fake_com: list[float]) -> None:
 
     with pytest.raises(AttributeError):
         com._guard(fn)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_undo_record_suspends_track_revisions() -> None:
+    # 第 5 段自验：锁定控件里的修订无法接受，本软件写入期间临时关修订
+    events: list[str] = []
+    ur = SimpleNamespace(
+        IsRecordingCustomRecord=False,
+        StartCustomRecord=lambda n: events.append("start"),
+        EndCustomRecord=lambda: events.append("end"),
+    )
+    app = SimpleNamespace(UndoRecord=ur, ScreenUpdating=True)
+    doc = SimpleNamespace(TrackRevisions=True)
+    cd = com.ComDoc(app, doc, None)  # type: ignore[arg-type]
+    with cd.undo_record("x"):
+        events.append(f"inside track={doc.TrackRevisions}")
+    assert events == ["start", "inside track=False", "end"]
+    assert doc.TrackRevisions is True and app.ScreenUpdating is True

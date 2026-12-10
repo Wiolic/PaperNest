@@ -827,10 +827,17 @@ class ComDoc:
         ur.StartCustomRecord(name)
         screen = bool(self._app.ScreenUpdating)
         self._app.ScreenUpdating = False
+        # 本软件的写入一律不记修订（第 5 段自验发现）：锁定内容的控件里的修订记号，
+        # "接受"会静默无效，删掉的旧编号永远留在控件文字里；编号与表是生成物，不是作者的修改。
+        track = bool(self._doc.TrackRevisions)
+        if track:
+            self._doc.TrackRevisions = False
         try:
             yield
         finally:
             try:
+                if track:
+                    self._doc.TrackRevisions = True
                 self._app.ScreenUpdating = screen
             finally:
                 ur.EndCustomRecord()

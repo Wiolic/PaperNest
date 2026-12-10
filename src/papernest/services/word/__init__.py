@@ -32,7 +32,7 @@ from papernest.services.word.render import Run, StyleInfo, list_styles
 from papernest.services.word.store import CiteEntry, DocStore, parse, pick_part
 
 MAX_CITE_KEYS = 20
-REVISION_WARNING = "修订模式开着，引用的改动会显示为修订"
+REVISION_WARNING = "修订模式开着：引用编号与参考文献表由软件生成，这些改动不记为修订"
 _PLACEHOLDER = [Run("[…]")]
 
 __all__ = [
