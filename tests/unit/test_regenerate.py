@@ -345,3 +345,29 @@ def test_user_sections_and_hash_stable(small_lib_path: Path) -> None:
     assert new.sections[-1].heading == "我的补充" and "手写内容" in new.sections[-1].content
     assert hashlib.sha256(p.read_bytes()).hexdigest()
     assert P.PROMPT_VERSION
+
+
+def test_regenerate_keeps_research_note(small_lib_path: Path) -> None:
+    """研究笔记归用户所有：重生成既不改写也不挪动，其他小节照常被覆盖（10c 第 2.1 节）。"""
+    from papernest.core.note_io import RESEARCH_NOTE_HEADING, research_note_text
+    from papernest.services.paper_edit import PaperEdit, apply_edit_paper
+
+    ctx = make(small_lib_path, RecLLM([good()]), texts={RUTH: "FULL TEXT"})
+    mine = "我自己的想法。\n\n- 要点一\n- 要点二"
+    apply_edit_paper(ctx, RUTH, PaperEdit(research_note=mine))
+    p = ctx.library.note_path(RUTH)
+    # 研究笔记后面还有别的用户节
+    p.write_bytes(p.read_bytes() + "\n## 我的补充\n手写内容\n".encode())
+    before = read_note(p, ctx.library.config.note.sections)
+    order_before = [s.heading for s in before.sections if s.id is None]
+
+    res = run(ctx, selection=sel(RUTH))
+    assert res.regenerated == [RUTH] and not res.errors
+    new = read_note(p, ctx.library.config.note.sections)
+    assert research_note_text(new) == mine
+    assert [s.heading for s in new.sections if s.id is None] == order_before  # 位置不变
+    assert [s.content for s in new.sections if s.id is not None] == [
+        f"新内容-{s}" for s in SECTION_IDS
+    ]
+    assert ctx.index.get(RUTH).has_research_note  # type: ignore[union-attr]
+    assert RESEARCH_NOTE_HEADING in [s.heading for s in new.sections]

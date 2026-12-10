@@ -535,6 +535,8 @@ def apply_finalized(ctx: ServiceContext, req: PaperRequest, fin: Finalized) -> A
     if fin.outcome == "ingested":
         state.ledger_put(item.sha256, item.name, "ingested", fin.citekey)
         _si_rows(ctx, item, "ingested", citekey=fin.citekey, detail="si_of")
+        if fin.citekey:
+            state.triage_add(fin.citekey)  # 收件"新入库待过目"（10c）；只有新入库的才登记
         warnings = list(fin.warnings)
         warnings += cleanup_sources(ctx, [item.path, *(s.path for s in item.si)])
         return Applied(

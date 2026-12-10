@@ -240,6 +240,45 @@ class Vocab:
         self.tags.append(TagEntry(name=name, unreviewed=unreviewed))
         self._reindex()
 
+    def tag_entry(self, name: str) -> TagEntry | None:
+        return self._tag_map.get(_fold(name.strip()))
+
+    def rename_tag(self, old: str, new: str) -> bool:
+        """改词表条目的名字（别名保留，新名若曾是别名则去掉）；没有该条目返回 False。"""
+        entry = self.tag_entry(old)
+        if entry is None:
+            return False
+        new = new.strip()
+        entry.name = new
+        entry.aliases = [a for a in entry.aliases if _fold(a) != _fold(new)]
+        self._reindex()
+        return True
+
+    def remove_tag(self, name: str) -> bool:
+        entry = self.tag_entry(name)
+        if entry is None:
+            return False
+        self.tags = [t for t in self.tags if t is not entry]
+        self._reindex()
+        return True
+
+    def merge_tag(self, src: str, dst: str) -> None:
+        """删 src 条目，src 名与它的别名并入 dst 的别名；dst 不在词表时先以待确认加入。"""
+        src_entry = self.tag_entry(src)
+        if self.tag_entry(dst) is None:
+            self.add_tag(dst, unreviewed=True)
+        dst_entry = self.tag_entry(dst)
+        assert dst_entry is not None
+        names = [src, *(src_entry.aliases if src_entry else [])]
+        if src_entry is not None:
+            self.tags = [t for t in self.tags if t is not src_entry]
+        have = {_fold(dst_entry.name), *(_fold(a) for a in dst_entry.aliases)}
+        for n in names:
+            if _fold(n) not in have:
+                dst_entry.aliases.append(n)
+                have.add(_fold(n))
+        self._reindex()
+
     # ---- 期刊 ----
 
     def journal(self, name: str | None) -> JournalEntry | None:

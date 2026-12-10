@@ -21,6 +21,26 @@ _RISKY_FIRST = set("-?:,[]{}#&*!|>'\"%@`")
 _ESCAPE_EXTRA = {"\x7f": "\\u007f", "\x85": "\\u0085", " ": "\\u2028", " ": "\\u2029"}
 
 
+# 研究笔记：用户所有的保留小节（DATA_MODEL 3.1），LLM 流程一律不写
+RESEARCH_NOTE_HEADING = "研究笔记"
+
+
+def research_note_text(note: Note) -> str:
+    """研究笔记正文；没有该节返回空串。"""
+    for s in note.sections:
+        if s.id is None and s.heading == RESEARCH_NOTE_HEADING:
+            return s.content
+    return ""
+
+
+def with_research_note(note: Note, text: str) -> Note:
+    """整节替换研究笔记并放到正文最后；空白文本删除该节。其余小节原样不动。"""
+    rest = [s for s in note.sections if not (s.id is None and s.heading == RESEARCH_NOTE_HEADING)]
+    if text.strip():
+        rest.append(Section(id=None, heading=RESEARCH_NOTE_HEADING, content=text))
+    return note.model_copy(update={"sections": rest})
+
+
 # 可选键：为 null 时不写出（DATA_MODEL 3.2）
 _OPTIONAL_KEYS = frozenset({"url", "accessed"})
 

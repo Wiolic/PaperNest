@@ -297,6 +297,8 @@ def apply_delete(ctx: ServiceContext, plan: DeletePlan, confirm: bool = False) -
                 )
             )
         trash_dir = run_txn(ctx, steps, "delete")
+        ctx.state.triage_delete(gone)  # 收件待过目与研究笔记时间戳随文献一起走
+        ctx.state.research_meta_delete(gone)
     assert trash_dir is not None
     return DeleteResult(
         deleted=plan.citekeys,
@@ -791,6 +793,7 @@ def _apply_rename_plan(
         if rebuild() != plan:
             raise _stale()
         run_txn(ctx, _rename_steps(ctx, plan), operation)
+        ctx.state.rename_citekeys_aux({i.old: i.new for i in plan.renames})
     return _rename_result(ctx, plan)
 
 
@@ -1018,6 +1021,7 @@ def apply_merge(ctx: ServiceContext, plan: MergePlan) -> MergeResult:
         steps.append(word_cites_hook(ctx, mapping))
         steps.append(_verify_hook(ctx, baseline))
         trash_dir = run_txn(ctx, steps, "merge")
+        ctx.state.rename_citekeys_aux(mapping)
     assert trash_dir is not None
     return MergeResult(
         winner=winner,

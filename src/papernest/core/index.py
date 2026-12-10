@@ -31,10 +31,10 @@ from papernest.core.models import (
     normalize_doi,
     normalize_url,
 )
-from papernest.core.note_io import read_note
+from papernest.core.note_io import read_note, research_note_text
 from papernest.core.vocab import Vocab
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -43,7 +43,7 @@ CREATE TABLE papers(
   url TEXT, accessed TEXT, volume TEXT, issue TEXT, pages TEXT, entry_type TEXT, type TEXT,
   methods TEXT, system TEXT,
   status TEXT, rating INT, added TEXT, has_pdf INT, si_count INT, is_top_journal INT,
-  note_size INT, note_mtime REAL, note_hash TEXT);
+  note_size INT, note_mtime REAL, note_hash TEXT, has_research_note INT DEFAULT 0);
 CREATE INDEX papers_doi ON papers(doi);
 CREATE INDEX papers_year ON papers(year);
 CREATE INDEX papers_journal ON papers(journal_norm);
@@ -152,6 +152,7 @@ class PaperRow(_Model):
     has_pdf: bool
     si_count: int
     is_top_journal: bool
+    has_research_note: bool = False
 
 
 SortKey = Literal["added_desc", "year_desc", "title", "relevance"]
@@ -168,7 +169,9 @@ class SearchQuery(_Model):
     year_to: int | None = None
     types: list[PaperType] = Field(default_factory=list)
     status: list[Status] = Field(default_factory=list)
-    has_pdf: bool | None = None
+    has_pdf: bool | None = None  # 主文件是 PDF；网页条目（主文件 html）不算
+    has_research_note: bool | None = None
+    min_rating: int | None = Field(default=None, ge=1, le=5)
     sort: SortKey = "added_desc"
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1)
@@ -314,7 +317,7 @@ class Index:
                         si[m.group(1)] = si.get(m.group(1), 0) + 1
                         continue
                     m = _PAPERS_MAIN_RE.match(e.name)
-                    if m:
+                    if m and e.name.lower().endswith(".pdf"):
                         has_main[m.group(1)] = True
         return has_main, si
 
@@ -443,13 +446,14 @@ class Index:
         ck = p.citekey
         journal_norm = vocab.journal_key(p.journal) if p.journal else None
         cur = tx.execute(
-            "INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ck, p.title, p.year, p.journal, journal_norm, p.doi, p.url,
                 p.accessed.isoformat() if p.accessed else None, p.volume, p.issue, p.pages,
                 p.entry_type.value, p.type.value if p.type else None, p.methods, p.system,
                 p.status.value, p.rating, p.added.isoformat(timespec="seconds"),
                 0, 0, int(vocab.is_top_journal(p.journal)), size, mtime, digest,
+                int(bool(research_note_text(note).strip())),
             ),
         )  # fmt: skip
         rowid = cur.lastrowid
@@ -616,6 +620,7 @@ class Index:
                     related=[x[0] for x in rel.get(ck, [])], added=r["added"],
                     has_pdf=bool(r["has_pdf"]), si_count=r["si_count"],
                     is_top_journal=bool(r["is_top_journal"]),
+                    has_research_note=bool(r["has_research_note"]),
                 )
             )  # fmt: skip
         return out
@@ -700,6 +705,12 @@ class Index:
         if query.has_pdf is not None:
             params["hp"] = int(query.has_pdf)
             where.append("p.has_pdf = :hp")
+        if query.has_research_note is not None:
+            params["hrn"] = int(query.has_research_note)
+            where.append("p.has_research_note = :hrn")
+        if query.min_rating is not None:
+            params["mr"] = query.min_rating
+            where.append("p.rating >= :mr")
         return ctes, score_join, where, params
 
     def search(self, query: SearchQuery) -> SearchResult:

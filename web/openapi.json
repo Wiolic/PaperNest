@@ -4564,6 +4564,11 @@
             "title": "Has Pdf",
             "type": "boolean"
           },
+          "has_research_note": {
+            "default": false,
+            "title": "Has Research Note",
+            "type": "boolean"
+          },
           "is_top_journal": {
             "title": "Is Top Journal",
             "type": "boolean"

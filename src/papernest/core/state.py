@@ -24,7 +24,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 from papernest.core.models import normalize_doi
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS task_marks(
     PRIMARY KEY (task, citekey));
 CREATE TABLE IF NOT EXISTS word_cites(
     cite_id TEXT PRIMARY KEY, citekeys TEXT NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS triage(
+    citekey TEXT PRIMARY KEY, added_at TEXT NOT NULL, cleared_at TEXT);
+CREATE TABLE IF NOT EXISTS tag_colors(tag TEXT PRIMARY KEY, color TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS research_note_meta(
+    citekey TEXT PRIMARY KEY, updated_at TEXT NOT NULL);
 """
 
 # v4（阶段 8）给 wanted 表补的列；新库的 CREATE TABLE 里已含
@@ -289,6 +294,12 @@ class WantedItem(_Model):
     inbox_path: str | None = None
     sha256: str | None = None
     citekey: str | None = None
+
+
+class TriageRow(_Model):
+    citekey: str
+    added_at: str
+    cleared_at: str | None = None
 
 
 class DiscoveryRun(_Model):
@@ -1683,3 +1694,93 @@ class State:
                 conn.execute(
                     "UPDATE word_cites SET citekeys=? WHERE cite_id=?", (";".join(keys), cite_id)
                 )
+
+    # ---- triage / tag_colors / research_note_meta（阶段 10c） ----
+
+    def triage_add(self, citekey: str) -> None:
+        """入库提交成功时登记"待过目"；同 citekey 重入库则重置为未清除。"""
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO triage(citekey, added_at, cleared_at) VALUES(?,?,NULL)",
+                (citekey, _now()),
+            )
+
+    def triage_list(self, *, include_cleared: bool = False) -> list[TriageRow]:
+        """默认只列未清除的，新的在前。"""
+        sql = "SELECT * FROM triage"
+        if not include_cleared:
+            sql += " WHERE cleared_at IS NULL"
+        with self._lock:
+            rows = self._connect().execute(sql + " ORDER BY added_at DESC, citekey").fetchall()
+        return [TriageRow.model_validate(dict(r)) for r in rows]
+
+    def triage_set_cleared(self, citekey: str, cleared: bool) -> bool:
+        """清除或恢复；没有这一行返回 False。"""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE triage SET cleared_at=? WHERE citekey=?",
+                (_now() if cleared else None, citekey),
+            )
+            return cur.rowcount > 0
+
+    def triage_delete(self, citekeys: Iterable[str]) -> int:
+        keys = list(citekeys)
+        with self._tx() as conn:
+            n = 0
+            for k in keys:
+                n += conn.execute("DELETE FROM triage WHERE citekey=?", (k,)).rowcount
+        return n
+
+    def tag_colors(self) -> dict[str, str]:
+        with self._lock:
+            rows = self._connect().execute("SELECT tag, color FROM tag_colors").fetchall()
+        return {r["tag"]: r["color"] for r in rows}
+
+    def tag_color_set(self, tag: str, color: str | None) -> None:
+        """color 为 None 表示恢复默认（删行）。"""
+        with self._tx() as conn:
+            if color is None:
+                conn.execute("DELETE FROM tag_colors WHERE tag=?", (tag,))
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO tag_colors(tag, color) VALUES(?,?)", (tag, color)
+                )
+
+    def tag_colors_restore(self, colors: dict[str, str]) -> None:
+        """整表写回（回滚用）。"""
+        with self._tx() as conn:
+            conn.execute("DELETE FROM tag_colors")
+            conn.executemany("INSERT INTO tag_colors(tag, color) VALUES(?,?)", list(colors.items()))
+
+    def research_meta_touch(self, citekey: str) -> None:
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO research_note_meta(citekey, updated_at) VALUES(?,?)",
+                (citekey, _now()),
+            )
+
+    def research_meta_delete(self, citekeys: Iterable[str]) -> None:
+        keys = list(citekeys)
+        with self._tx() as conn:
+            for k in keys:
+                conn.execute("DELETE FROM research_note_meta WHERE citekey=?", (k,))
+
+    def research_meta(self) -> dict[str, str]:
+        with self._lock:
+            rows = self._connect().execute("SELECT citekey, updated_at FROM research_note_meta")
+            return {r["citekey"]: r["updated_at"] for r in rows.fetchall()}
+
+    def rename_citekeys_aux(self, mapping: dict[str, str]) -> None:
+        """citekey 改名或合并时同步 triage 与 research_note_meta；目标已有行则保留目标的。"""
+        with self._tx() as conn:
+            for table in ("triage", "research_note_meta"):
+                for old, new in mapping.items():
+                    if old == new:
+                        continue
+                    exists = conn.execute(
+                        f"SELECT 1 FROM {table} WHERE citekey=?", (new,)
+                    ).fetchone()
+                    if exists:
+                        conn.execute(f"DELETE FROM {table} WHERE citekey=?", (old,))
+                    else:
+                        conn.execute(f"UPDATE {table} SET citekey=? WHERE citekey=?", (new, old))

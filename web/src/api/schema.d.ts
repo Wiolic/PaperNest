@@ -3471,6 +3471,11 @@ export interface components {
             entry_type: string;
             /** Has Pdf */
             has_pdf: boolean;
+            /**
+             * Has Research Note
+             * @default false
+             */
+            has_research_note: boolean;
             /** Is Top Journal */
             is_top_journal: boolean;
             /** Issue */
