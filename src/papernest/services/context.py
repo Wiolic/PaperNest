@@ -17,6 +17,7 @@ from papernest.adapters.base import (
     PdfTextExtractor,
     UnpaywallClient,
     UsageRecord,
+    WebFetcher,
 )
 from papernest.adapters.http import HttpClient
 from papernest.adapters.opener import open_path
@@ -78,6 +79,7 @@ class ServiceContext:
     pdf_text: PdfTextExtractor | None = None
     browser: BrowserSession | None = None  # online 装配时构造 EdgeSession，但不启动浏览器
     http: HttpClient | None = None
+    web: WebFetcher | None = None  # 网页抓取；online 装配时构造，测试注入替身
     online: bool = False
     # 用系统程序打开文件；测试注入替身，不真的启动外部程序
     opener: Callable[[Path], None] = open_path
@@ -107,10 +109,12 @@ class ServiceContext:
         from papernest.adapters.crossref import CrossrefApi
         from papernest.adapters.openalex import OpenAlexApi
         from papernest.adapters.unpaywall import UnpaywallApi
+        from papernest.adapters.web import HttpWebFetcher
 
         email = self.library.config.network.contact_email
         http = HttpClient(cache_dir=self.library.state_dir / "cache", contact_email=email)
         self.http = http
+        self.web = HttpWebFetcher(http, max_page_mb=self.library.config.web.max_page_mb)
         self.crossref = CrossrefApi(http)
         self.openalex = OpenAlexApi(http, email)
         self.unpaywall = UnpaywallApi(http, email)
@@ -172,6 +176,9 @@ class ServiceContext:
                 {"adapter": "浏览器会话"},
             )
         return self.browser
+
+    def require_web(self) -> WebFetcher:
+        return _need(self.web, "网页抓取")
 
     def require_pdf_text(self) -> PdfTextExtractor:
         return _need(self.pdf_text, "PDF 文字抽取")

@@ -41,7 +41,8 @@
 - **阶段 10b 第 1 段**（2026-12-09，分支 `stage10b-seg1`，2026-12-10 已合并到 main）：网页抓取适配器 `adapters/web.py`、正文抽取与四类分流 `services/web_extract.py`、`[web]` 配置节，架构档已验收裁决，见「阶段 10b 第 1 段」。
 - **阶段 10 第 3 段**（2026-12-10，架构档指挥执行子代理）：`analyze_text` 抽取、`locate.py`、自动建议（`word_autocite` 任务、`apply_autocite`）、转纯文本副本、旧文档升级，服务层全部完成，见「阶段 10 第 3 段」。
 - **阶段 10 第 4 段**（2026-12-10，架构档指挥执行子代理）：Word 的 REST 15 条路由、CLI `word` 命令组、MCP 9 个工具；OpenAPI 与 `schema.d.ts` 再生成；前端 Word 页四张卡片、引文献页"插入到 Word"按钮；增补 `POST /word/reveal`。见「阶段 10 第 4 段」。
-- **下一步**：阶段 10 第 5 段（架构档在本机 Word 上用虚构样例库自验，规格 10 第 13 节 1–7、9、11、12）；阶段 10b 第 2 段（`ingest_web` 服务等）可在 worktree 并行。
+- **阶段 10b 第 2 段**（2026-12-10，分支 `stage10b-seg2`，同日已合并到 main）：`services/ingest_web.py`（`plan_ingest_urls`/`apply_ingest_urls`、`ingest_url` 任务、同主机限速、暂存 1 小时）、P01 网页来源行、regenerate/doctor/review 适配，架构档已审读裁决，见「阶段 10b 第 2 段」。
+- **下一步**：阶段 10 第 5 段（架构档在本机 Word 上用虚构样例库自验，规格 10 第 13 节 1–7、9、11、12）；阶段 10b 第 3 段（三入口、前端、OpenAPI）可在 worktree 并行。
 
 ## 待用户决定
 
@@ -182,6 +183,38 @@
 16. maintenance：`word_cites` 改写排在笔记与文件步骤之后、可回滚；plan 带 `word_cites` 计数，plan 与 apply 之间新增登记会报"计划已过期"。**照准**。
 
 **第 5 段自验（本机 Word，虚构样例库）重点**：块级参考文献表的创建与"书目"样式；中英文界面下内置样式；光标紧邻控件结束标记时 `after_control`（End+1）与控件内末尾 `in_control`；含多控件、表格、手动换行段落的 `paragraphs()` 与 `para_index` 一致；混合格式引用控件的 `runs` 读回（刷新后不产生多余写入）；修订模式；一次 Ctrl+Z；只读/受保护；`FormattedText` 移表后 Tag/Title/锁保留、原控件删净；脚注里 `ContentControls.Add` 可用性。
+
+### 阶段 10b 第 2 段（架构档指挥执行子代理，2026-12-10，分支 `stage10b-seg2`）
+
+完成（规格 10b 第 4、5 节；三入口、前端、OpenAPI 留给第 3 段，本段未动 `interfaces/`、`web/`）：
+
+- `services/ingest_web.py`：
+  - `plan_ingest_urls(ctx, urls, *, now, monotonic, sleep)`：同步、不调 LLM；归一 → 库内 url 查重（含重定向后的最终地址）→ 抓取（同主机间隔 ≥ `per_host_interval_s`，时钟可注入）→ 抽取 → 分流。每条 `route` 取 `pdf`/`webpage`/`paper_landing`/`too_short`/`failed`/`invalid`/`duplicate`，带中文原因、`fail_reason`、doi、`in_library`、`selectable`；计划带预计 LLM 调用数与 warnings。页面字节与抽取结果暂存 `.papernest/cache/web/<plan_id>/`，1 小时有效，下次 plan 与任务结束时清扫。
+  - `apply_ingest_urls(ctx, plan_id, selected, *, runner, now) -> JobRecord`：过期报 `INVALID_ARGUMENT`（`details.reason="plan_expired"`，同 word）；有执行器就后台提交，否则前台跑完。任务种类 `ingest_url` 已登记进 `job_kinds.py`（`resumable=False`）。
+  - `pdf`：进 `inbox/`，走 `prepare_main`/`apply_prepared`，笔记写 `url` 不写 `accessed`。`webpage`：HTML 存 `inbox/web/<sha12>.html`，`prepare_webpage` 调 P01，经 `finalize_paper`/`apply_prepared` 落成 `papers/<ck>.html`、`text/<ck>.txt`、笔记；`entry_type` 强制 webpage，抽取元数据优先、为空才用 P01，`doi` 为 null。`paper_landing`：`wanted_from_dois`，已在库跳过。
+- `ingest_commit.MainItem` 加 `url`/`accessed`/`kind`；`finalize_paper` 对网页查重带 url、`metadata_missing` 只看标题。`dedupe.check(url=)`、`Index.find_by_url`。`ServiceContext.web` 与 `require_web()`。`web_extract.ensure_available()`（未装 trafilatura 抛 `NOT_SUPPORTED`）。`review._load_request` 能还原网页审核条目。
+- `regenerate`：网页条目用户消息带同样的来源行；无 `text/` 记 `no_text` 跳过，不解析 HTML；entry_type、url、accessed 不变。
+- `doctor`：webpage 不报 `journal_not_in_vocab`；`papers/<ck>.html` 缺失按主文件缺失报（测试覆盖）。rename/merge/delete 带 html 有测试。
+- 测试：新增 `tests/unit/test_ingest_web.py`（30 个）、`tests/helpers/web_ingest_env.py`；全部替身，不触网。
+
+**P01 用户消息改动（架构档审读，通过）**：`ingest.build_extraction_user`/`extract_with_cache` 加 `prefix` 参数，非空时为 `prefix + 空行 + 原 user 消息`；来源行由 `ingest_web.web_source_line` 生成，文字与规格第 4 节一致；system 与 `PROMPT_VERSION` 未动；regenerate 的计划哈希与执行用同一份带前缀的 user，跳过判定一致。注意：抽取缓存键是 `extraction_cache_key(sha)`（按快照字节），不含用户消息——同一份快照字节只会对应同一网址（url 查重在先），可接受。
+
+**执行档留下的待决与架构档裁决**：
+
+1. 单条非法网址不抛错，记 `route="invalid"` 与 warning；仅超 20 个整批抛 `INVALID_ARGUMENT`。**照准**（用户本段任务要求"非法 url 记警告"）；规格第 5 节文字以此为准，下次改规格时同步。
+2. 落盘时 url 重复与 DOI 重复同级，`outcome="duplicate"` 记台账，不建审核项（plan 阶段已先拦）。**照准**，与现有 DOI 行为一致。
+3. `apply_ingest_urls` 返回 `JobRecord` 并接 `runner` 参数。**照准**；第 3 段三入口传各自的执行器。
+4. 暂存目录用 `shutil.rmtree` 清（`.papernest` 内部缓存，不进回收站）。**照准**。
+5. 网页 HTML apply 时落 `inbox/web/<sha12>.html`，作审核队列的持久源文件，复用 `cleanup_sources`；`.html` 不在 `CANDIDATE_EXTS`，普通扫描不碰。**照准**。
+6. 网页无标题时进 `metadata_missing` 审核，但现有裁决无法补标题（`IngestMeta` 无 title）。**留给第 3 段**：审核裁决加可选 `title`（只对网页条目生效），与入口一起做。
+7. doctor 对 webpage 不报 `journal_not_in_vocab`。**照准**（网站名按规格不进 journals.yaml）。
+8. regenerate 带来源行（规格未写）。**照准**，下次改规格时补进第 4 节。
+9. 审核还原网页请求时拿不到原 HTTP 头 charset。**接受为已知限制**（HTTP 头声明 GBK 而页面 meta 未声明的少见）。
+10、11. inbox 内相同内容复用；网址入库不走 `ledger_claim`，靠写锁与查重兜底。**照准**。
+12. 同批重复标 `duplicate`；只有 `pdf_hint` 无 DOI 的落地页不可选；抽取阶段其他错误记该条 `failed`。**照准**。
+13. 索引 `has_main` 对 html 为真，overview 会把网页计入"有 PDF"。**留给第 3 段**：前端按 `entry_type` 换按钮时一并区分（统计口径改为"有主文件"或排除 webpage）。
+
+检查：pytest 全过（执行档 2313 passed、1 skipped；架构档复跑 2313 passed、1 skipped），ruff、pyright 0 错误。
 
 ### 阶段 10b 第 1 段（执行档，2026-12-09）
 

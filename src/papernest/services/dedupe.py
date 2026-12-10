@@ -19,7 +19,7 @@ class DedupeResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     verdict: Literal["new", "duplicate", "suspect"]
-    layer: Literal["doi", "title"] | None = None
+    layer: Literal["doi", "url", "title"] | None = None
     match: str | None = None  # 命中的 citekey
     similarity: float | None = None
     reason: str = ""
@@ -46,6 +46,7 @@ def check(
     doi: str | None,
     title: str,
     exclude: Collection[str] = (),
+    url: str | None = None,
 ) -> DedupeResult:
     """判断一篇待入库文献是新的、重复的还是存疑的。
 
@@ -53,6 +54,18 @@ def check(
     """
     excluded = set(exclude)
     new_doi = normalize_doi(doi)
+
+    # 网址：归一后完全相同即重复，与 DOI 相同同级（规格 10b 第 1 节）
+    if url:
+        url_hits = [ck for ck in ctx.index.find_by_url(url) if ck not in excluded]
+        if url_hits:
+            return DedupeResult(
+                verdict="duplicate",
+                layer="url",
+                match=url_hits[0],
+                similarity=None,
+                reason=f"网址 {url} 已在库中（{url_hits[0]}）",
+            )
 
     # 层一：DOI
     if new_doi is not None:

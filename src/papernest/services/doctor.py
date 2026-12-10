@@ -212,7 +212,8 @@ def check(ctx: ServiceContext) -> DoctorReport:
             if not ctx.vocab.normalize_tag(tag)[1]:
                 tag_users[tag].append(ck)
         j = note.paper.journal
-        if j and ctx.vocab.journal(j) is None:
+        # 网页的"出处"是网站名，不收编进期刊表（规格 10b 第 1 节），不算缺词表
+        if j and note.paper.entry_type != EntryType.WEBPAGE and ctx.vocab.journal(j) is None:
             journal_users[j].append(ck)
     for tag, cks in sorted(tag_users.items()):
         add("tag_not_in_vocab", "warning", f"标签「{tag}」不在词表中", cks, tag=tag)
