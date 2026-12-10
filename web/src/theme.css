@@ -1464,3 +1464,236 @@ button.small {
 .word-rest:disabled {
   opacity: 0.5;
 }
+
+/* ---- Word 页：两栏、卡片标题、分段切换、统计块、徽标 ---- */
+.word-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .word-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.word-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.word-card > .row-between:first-child,
+.word-card > .word-title {
+  margin-bottom: 12px;
+}
+.word-card h4 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.1em;
+  font-weight: 600;
+}
+.word-card > h4 {
+  margin-bottom: 12px;
+}
+/* 卡片内的提示条：横幅样式是整页宽的，这里收成圆角块 */
+.word-card .banner {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius);
+}
+.word-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.word-hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+.word-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.status-tag.info {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.status-tag.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.word-actions,
+.word-style-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.word-style-row {
+  align-items: flex-end;
+}
+.word-style-row label {
+  flex: 1;
+  min-width: 10em;
+}
+button.text-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--primary);
+  padding-left: 0;
+  padding-right: 0;
+}
+button.text-btn:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+.word-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.word-pick-main {
+  flex: 1;
+  min-width: 0;
+}
+.word-pick-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.word-pick button {
+  min-width: 72px;
+}
+.word-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.word-pending .tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.word-pending .tag-chip button {
+  border: 0;
+  background: transparent;
+  line-height: 1;
+}
+/* 分段切换：沿用单选语义，视觉上是一组相连的按钮 */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--card);
+  align-self: flex-start;
+}
+.form-stack .seg label {
+  flex-direction: row;
+  gap: 0;
+  position: relative;
+  cursor: pointer;
+}
+.seg label + label {
+  border-left: 1px solid var(--line-strong);
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.seg span {
+  padding: 5px 14px;
+}
+.seg label:hover span {
+  background: var(--card-hover);
+}
+.seg label:has(input:checked) span {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.seg label:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.word-field-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.word-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.word-stat {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+}
+.word-stat .num {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  color: var(--primary);
+}
+.word-stat .muted {
+  font-size: 12px;
+}
+.word-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.word-toolbar .spacer {
+  flex: 1;
+}
+.word-sentence {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.word-sentence p {
+  flex: 1;
+  margin: 0;
+}
+.word-cand {
+  list-style: none;
+}
+.word-cand label {
+  display: grid;
+  grid-template-columns: auto 9em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+.word-cand .word-cand-reason {
+  font-size: 12px;
+}
+.word-cand-list {
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

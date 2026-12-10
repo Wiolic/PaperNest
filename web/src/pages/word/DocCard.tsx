@@ -29,7 +29,7 @@ interface Props {
   shown: WordDocInfo | undefined;
   doc: string | undefined;
   onSelect: (key: string) => void;
-  onRedetect: () => void;
+  onRedetect: () => Promise<unknown>;
   docStatus: DocStatus | undefined;
   docError: unknown;
   styleName: string | null;
@@ -67,48 +67,58 @@ export function DocCard({
     <section className="card word-card" aria-label={WORD_TEXT.docTitle}>
       <div className="row-between">
         <h4>{WORD_TEXT.docTitle}</h4>
-        <button type="button" onClick={onRedetect}>
-          {WORD_TEXT.redetect}
-        </button>
+        <AsyncButton onClick={onRedetect}>{WORD_TEXT.redetect}</AsyncButton>
       </div>
       {statusPending && <div className="muted">{WORD_TEXT.detecting}</div>}
-      {!!statusError && <ErrorBanner tone="warn">{wordErrorText(statusError)}</ErrorBanner>}
+      {!!statusError && (
+        <div className="form-stack">
+          <ErrorBanner tone="warn">{wordErrorText(statusError)}</ErrorBanner>
+          <p className="word-hint">{WORD_TEXT.redetectHint}</p>
+        </div>
+      )}
       {!statusPending && !statusError && (
         <div className="form-stack">
-          <label>
-            {WORD_TEXT.docSelect}
-            <select
-              value={shown?.key ?? ""}
-              title={shown?.path ?? undefined}
-              onChange={(e) => onSelect(e.target.value)}
-            >
-              {documents.map((d) => (
-                <option key={d.key} value={d.key} title={d.path ?? undefined}>
-                  {d.name}
-                  {d.active ? WORD_TEXT.docActive : ""}
-                  {d.saved ? "" : WORD_TEXT.docUnsaved}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            aria-label={WORD_TEXT.docSelect}
+            value={shown?.key ?? ""}
+            title={shown?.path ?? undefined}
+            onChange={(e) => onSelect(e.target.value)}
+          >
+            {documents.map((d) => (
+              <option key={d.key} value={d.key} title={d.path ?? undefined}>
+                {[d.name, d.active ? WORD_TEXT.docActive : "", d.saved ? "" : WORD_TEXT.docUnsaved]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </option>
+            ))}
+          </select>
           {!!docError && <ErrorBanner tone="warn">{wordErrorText(docError)}</ErrorBanner>}
           {docStatus && (
             <>
-              <div className="row-gap">
-                <span>{styleName ? WORD_TEXT.styleLine(styleName) : WORD_TEXT.styleNone}</span>
+              <div className="word-meta">
+                <span className="muted">{WORD_TEXT.styleLabel}</span>
+                {styleName ? (
+                  <span className="status-tag info">{styleName}</span>
+                ) : (
+                  <span className="muted">{WORD_TEXT.styleNone}</span>
+                )}
                 <span className="muted">{WORD_TEXT.countsLine(docStatus.citations, docStatus.references)}</span>
               </div>
               {docWarnings(docStatus).length > 0 && (
-                <ul className="plain-list warn-text" data-testid="word-warnings">
+                <div className="word-banners" data-testid="word-warnings">
                   {docWarnings(docStatus).map((w, i) => (
-                    <li key={i}>{w}</li>
+                    <ErrorBanner key={i} tone="warn">
+                      {w}
+                    </ErrorBanner>
                   ))}
-                </ul>
+                </div>
               )}
             </>
           )}
           <div>
-            <AsyncButton onClick={refresh}>{WORD_TEXT.refresh}</AsyncButton>
+            <AsyncButton className="primary" onClick={refresh}>
+              {WORD_TEXT.refresh}
+            </AsyncButton>
           </div>
         </div>
       )}

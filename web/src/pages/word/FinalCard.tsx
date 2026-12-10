@@ -146,10 +146,20 @@ export function FinalCard({ doc, legacy }: { doc: string | undefined; legacy: bo
     <section className="card word-card" aria-label={WORD_TEXT.finalTitle}>
       <h4>{WORD_TEXT.finalTitle}</h4>
       <div className="form-stack">
-        <div className="row-gap">
-          <AsyncButton onClick={planPlain}>{WORD_TEXT.plain}</AsyncButton>
-          {legacy && <AsyncButton onClick={planLegacy}>{WORD_TEXT.upgrade}</AsyncButton>}
+        <div className="form-stack">
+          <p className="word-hint">{WORD_TEXT.plainHint}</p>
+          <div>
+            <AsyncButton onClick={planPlain}>{WORD_TEXT.plain}</AsyncButton>
+          </div>
         </div>
+        {legacy && (
+          <div className="form-stack">
+            <p className="word-hint">{WORD_TEXT.upgradeHint}</p>
+            <div>
+              <AsyncButton onClick={planLegacy}>{WORD_TEXT.upgrade}</AsyncButton>
+            </div>
+          </div>
+        )}
         {plainResult && (
           <div data-testid="plain-result">
             <div>{WORD_TEXT.plainWhere}：</div>

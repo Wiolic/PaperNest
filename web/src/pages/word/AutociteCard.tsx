@@ -105,35 +105,48 @@ export function AutociteCard({ doc }: { doc: string | undefined }) {
     <section className="card word-card" aria-label={WORD_TEXT.autoTitle}>
       <h4>{WORD_TEXT.autoTitle}</h4>
       <div className="form-stack">
-        <fieldset className="chip-fieldset">
-          <legend>{WORD_TEXT.scope}</legend>
-          <label className="inline-check">
-            <input
-              type="radio"
-              name="word-scope"
-              checked={scope === "document"}
-              onChange={() => setScope("document")}
-            />
-            {WORD_TEXT.scopeDocument}
-          </label>
-          <label className="inline-check">
-            <input
-              type="radio"
-              name="word-scope"
-              checked={scope === "selection"}
-              onChange={() => setScope("selection")}
-            />
-            {WORD_TEXT.scopeSelection}
-          </label>
-        </fieldset>
+        <div role="radiogroup" aria-label={WORD_TEXT.scope} className="form-stack">
+          <span className="word-field-label">{WORD_TEXT.scope}</span>
+          <div className="seg">
+            <label>
+              <input
+                type="radio"
+                name="word-scope"
+                checked={scope === "document"}
+                onChange={() => setScope("document")}
+              />
+              <span>{WORD_TEXT.scopeDocument}</span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="word-scope"
+                checked={scope === "selection"}
+                onChange={() => setScope("selection")}
+              />
+              <span>{WORD_TEXT.scopeSelection}</span>
+            </label>
+          </div>
+        </div>
         <details>
           <summary>{WORD_TEXT.selectionTitle}</summary>
           <SelectionFields value={selection} onChange={setSelection} basic />
         </details>
         {error && <ErrorBanner>{error}</ErrorBanner>}
         {shownEstimate && (
-          <div className="muted" data-testid="word-estimate">
-            {WORD_TEXT.estimateLine(shownEstimate.paragraphs, shownEstimate.estimated_calls_max)}
+          <div className="word-stats" data-testid="word-estimate">
+            <div className="word-stat">
+              <span className="num">{shownEstimate.paragraphs}</span>
+              <span className="muted">{WORD_TEXT.statParagraphs}</span>
+            </div>
+            <div className="word-stat">
+              <span className="num">{WORD_TEXT.statCallsUnit(shownEstimate.estimated_calls_max)}</span>
+              <span className="muted">{WORD_TEXT.statCalls}</span>
+            </div>
+            <div className="word-stat">
+              <span className="num">{WORD_TEXT.estimatePapers(shownEstimate.selected_papers)}</span>
+              <span className="muted">{WORD_TEXT.statPapers}</span>
+            </div>
           </div>
         )}
         <div className="row-gap">

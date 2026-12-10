@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { client, unwrap } from "../api/client";
 import { qk } from "../api/queries";
 import { useDocStatus, useSelectedWordDoc, useWordStatus } from "../lib/word";
@@ -24,32 +25,38 @@ export default function Word() {
   const styleName = styleId ? (styles.data?.find((s) => s.id === styleId)?.name ?? styleId) : null;
 
   // 未连接时其余卡片置灰（fieldset disabled 同时挡住键盘与点击）
-  const rest = (
+  const rest = (children: ReactNode) => (
     <fieldset className="word-rest" disabled={!connected} aria-disabled={!connected}>
-      <div className="page-stack">
-        <InsertCard doc={doc} currentStyle={styleId} />
-        <AutociteCard doc={doc} />
-        <FinalCard doc={doc} legacy={docStatus.data?.legacy_citemap === true} />
-      </div>
+      <div className="word-col">{children}</div>
     </fieldset>
   );
 
   return (
     <div className="page-stack">
       <p className="muted">{WORD_TEXT.intro}</p>
-      <DocCard
-        statusError={status.error}
-        statusPending={status.isPending}
-        documents={status.data?.documents ?? []}
-        shown={shown}
-        doc={doc}
-        onSelect={select}
-        onRedetect={() => void qc.invalidateQueries({ queryKey: [...qk.word] })}
-        docStatus={docStatus.data}
-        docError={docStatus.error}
-        styleName={styleName}
-      />
-      {rest}
+      <div className="word-grid">
+        <div className="word-col">
+          <DocCard
+            statusError={status.error}
+            statusPending={status.isPending}
+            documents={status.data?.documents ?? []}
+            shown={shown}
+            doc={doc}
+            onSelect={select}
+            onRedetect={() => qc.invalidateQueries({ queryKey: [...qk.word] })}
+            docStatus={docStatus.data}
+            docError={docStatus.error}
+            styleName={styleName}
+          />
+          {rest(<InsertCard doc={doc} currentStyle={styleId} />)}
+        </div>
+        {rest(
+          <>
+            <AutociteCard doc={doc} />
+            <FinalCard doc={doc} legacy={docStatus.data?.legacy_citemap === true} />
+          </>,
+        )}
+      </div>
     </div>
   );
 }

@@ -123,7 +123,7 @@ describe("Word 页", () => {
     expect(select.value).toBe("d2");
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
       "d1.docx",
-      "d2.docx（活动）（未保存）",
+      "d2.docx · 活动 · 未保存",
     ]);
     await screen.findByText("5 处引用 · 4 篇文献");
     expect(api.calls("GET", "/api/v1/word/document")[0]!.query.doc).toBeUndefined();
@@ -141,11 +141,11 @@ describe("Word 页", () => {
       docStatus({ track_revisions: true, missing: ["x2020"], unknown: [{ cite_id: "c", paragraph: "p", text: "t" }] }),
     );
     renderWithProviders(<Word />);
-    await screen.findByText("样式：ACS");
-    const warns = screen.getByTestId("word-warnings");
+    const warns = await screen.findByTestId("word-warnings");
     expect(warns.textContent).toContain("修订模式");
     expect(warns.textContent).toContain("有 1 篇引用的文献已不在库里");
     expect(warns.textContent).toContain("有 1 处引用无法识别");
+    expect(within(warns).getAllByRole("alert")).toHaveLength(3);
   });
 
   it("插入：搜索、加入、插入到光标处；成功 toast；合并开关透传", async () => {
@@ -160,7 +160,12 @@ describe("Word 页", () => {
     await user.type(screen.getByLabelText("搜索文献"), "iridium");
     await user.click(await screen.findByRole("button", { name: "加入 smith2020" }));
     await user.click(screen.getByRole("button", { name: "加入 li2021" }));
-    expect(within(screen.getByTestId("word-pending")).getAllByText(/smith2020|li2021/)).toHaveLength(2);
+    // 待插入 chip：短标题 · 年份，悬停 title 带 citekey 与全标题
+    const chips = within(screen.getByTestId("word-pending")).getAllByText(/标题 .* · 2020/);
+    expect(chips).toHaveLength(2);
+    expect(chips[0]!.getAttribute("title")).toBe("smith2020\n标题 smith2020");
+    // 搜索结果行没有"笔记"按钮
+    expect(screen.queryByRole("button", { name: "笔记" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "插入到光标处" }));
     await screen.findByText("已插入 [1,2]，参考文献已更新");
@@ -177,6 +182,24 @@ describe("Word 页", () => {
       citekeys: ["smith2020"],
       merge_adjacent: false,
     });
+  });
+
+  it("样式下拉：无样式文档默认选库默认样式；文档已有样式则选文档样式", async () => {
+    api.on("GET", "/api/v1/config/library", {
+      json: { path: "x", config: { word: { default_style: "nature" } } },
+    });
+    connect([doc("d1", { active: true })], docStatus({ style: null }));
+    const { unmount } = renderWithProviders(<Word />);
+    await screen.findByText("尚未插入过引用");
+    await waitFor(() => expect((screen.getByLabelText("引用样式") as HTMLSelectElement).value).toBe("nature"));
+    unmount();
+
+    connect();
+    renderWithProviders(<Word />);
+    await screen.findByText("ACS");
+    await waitFor(() =>
+      expect((screen.getByLabelText("引用样式") as HTMLSelectElement).value).toBe("american-chemical-society"),
+    );
   });
 
   it("插入失败：toast 显示 Word 不可用文案", async () => {
@@ -261,7 +284,7 @@ describe("Word 页", () => {
       await user.click(
         within(screen.getByTestId("suggestion-s2")).getByRole("checkbox", { name: /^s2b/ }),
       );
-      await user.click(screen.getByRole("button", { name: "插入所选" }));
+      await user.click(screen.getByRole("button", { name: /^插入所选/ }));
       const dialog = await screen.findByRole("dialog");
       expect(api.calls("POST", "/api/v1/word/autocite/apply")[0]!.body).toEqual({
         doc: "d1",
@@ -307,7 +330,10 @@ describe("Word 页", () => {
       renderWithProviders(<Word />);
       await screen.findByText("5 处引用 · 4 篇文献");
       await user.click(screen.getByRole("button", { name: "估算" }));
-      await screen.findByText("将分析 12 段，预计最多调用 LLM 40 次");
+      const est = await screen.findByTestId("word-estimate");
+      expect(est.textContent).toContain("12");
+      expect(est.textContent).toContain("40 次");
+      expect(est.textContent).toContain("100 篇");
       await user.click(screen.getByRole("button", { name: "开始" }));
       const dialog = await screen.findByRole("dialog");
       expect(api.calls("POST", "/api/v1/word/autocite")).toHaveLength(0);
@@ -358,8 +384,8 @@ describe("Word 页", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("本软件的引用：5 处")).toBeTruthy();
     expect(within(dialog).getByText("本软件的参考文献表：1 个")).toBeTruthy();
-    expect(within(dialog).getByText("zotero_cite：3 处")).toBeTruthy();
-    expect(within(dialog).queryByText(/endnote_cite/)).toBeNull();
+    expect(within(dialog).getByText("Zotero 引文：3 处")).toBeTruthy();
+    expect(within(dialog).queryByText(/EndNote 引文/)).toBeNull();
     expect(within(dialog).getByText("C:/docs/d1.plain.docx")).toBeTruthy();
 
     await user.click(within(dialog).getByRole("button", { name: "生成副本" }));

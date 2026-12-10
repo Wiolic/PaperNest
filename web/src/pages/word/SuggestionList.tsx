@@ -45,12 +45,15 @@ function Candidate({ j, checked, disabled, onToggle }: {
   onToggle: () => void;
 }) {
   return (
-    <li title={j.reason}>
-      <label className="inline-check">
+    <li className="word-cand" title={j.reason}>
+      <label>
         <input type="checkbox" checked={checked} disabled={disabled} onChange={onToggle} />
-        <CitekeyLink citekey={j.citekey} /> {j.title}
+        <CitekeyLink citekey={j.citekey} />
+        <span>
+          {j.title}
+          <span className="muted word-cand-reason"> {j.reason}</span>
+        </span>
       </label>
-      <div className="muted">{j.reason}</div>
     </li>
   );
 }
@@ -110,6 +113,11 @@ export function SuggestionList({ jobId, result }: { jobId: string; result: Autoc
       return { ...c, [sid]: cur.includes(ck) ? cur.filter((x) => x !== ck) : [...cur, ck] };
     });
 
+  const selectedCount = result.suggestions.reduce(
+    (n, s) => n + (isSelectable(s) ? (checked[s.sid] ?? []).length : 0),
+    0,
+  );
+
   const apply = async () => {
     const choices = result.suggestions
       .map((s) => ({ sid: s.sid, citekeys: isSelectable(s) ? (checked[s.sid] ?? []) : [] }))
@@ -133,19 +141,18 @@ export function SuggestionList({ jobId, result }: { jobId: string; result: Autoc
 
   return (
     <div className="page-stack" data-testid="autocite-result">
-      <div className="row-between">
-        <h4>{WORD_TEXT.suggestTitle}</h4>
-        <span className="row-gap">
-          <button type="button" onClick={() => setChecked(initialChecked(result))}>
-            {WORD_TEXT.selectDefaults}
-          </button>
-          <button type="button" onClick={() => setChecked(Object.fromEntries(result.suggestions.map((s) => [s.sid, []])))}>
-            {WORD_TEXT.selectNone}
-          </button>
-          <AsyncButton className="primary" onClick={apply}>
-            {WORD_TEXT.insertSelected}
-          </AsyncButton>
-        </span>
+      <h4>{WORD_TEXT.suggestTitle}</h4>
+      <div className="word-toolbar">
+        <button type="button" onClick={() => setChecked(initialChecked(result))}>
+          {WORD_TEXT.selectDefaults}
+        </button>
+        <button type="button" onClick={() => setChecked(Object.fromEntries(result.suggestions.map((s) => [s.sid, []])))}>
+          {WORD_TEXT.selectNone}
+        </button>
+        <span className="spacer" />
+        <AsyncButton className="primary" onClick={apply}>
+          {WORD_TEXT.insertSelected(selectedCount)}
+        </AsyncButton>
       </div>
       {result.suggestions.length === 0 && <p className="muted">{WORD_TEXT.suggestEmpty}</p>}
       {result.suggestions.map((s) => {
@@ -157,17 +164,17 @@ export function SuggestionList({ jobId, result }: { jobId: string; result: Autoc
             data-testid={`suggestion-${s.sid}`}
             style={selectable ? undefined : { opacity: 0.55 }}
           >
-            <div className="row-gap">
-              {s.already_cited && <span className="tag-chip">{WORD_TEXT.alreadyCited}</span>}
-              {!s.located && <span className="tag-chip">{WORD_TEXT.notLocated}</span>}
+            <div className="word-sentence">
+              <Sentence s={s} />
+              {s.already_cited && <span className="status-tag info">{WORD_TEXT.alreadyCited}</span>}
+              {!s.located && <span className="status-tag warn">{WORD_TEXT.notLocated}</span>}
             </div>
-            <Sentence s={s} />
             {!s.needs_citation ? (
               <p className="muted">{WORD_TEXT.noNeed(s.reason_if_not ?? "")}</p>
             ) : s.support.length === 0 ? (
               <p className="muted">{WORD_TEXT.noSupport}</p>
             ) : (
-              <ul className="cite-judged">
+              <ul className="word-cand-list">
                 {s.support.map((j) => (
                   <Candidate
                     key={j.citekey}

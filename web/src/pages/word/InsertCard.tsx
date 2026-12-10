@@ -3,11 +3,11 @@ import { useEffect, useState } from "react";
 import { client, unwrap } from "../../api/client";
 import { qk } from "../../api/queries";
 import { AsyncButton } from "../../components/AsyncButton";
-import { PaperCard } from "../../components/PaperCard";
 import { useToast } from "../../components/Toasts";
 import { errorText } from "../../lib/errorText";
 import { wordErrorText } from "../../lib/word";
 import { useInsertIntoWord } from "../../lib/wordInsert";
+import { metaLine } from "../../components/PaperCard";
 import { COMMON_TEXT, WORD_TEXT } from "../../text";
 
 const MAX_PENDING = 20;
@@ -15,7 +15,12 @@ const MAX_PENDING = 20;
 interface Pending {
   citekey: string;
   title: string;
+  year: number | null;
 }
+
+const CHIP_TITLE_MAX = 18;
+
+const shortTitle = (t: string) => (t.length > CHIP_TITLE_MAX ? `${t.slice(0, CHIP_TITLE_MAX)}…` : t);
 
 interface Props {
   doc: string | undefined;
@@ -32,7 +37,8 @@ export function InsertCard({ doc, currentStyle }: Props) {
   const [debounced, setDebounced] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [merge, setMerge] = useState(true);
-  const [styleId, setStyleId] = useState("");
+  // null = 用户没动过下拉，取文档样式 → 库默认样式 → 列表第一项
+  const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(text.trim()), 300);
@@ -50,9 +56,27 @@ export function InsertCard({ doc, currentStyle }: Props) {
     staleTime: 60_000,
   });
 
-  useEffect(() => {
-    if (currentStyle) setStyleId(currentStyle);
-  }, [currentStyle]);
+  const config = useQuery({
+    queryKey: [...qk.settings, "config"],
+    queryFn: () => unwrap(client.GET("/api/v1/config/library")),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const defaultStyle = (() => {
+    const w = (config.data?.config as Record<string, unknown> | undefined)?.word;
+    const v = w && typeof w === "object" ? (w as Record<string, unknown>).default_style : undefined;
+    return typeof v === "string" ? v : null;
+  })();
+
+  // 文档样式变化（换文档、换样式）时回到"跟随文档"
+  useEffect(() => setPicked(null), [currentStyle, doc]);
+
+  const available = (styles.data ?? []).filter((s) => s.available);
+  const styleId =
+    picked ??
+    [currentStyle, defaultStyle].find((id) => id && available.some((s) => s.id === id)) ??
+    available[0]?.id ??
+    "";
 
   const add = (p: Pending) =>
     setPending((xs) => (xs.length >= MAX_PENDING || xs.some((x) => x.citekey === p.citekey) ? xs : [...xs, p]));
@@ -110,35 +134,34 @@ export function InsertCard({ doc, currentStyle }: Props) {
         )}
         {debounced !== "" &&
           results.data?.items.map((p) => {
-            const picked = pending.some((x) => x.citekey === p.citekey);
+            const isPicked = pending.some((x) => x.citekey === p.citekey);
             return (
-              <PaperCard
-                key={p.citekey}
-                paper={p}
-                compact
-                extra={
-                  <button
-                    type="button"
-                    disabled={picked || full}
-                    aria-label={`${WORD_TEXT.pick} ${p.citekey}`}
-                    onClick={() => add({ citekey: p.citekey, title: p.title })}
-                  >
-                    {picked ? WORD_TEXT.picked : WORD_TEXT.pick}
-                  </button>
-                }
-              />
+              <div key={p.citekey} className="word-pick">
+                <div className="word-pick-main">
+                  <div className="word-pick-title">{p.title}</div>
+                  <div className="muted">{metaLine(p)}</div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isPicked || full}
+                  aria-label={`${WORD_TEXT.pick} ${p.citekey}`}
+                  onClick={() => add({ citekey: p.citekey, title: p.title, year: p.year ?? null })}
+                >
+                  {isPicked ? WORD_TEXT.picked : WORD_TEXT.pick}
+                </button>
+              </div>
             );
           })}
 
-        <div>
+        <div className="word-pending">
           <strong>{WORD_TEXT.pendingTitle}</strong>
           {pending.length === 0 ? (
-            <span className="muted"> {WORD_TEXT.pendingNone}</span>
+            <span className="muted">{WORD_TEXT.pendingNone}</span>
           ) : (
             <div className="tag-chips" data-testid="word-pending">
               {pending.map((p) => (
-                <span key={p.citekey} className="tag-chip" title={p.title}>
-                  {p.citekey}{" "}
+                <span key={p.citekey} className="tag-chip" title={`${p.citekey}\n${p.title}`}>
+                  {shortTitle(p.title)} · {p.year ?? WORD_TEXT.pendingYearUnknown}
                   <button
                     type="button"
                     className="small"
@@ -151,10 +174,10 @@ export function InsertCard({ doc, currentStyle }: Props) {
               ))}
             </div>
           )}
-          {full && <div className="muted">{WORD_TEXT.pendingFull}</div>}
+          {full && <div className="word-hint">{WORD_TEXT.pendingFull}</div>}
         </div>
 
-        <div className="row-gap">
+        <div className="word-actions">
           <AsyncButton className="primary" disabled={pending.length === 0} onClick={doInsert}>
             {WORD_TEXT.insertHere}
           </AsyncButton>
@@ -164,11 +187,10 @@ export function InsertCard({ doc, currentStyle }: Props) {
           </label>
         </div>
 
-        <div className="row-gap">
+        <div className="word-style-row">
           <label>
             {WORD_TEXT.style}
-            <select value={styleId} onChange={(e) => setStyleId(e.target.value)}>
-              {styleId === "" && <option value="" />}
+            <select value={styleId} onChange={(e) => setPicked(e.target.value)}>
               {(styles.data ?? []).map((s) => (
                 <option key={s.id} value={s.id} disabled={!s.available}>
                   {s.name}
@@ -182,7 +204,10 @@ export function InsertCard({ doc, currentStyle }: Props) {
           </AsyncButton>
         </div>
         <div>
-          <AsyncButton onClick={bibHere}>{WORD_TEXT.bibHere}</AsyncButton>
+          <AsyncButton className="text-btn" onClick={bibHere}>
+            {WORD_TEXT.bibHere}
+          </AsyncButton>
+          <p className="word-hint">{WORD_TEXT.bibHereHint}</p>
         </div>
       </div>
     </section>
