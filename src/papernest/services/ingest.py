@@ -219,10 +219,12 @@ def build_extraction_user(
     si: Sequence[SiRef],
     job_id: str | None,
     name: str | None = None,
+    prefix: str = "",
 ) -> str:
     """P01 的 user 消息：主文先占 `max_fulltext_chars`，SI 按预算附在后面（规格 07 第 0.1 节）。
 
-    入库与重生成共用，保证两处喂给模型的文字规则一致。
+    入库与重生成共用，保证两处喂给模型的文字规则一致。`prefix` 是放在消息最开头的一行说明
+    （网页快照的来源行，规格 10b 第 4 节）；只加在 user 消息，system 与 PROMPT_VERSION 不变。
     """
     cfg = ctx.library.config
     excerpt = text[: cfg.llm.max_fulltext_chars]
@@ -231,7 +233,8 @@ def build_extraction_user(
     si_texts = load_si_texts(ctx, si, si_budget, job_id, name) if si_budget > 0 else []
     if si and not si_texts and si_budget <= 0:
         _si_log(ctx, job_id, name, "主文已占满字符预算，未附 SI")
-    return ingest_extract.render_user(excerpt, len(text), si_texts)
+    body = ingest_extract.render_user(excerpt, len(text), si_texts)
+    return f"{prefix}\n\n{body}" if prefix else body
 
 
 def extract_with_cache(
@@ -243,6 +246,7 @@ def extract_with_cache(
     job_id: str | None,
     name: str | None = None,
     si: Sequence[SiRef] = (),
+    prefix: str = "",
 ) -> ingest_extract.IngestExtraction:
     """P01 抽取。`si` 是抽取前已强配对的 SI，其文字附在主文之后（规格 07 第 0.1 节）。"""
     cfg = ctx.library.config
@@ -255,7 +259,7 @@ def extract_with_cache(
             return schema.model_validate(cached)
         except ValueError:
             pass  # 缓存格式过期，重新抽取
-    user = build_extraction_user(ctx, text, si, job_id, name)
+    user = build_extraction_user(ctx, text, si, job_id, name, prefix)
 
     def on_event(msg: str) -> None:
         _si_log(ctx, job_id, name, f"LLM {msg}")

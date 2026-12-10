@@ -13,7 +13,7 @@ import traceback
 from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,6 +23,7 @@ from papernest.core import citekey as ck_mod
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import EntryType, Note, Paper, PaperType, Section, Status
 from papernest.core.note_io import dump_note
+from papernest.core.textsim import is_missing_title
 from papernest.core.vocab import Vocab
 from papernest.prompts.ingest_extract import IngestExtraction
 from papernest.services import dedupe
@@ -66,6 +67,22 @@ class MainItem:
     sha256: str
     name: str
     si: list[SiRef] = field(default_factory=list)
+    # 网址入库（规格 10b）：url 写进笔记；kind="webpage" 表示 path 是抓到的 HTML 快照，
+    # 落盘时 entry_type 强制为 webpage 并写 accessed
+    url: str | None = None
+    accessed: date | None = None
+    kind: Literal["file", "webpage"] = "file"
+
+
+def web_source(item: MainItem) -> dict[str, Any] | None:
+    """审核 payload 里记下的网址入库信息；普通文件没有。"""
+    if item.url is None and item.kind == "file":
+        return None
+    return {
+        "url": item.url,
+        "accessed": item.accessed.isoformat() if item.accessed else None,
+        "kind": item.kind,
+    }
 
 
 @dataclass
@@ -150,9 +167,13 @@ def make_payload(
     resolved: Resolved | None,
     message: str,
     extra: dict[str, Any] | None = None,
+    web: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    source: dict[str, Any] = {"path": str(path), "sha256": sha256, "original_name": name}
+    if web is not None:
+        source["web"] = web
     payload: dict[str, Any] = {
-        "source": {"path": str(path), "sha256": sha256, "original_name": name},
+        "source": source,
         "job_id": job_id,
         "extract_ref": extract_ref,
         "resolved": resolved.model_dump(mode="json") if resolved else None,
@@ -248,8 +269,11 @@ def build_citekey(
     ex: IngestExtraction,
     res: Resolved,
     ov: Overrides,
+    entry_type: str | None = None,
 ) -> str:
-    abbr = citekey_abbr(vocab, ex.entry_type, res.journal, ex.journal_abbr, ov.journal_abbr)
+    abbr = citekey_abbr(
+        vocab, entry_type or ex.entry_type, res.journal, ex.journal_abbr, ov.journal_abbr
+    )
     condensed = ov.condensed_title or ex.condensed_title
     if not _has_alnum(condensed):
         condensed = _fallback_condensed(res.title)
@@ -278,6 +302,10 @@ def build_note(
     res: Resolved,
     citekey: str,
     si_files: list[str],
+    *,
+    entry_type: str | None = None,
+    url: str | None = None,
+    accessed: date | None = None,
 ) -> Note:
     tags: list[str] = []
     for raw in ex.tags:
@@ -297,7 +325,9 @@ def build_note(
             volume=res.volume,
             issue=res.issue,
             pages=res.pages,
-            entry_type=EntryType(ex.entry_type),
+            url=url,
+            accessed=accessed,
+            entry_type=EntryType(entry_type or ex.entry_type),
             type=PaperType(ex.type) if ex.type else None,
             tags=_dedup(tags),
             keywords=_dedup(ex.keywords),
@@ -365,6 +395,9 @@ def finalize_paper(
     ov = ov or Overrides()
     lib = ctx.library
     ex = req.extraction
+    is_web = req.item.kind == "webpage"
+    # 网页快照：P01 只会在论文类型里选，代码强制为 webpage（规格 10b 第 4 节）
+    entry_type: str = "webpage" if is_web else ex.entry_type
     res = req.resolved.model_copy(deep=True)
     if ov.year is not None:
         res.year = clean_year(ov.year)
@@ -390,7 +423,9 @@ def finalize_paper(
                 found_work=res.found_work,
             )
 
-        verdict = dedupe.check(ctx, doi=res.doi, title=res.title, exclude=ov.exclude)
+        verdict = dedupe.check(
+            ctx, doi=res.doi, title=res.title, exclude=ov.exclude, url=req.item.url
+        )
         if verdict.verdict == "duplicate":
             return Finalized(
                 outcome="duplicate", match=verdict.match, layer=verdict.layer or "title"
@@ -409,8 +444,17 @@ def finalize_paper(
         warnings = list(res.warnings) + verdict.warnings
 
         # 非期刊条目没有出处时 citekey 走回退词，不必为此进审核
-        needs_journal = ex.entry_type in ("article", "review")
-        if not ov.accept_missing and (res.year is None or (needs_journal and not res.journal)):
+        needs_journal = entry_type in ("article", "review")
+        if is_web:
+            # 规格 10b 3.3：网页只看标题；年份可缺，出处至少有主机名
+            if not ov.accept_missing and is_missing_title(res.title):
+                return review(
+                    "metadata_missing",
+                    "元数据缺失（标题），请补充或接受 unknown。",
+                    reason="title",
+                    current={"title": res.title, "year": res.year, "journal": res.journal},
+                )
+        elif not ov.accept_missing and (res.year is None or (needs_journal and not res.journal)):
             missing = "year" if res.year is None else "journal"
             return review(
                 "metadata_missing",
@@ -421,12 +465,22 @@ def finalize_paper(
 
         vocab = copy.deepcopy(ctx.vocab)  # 在副本上改，落盘成功后才替换并保存（8.2）
         try:
-            citekey = build_citekey(ctx, vocab, ex, res, ov)
+            citekey = build_citekey(ctx, vocab, ex, res, ov, entry_type)
         except _NeedReview as nr:
             return review(nr.kind, nr.message, **nr.extra)
 
         si_files = [si_name(citekey, i, s.path.suffix) for i, s in enumerate(req.item.si, start=1)]
-        note = build_note(ctx, vocab, ex, res, citekey, si_files)
+        note = build_note(
+            ctx,
+            vocab,
+            ex,
+            res,
+            citekey,
+            si_files,
+            entry_type=entry_type,
+            url=req.item.url,
+            accessed=req.item.accessed,
+        )
         src = req.item.path
         if not src.is_file():
             raise PaperNestError(
@@ -510,6 +564,7 @@ def apply_finalized(ctx: ServiceContext, req: PaperRequest, fin: Finalized) -> A
         resolved=req.resolved,
         message=fin.review_message,
         extra=fin.review_extra,
+        web=web_source(item),
     )
     return _open_review(ctx, item, fin.review_kind, payload, req.job_id)
 
@@ -564,6 +619,7 @@ def apply_prepared(
                 resolved=None,
                 message="PDF 里几乎没有可抽取的文字（疑似扫描件），需要先做 OCR。",
                 extra={"pages": prep.page_count, "chars": prep.char_count},
+                web=web_source(item),
             )
             return _open_review(ctx, item, "needs_ocr", payload, job_id)
         assert prep.extraction is not None
@@ -579,6 +635,7 @@ def apply_prepared(
                 resolved=None,
                 message="判定为非学术文献（手册、幻灯片、海报、专利、说明书、技术报告等），默认不入库。",
                 extra={"title": ex.title, "type": ex.type, "journal": ex.journal},
+                web=web_source(item),
             )
             return _open_review(ctx, item, "non_journal", payload, job_id)
         assert prep.resolved is not None

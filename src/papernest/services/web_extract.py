@@ -13,7 +13,14 @@ from papernest.adapters.base import FetchedPage
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import is_valid_doi, normalize_doi
 
-__all__ = ["Route", "RouteKind", "WebExtract", "classify_fetched", "extract_web"]
+__all__ = [
+    "Route",
+    "RouteKind",
+    "WebExtract",
+    "classify_fetched",
+    "ensure_available",
+    "extract_web",
+]
 
 RouteKind = Literal["pdf", "paper_landing", "too_short", "webpage"]
 
@@ -157,6 +164,11 @@ def _import_trafilatura() -> Any:
             "网页抽取需要安装 web 依赖组：uv sync --extra web（或 pip install trafilatura）",
         ) from e
     return trafilatura
+
+
+def ensure_available() -> None:
+    """trafilatura 没装就抛 NOT_SUPPORTED（计划开始前先查，免得抓了半天才发现）。"""
+    _import_trafilatura()
 
 
 def _tf_fields(tf: Any, html: str, url: str) -> dict[str, str | None]:

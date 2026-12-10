@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import CommitItem, WriteItem
-from papernest.core.models import Note, Section
+from papernest.core.models import EntryType, Note, Section
 from papernest.core.note_io import dump_note, parse_note
 from papernest.core.state import task_input_hash
 from papernest.core.vocab import Vocab
@@ -30,6 +30,7 @@ from papernest.services.ingest import (
 )
 from papernest.services.ingest_commit import SiRef, strip_heading_echo
 from papernest.services.ingest_si import CREDENTIAL_CODES
+from papernest.services.ingest_web import web_source_line
 from papernest.services.jobs import JobHandle, JobKind, register, scrub_text
 from papernest.services.maintenance import run_txn, vocab_memory_hook
 from papernest.services.papers import PaperSelection, select_papers
@@ -118,6 +119,13 @@ def _si_refs(ctx: ServiceContext, citekey: str, with_si: bool) -> list[SiRef]:
     return [SiRef(p, "") for p in ctx.library.si_files(citekey)]
 
 
+def _web_prefix(entry_type: str, site: str | None, url: str | None, accessed: object | None) -> str:
+    """网页条目的 P01 用户消息来源行，与入库时一致（否则模型会按论文写）；其他类型为空。"""
+    if entry_type != "webpage":
+        return ""
+    return web_source_line(site, url, None if accessed is None else str(accessed))
+
+
 def _extract_main_text(ctx: ServiceContext, citekey: str) -> str:
     """从 papers/ 主文件抽文字；无主文件或扫描件报 source_missing，调用方当作"无 text/"。"""
     main = ctx.library.main_file(citekey)
@@ -158,8 +166,10 @@ def plan_regenerate(ctx: ServiceContext, params: RegenParams) -> RegenPlan:
             continue
         text = _read_text_cache(ctx, ck)
         si = _si_refs(ctx, ck, params.with_si)
+        is_web = row.entry_type == "webpage"
         if text is None:
-            if ctx.library.main_file(ck) is None:
+            # 网页的主文件是 HTML 快照，不能当 PDF 重抽
+            if is_web or ctx.library.main_file(ck) is None:
                 skipped.append(RegenSkip(citekey=ck, reason="no_text", detail="无 text/"))
                 continue
             targets.append(
@@ -168,7 +178,8 @@ def plan_regenerate(ctx: ServiceContext, params: RegenParams) -> RegenPlan:
             continue
         if not params.force:
             # 与执行时同一份输入算哈希
-            user = build_extraction_user(ctx, text, si, None, ck)
+            prefix = _web_prefix(row.entry_type, row.journal, row.url, row.accessed)
+            user = build_extraction_user(ctx, text, si, None, ck, prefix)
             if ctx.state.task_mark_should_skip(TASK, ck, _input_hash(ctx, user)):
                 skipped.append(RegenSkip(citekey=ck, reason="up_to_date", detail="输入未变"))
                 continue
@@ -264,10 +275,16 @@ def _regenerate_one(
         )
         return
 
+    paper = old.paper
+    is_web = paper.entry_type == EntryType.WEBPAGE
     text = _read_text_cache(ctx, citekey)
     restored = False
     if text is None:
         try:
+            if is_web:
+                raise PaperNestError(
+                    ErrorCode.SOURCE_MISSING, f"网页条目没有 text/ 正文：{citekey}"
+                )
             text = _extract_main_text(ctx, citekey)
         except PaperNestError as e:
             if e.code in CREDENTIAL_CODES:
@@ -278,7 +295,8 @@ def _regenerate_one(
         restored = True
 
     si = _si_refs(ctx, citekey, params.with_si)
-    user = build_extraction_user(ctx, text, si, job.job_id, citekey)
+    prefix = _web_prefix(paper.entry_type.value, paper.journal, paper.url, paper.accessed)
+    user = build_extraction_user(ctx, text, si, job.job_id, citekey, prefix)
     in_hash = _input_hash(ctx, user)
     if ctx.state.task_mark_should_skip(TASK, citekey, in_hash, params.force):
         result.skipped.append(RegenSkip(citekey=citekey, reason="up_to_date", detail="输入未变"))
@@ -293,7 +311,7 @@ def _regenerate_one(
             job_id=job.job_id,
             on_event=lambda m: _log(job, citekey, f"LLM {m}"),
         )
-        if ex.entry_type == "other":
+        if ex.entry_type == "other" and not is_web:
             raise PaperNestError(
                 ErrorCode.LLM_OUTPUT_INVALID, "模型判断这不是学术文献，没有可写回的正文小节"
             )

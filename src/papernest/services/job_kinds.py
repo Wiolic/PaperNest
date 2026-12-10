@@ -12,6 +12,7 @@ from papernest.services import (
     citations,
     discovery,
     ingest,
+    ingest_web,
     performance,
     regenerate,
     topics,
@@ -21,6 +22,7 @@ from papernest.services.word import autocite
 # 与各服务模块里 register(JobKind(name=...)) 的名字一一对应
 JOB_KIND_NAMES = (
     "ingest",
+    "ingest_url",
     "cite",
     "topic_draft",
     "performance",
@@ -38,6 +40,7 @@ _REGISTERING_MODULES = (
     citations,
     discovery,
     ingest,
+    ingest_web,
     performance,
     regenerate,
     topics,

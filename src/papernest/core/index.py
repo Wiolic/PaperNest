@@ -22,7 +22,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
-from papernest.core.models import CITEKEY_RE, Note, PaperType, PerformanceRow, Status, normalize_doi
+from papernest.core.models import (
+    CITEKEY_RE,
+    Note,
+    PaperType,
+    PerformanceRow,
+    Status,
+    normalize_doi,
+    normalize_url,
+)
 from papernest.core.note_io import read_note
 from papernest.core.vocab import Vocab
 
@@ -826,6 +834,17 @@ class Index:
         with self._lock:
             rows = self._connect().execute(
                 "SELECT citekey FROM papers WHERE doi=? ORDER BY citekey", (norm,)
+            )
+            return [r[0] for r in rows]
+
+    def find_by_url(self, url: str) -> list[str]:
+        """按归一化后的网址精确查找（DATA_MODEL 3.2）；非法网址返回空。"""
+        norm = normalize_url(url)
+        if not norm:
+            return []
+        with self._lock:
+            rows = self._connect().execute(
+                "SELECT citekey FROM papers WHERE url=? ORDER BY citekey", (norm,)
             )
             return [r[0] for r in rows]
 

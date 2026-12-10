@@ -32,6 +32,7 @@ from papernest.services.ingest_commit import (
 )
 from papernest.services.ingest_resolve import Resolved, fields_from_work, resolve_metadata
 from papernest.services.ingest_si import bind_to_existing, review_orphan
+from papernest.services.ingest_web import load_web_request
 
 DECIDERS = ("user:cli", "user:web", "agent:mcp")
 
@@ -208,6 +209,9 @@ def _close_without_ingest(
 def _load_request(ctx: ServiceContext, item: ReviewItem) -> PaperRequest:
     """从 payload、抽取缓存与源文件还原一次落盘所需的全部输入。"""
     path, sha, name = _source(item)
+    web = item.payload["source"].get("web")
+    if web is not None and web.get("kind") == "webpage":
+        return load_web_request(ctx, item.payload, item.job_id)
     si = _si_refs(item)
     _require_files([path, *(s.path for s in si)])
     cfg = ctx.library.config
@@ -239,7 +243,7 @@ def _load_request(ctx: ServiceContext, item: ReviewItem) -> PaperRequest:
         else resolve_metadata(ctx, extraction, Path(name).stem)
     )
     return PaperRequest(
-        item=MainItem(path, sha, name, si),
+        item=MainItem(path, sha, name, si, url=(web or {}).get("url")),
         extraction=extraction,
         resolved=resolved,
         text=with_text.text(),
