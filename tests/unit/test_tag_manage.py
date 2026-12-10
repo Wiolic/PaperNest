@@ -162,6 +162,11 @@ def test_partial_failure_lists_unfinished_and_rerun_completes(
     assert tags_of(ctx, MEM_A) == ["离子膜"] and tags_of(ctx, MEM_B) == ["膜"]
     assert disk_vocab(ctx).tag_entry("离子膜") is not None  # 已写笔记里的新名在词表里
     assert disk_vocab(ctx).tag_entry("膜") is not None
+    new_entry = disk_vocab(ctx).tag_entry("离子膜")
+    old_entry = disk_vocab(ctx).tag_entry("膜")
+    assert new_entry is not None and old_entry is not None
+    assert new_entry.unreviewed == old_entry.unreviewed  # 不因半途失败降为待确认
+    assert "合并" in res.retry_hint
 
     boom["on"] = False
     # 重跑：此时「离子膜」已在词表，rename 会被当成撞名；改用合并补完

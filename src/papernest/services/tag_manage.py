@@ -40,6 +40,8 @@ class TagResult(BaseModel):
     written: list[str] = Field(default_factory=list)
     failed: list[dict[str, str]] = Field(default_factory=list)  # {citekey, reason}
     vocab_changed: bool = False
+    # 有失败时怎样补完（给 CLI 与界面原样显示）；全部成功时为空
+    retry_hint: str = ""
 
 
 def _bad(message: str, **details: Any) -> PaperNestError:
@@ -128,13 +130,24 @@ def _apply(ctx: ServiceContext, op: TagOp, old: str, new: str | None) -> TagResu
         if not res.failed:
             _finish_vocab(ctx, op, old, new)
             res.vocab_changed = True
-        elif op != "delete" and new is not None and ctx.vocab.tag_entry(new) is None:
-            ctx.vocab.add_tag(new, unreviewed=True)
-            ctx.vocab.save()
-            ctx._vocab_sig = ctx._vocab_signature()
-            res.vocab_changed = True
+        else:
+            res.retry_hint = _retry_hint(op, old, new)
+            if op != "delete" and new is not None and ctx.vocab.tag_entry(new) is None:
+                # 改名半途失败：新名沿用旧条目的"待确认"状态，之后用合并补完时不降级
+                src = ctx.vocab.tag_entry(old) if op == "rename" else None
+                ctx.vocab.add_tag(new, unreviewed=src.unreviewed if src is not None else True)
+                ctx.vocab.save()
+                ctx._vocab_sig = ctx._vocab_signature()
+                res.vocab_changed = True
     ctx.index.sync()
     return res
+
+
+def _retry_hint(op: TagOp, old: str, new: str | None) -> str:
+    # 改名半途失败后新名已在词表，再改名会被判撞名；剩下的工作恰好就是"合并"
+    if op == "rename":
+        return f"修复原因后，把「{old}」合并到「{new}」即可补完（tag merge）。"
+    return "修复原因后重跑同一操作即可补完。"
 
 
 def _finish_vocab(ctx: ServiceContext, op: TagOp, old: str, new: str | None) -> None:

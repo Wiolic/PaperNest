@@ -37,7 +37,7 @@ def _run(
                 lines.append(f"已写入 {len(result.written)} 篇，失败 {len(result.failed)} 篇")
                 lines += [f"  [失败] {f['citekey']}：{f['reason']}" for f in result.failed]
                 if result.failed:
-                    lines.append("有失败：词表未收尾，修复原因后重跑同一命令即可补完。")
+                    lines.append(f"有失败：词表未收尾。{result.retry_hint}")
             return "\n".join(lines)
 
         payload = {"plan": plan.model_dump(mode="json")}
