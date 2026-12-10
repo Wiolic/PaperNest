@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { components } from "../api/schema";
 import { useOpenFile } from "../lib/openFile";
 import { useOpenPaper } from "../lib/openPaper";
@@ -9,6 +10,8 @@ interface Props {
   paper: PaperRow;
   /** 精简版（总览用）：只有标题、期刊·年份·citekey 和"笔记"按钮 */
   compact?: boolean;
+  /** 放在按钮区最前面的额外控件（如 Word 页的"加入"） */
+  extra?: ReactNode;
 }
 
 export function metaLine(p: Pick<PaperRow, "journal" | "year" | "citekey">): string {
@@ -16,7 +19,7 @@ export function metaLine(p: Pick<PaperRow, "journal" | "year" | "citekey">): str
 }
 
 /** 文献卡片（规格 09 第 6.2 节）：标题、期刊·年份·citekey、标签、关键词、笔记 / PDF 按钮。 */
-export function PaperCard({ paper, compact = false }: Props) {
+export function PaperCard({ paper, compact = false, extra }: Props) {
   const openPaper = useOpenPaper();
   const openFile = useOpenFile();
   return (
@@ -38,6 +41,7 @@ export function PaperCard({ paper, compact = false }: Props) {
         )}
       </div>
       <div className="paper-card-actions">
+        {extra}
         <button type="button" onClick={() => openPaper(paper.citekey)}>
           {LIBRARY_TEXT.note}
         </button>

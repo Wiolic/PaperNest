@@ -1453,3 +1453,14 @@ button.small {
 .password-input {
   min-width: 22em;
 }
+
+/* ---- Word 页：未连接时其余卡片置灰 ---- */
+.word-rest {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.word-rest:disabled {
+  opacity: 0.5;
+}

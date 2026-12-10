@@ -21,6 +21,7 @@ export const qk = {
   jobs: ["jobs"] as const,
   jobsActive: ["jobs", "active"] as const,
   job: (id: string) => ["jobs", "detail", id] as const,
+  word: ["word"] as const,
 } as const;
 
 type Key = readonly unknown[];
@@ -32,6 +33,7 @@ type Key = readonly unknown[];
 export const JOB_INVALIDATIONS: Record<string, readonly Key[]> = {
   ingest: [qk.papers, qk.overview, qk.inbox, qk.reviews, qk.recent, qk.topics],
   cite: [],
+  word_autocite: [],
   topic_draft: [qk.topics],
   performance: [qk.overview],
   regenerate: [qk.papers, qk.overview, qk.recent],
