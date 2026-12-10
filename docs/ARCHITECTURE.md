@@ -7,8 +7,9 @@
 - 名称：**PaperNest**，旧系统 PaperTrail（v1）的重写版，原计划名"PaperTrail 2.0"。旧仓库 `Wiolic/PaperTrail` 保留给 v1，新仓库为 `Wiolic/PaperNest`。所有标识统一用新名：包与命令 `papernest`、环境变量前缀 `PAPERNEST_`、库配置 `papernest.toml`、库内目录 `.papernest/`、凭据服务名 `papernest`、错误基类 `PaperNestError`。文中提到"旧系统""旧库"时仍指 PaperTrail v1 及其路径 `D:\Desktop\Reference\PaperTrail`。
 - 一个 Python 包 `papernest`（Python ≥ 3.11），MIT 许可。
 - 软件与数据分离：软件安装在系统里；"文献库"是用户选定的一个文件夹（下称库）。一个进程同一时刻只打开一个库。
-- 四个入口共用同一服务层，任何功能都必须先是一个服务函数，再被入口暴露：
-  - Web UI：浏览器里的单页应用，只通过 REST API 工作。
+- 各入口共用同一服务层，任何功能都必须先是一个服务函数，再被入口暴露：
+  - 桌面界面（阶段 10c 起的主界面）：`papernest gui` / `papernest-gui`，PySide6 原生窗口，**在进程内直接调用服务**，不经 HTTP。
+  - Web UI（阶段 9–10b，10c 验收后退役）：浏览器里的单页应用，只通过 REST API 工作。
   - REST API：`papernest serve` 启动的本机 HTTP 服务。
   - CLI：`papernest <命令>`，全部支持 `--json`。
   - MCP server：`papernest mcp`，供 agent 调用。
@@ -16,7 +17,7 @@
 ## 2. 分层与依赖方向
 
 ```
-interfaces/   api  cli  mcp  web(前端构建产物)
+interfaces/   api  cli  mcp  gui(PySide6，阶段 10c)  web(前端构建产物，10c 后退役)
      │  只调用 services，不直接碰 core 的写操作
 services/     ingest dedupe si_pairing review acquire discovery citations topics
               performance regenerate exports maintenance enrich doctor word jobs
@@ -38,6 +39,7 @@ core/         models note_io library index state vocab citekey textsim
 - 所有对外部世界的访问（网络、LLM、Word、浏览器、系统凭据）都在 `adapters/` 或 `services/word`，并以 Protocol 接口注入服务，测试里用假实现替换。
 - `services/word` 是一个包（阶段 10）：算法写在纯模块里，对 `port.py` 的 `WordPort`/`DocPort` 协议编程；`win32com`、`pythoncom`、`pywintypes` 只允许出现在 `services/word/com.py`（`test_layering.py` 检查）。细节见 `specs/10-word.md` 第 4 节。
 - `papernest.migrate` 是独立的一次性工具，只依赖 `core`。
+- `PySide6` 只允许出现在 `interfaces/gui/`；`interfaces/gui` 与其他入口一样只调 `services`（不 import `adapters`），长任务走 `services.jobs.JobRunner`，主线程不做文件、索引、网络、COM（`test_layering.py` 与 `test_gui_static.py` 检查，细节见 `specs/10c-frontend-redo.md` 第 4、6 节）。
 
 ## 3. 目录结构
 
@@ -54,11 +56,12 @@ papernest/                      仓库根
     prompts/     <每个 LLM 任务一个模块：system 模板 + pydantic 返回模型>
     word_styles/ 内置 CSL 样式文件与来源/许可说明（阶段 10，进 wheel）
     interfaces/  api/ (app.py routers/) cli/ (main.py commands.py → 超过约 400 行时拆成 commands/ 包) mcp/ (server.py)
+                 gui/ (阶段 10c：app.py splash.py theme.py session.py main_window.py pages/ dialogs/ widgets/ assets/)
     migrate/     legacy.py legacy_parse.py report.py verify.py
     web_dist/    前端构建产物（打包进 wheel，不进 git）
-  web/           前端源码 (React + TypeScript + Vite)
+  web/           前端源码 (React + TypeScript + Vite；10c 验收后删除)
   extension/     Edge 扩展（Manifest V3，纯 JS，无构建；阶段 8b，打包进 wheel 的 papernest/extension/）
-  tests/         unit/ integration/ fixtures/
+  tests/         unit/ integration/ fixtures/ gui/（pytest-qt，阶段 10c）
   docs/          PLAN.md ARCHITECTURE.md DATA_MODEL.md LEGACY_MAP.md STATUS.md specs/
   packaging/     PyInstaller 与 Inno Setup 配置（阶段 11）
 ```
@@ -152,13 +155,21 @@ papernest/                      仓库根
 - 认证用配对令牌（系统凭据库 `extension_token`，由 CLI `acquire extension pair` 在终端显示一次，或由界面设置页经 `POST /api/v1/acquire/extension/pair/apply` 生成、在对话框里显示一次——阶段 9 定，见 `specs/09-frontend.md` 第 7 节；这是唯一含令牌的 REST 响应，MCP 仍拿不到），另校验 `Host` 与 `chrome-extension://` Origin；不设 CORS 头。
 - 协议见 `specs/08b-extension.md` 第 3.3 节，版本前缀 `/v1`。
 
-### Web
+### 桌面界面（阶段 10c）
+
+- PySide6（Qt Widgets，可选依赖组 `gui = PySide6-Essentials`，不含 WebEngine）。入口 `papernest.interfaces.gui:main`；单实例（QLocalServer）；启动画面；logo 唯一源 `interfaces/gui/assets/logo.svg`。
+- 进程内持有 `ServiceContext` 与 `JobRunner`；读写都在工作线程（QThreadPool），结果用信号回主线程；任务进度轮询 state（与 REST 的 SSE 同一数据源）。
+- 色板、字体、自绘控件、文字按墨迹居中的规则见 `specs/10c-frontend-redo.md` 第 3 节；界面状态存 `%APPDATA%\PaperNest\gui.ini`（QSettings IniFormat），日志 `%LOCALAPPDATA%\PaperNest\logs\gui.log`，都不进库、不含密钥。
+- 笔记用 `QTextBrowser` + `QTextDocument.setMarkdown` 显示，不渲染原始 HTML，链接只认 `papernest://paper/<citekey>` 与经确认的 http/https。
+- 测试用 pytest-qt（离屏），服务用样例库或替身；CI 只在 Windows 作业跑 `tests/gui`。
+
+### Web（10c 验收后退役，步骤见 `specs/10c-frontend-redo.md` 第 9 节）
 
 - React 18 + TypeScript + Vite。路由用 React Router 6，数据请求用 TanStack Query 5，调用用 `openapi-fetch`；笔记渲染用 `react-markdown`（不启用原始 HTML）。不用 UI 组件库，主题变量在 `web/src/theme.css`。依赖清单以 `specs/09-frontend.md` 第 2.1 节为准。
 - 类型从 OpenAPI 生成，不手写：`papernest debug openapi` 导出 `web/openapi.json`（进 git，pytest 比对防漂移），`openapi-typescript` 生成 `web/src/api/schema.d.ts`（进 git）。
 - 前端不持有业务规则，只展示和收集输入；改库操作一律先 plan 再 apply；不提供任意命令执行。设计规格见 `specs/09-frontend.md`。
 - 测试用 vitest + Testing Library（jsdom），API 与 `EventSource` 用替身，不起后端。CI 有独立的 `web` 作业。
-- 日后做独立窗口：用 pywebview 或 Tauri 加载同一个本机地址即可，前后端代码不变。
+- 独立窗口的方案已改为 PySide6 原生界面（阶段 10c，用户 2026-12-11 定），不再走"网页套壳"。
 
 ## 8. 技术选型
 
@@ -182,6 +193,7 @@ papernest/                      仓库根
 | 浏览器扩展 | Manifest V3 纯 JavaScript（`// @ts-check` + JSDoc），`node --test` | 无构建、无 npm 依赖，审阅面小 |
 | 凭据 | keyring | Windows 凭据管理器 / macOS 钥匙串 |
 | 检查与测试 | ruff（lint + format）、pytest、pyright（basic） | |
+| 桌面界面 | PySide6-Essentials（Qt Widgets，LGPL，动态链接） | 原生窗口，不依赖浏览器与缓存；与用户已有的 XAFSmith 同一技术 |
 | 打包 | PyInstaller 目录包 + Inno Setup | 面向不用命令行的用户 |
 
 ## 9. 测试策略

@@ -44,11 +44,12 @@
 - **阶段 10b 第 2 段**（2026-12-10，分支 `stage10b-seg2`，同日已合并到 main）：`services/ingest_web.py`（`plan_ingest_urls`/`apply_ingest_urls`、`ingest_url` 任务、同主机限速、暂存 1 小时）、P01 网页来源行、regenerate/doctor/review 适配，架构档已审读裁决，见「阶段 10b 第 2 段」。
 - **阶段 10 第 5 段**（2026-12-10，架构档本机 Word 自验）：第 13 节 2–7、9、11、12 通过，第 1 项"未开 Word"在复核界面时补验通过；自验发现并修了 5 个 `com.py` 缺陷（选区取错窗口、光标在锁定控件时加控件失败、动态绑定吞错误码、修订记号锁在控件里、移表粘段），见「阶段 10 第 5 段」。Word 页随后按架构档复核清单打磨（宽屏两栏等，`e2d4293`），截图 `docs/screens/09-word.jpg`。
 - **阶段 10b 第 3 段**（2026-12-10，分支 `worktree-agent-a3dd961c0903fcbe4`，同日已合并到 main）：网址入库三入口（REST 三条路由、CLI `ingest url`、MCP 两个工具）、网页快照路由（沙箱）、审核补标题、overview 统计、前端「从网址入库」卡片与网页条目按钮、OpenAPI 再生成。架构档已审读裁决，见「阶段 10b 第 3 段」。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（可同一次对话）；之后阶段 10c 前端重做（先和用户定方向再写规格）。
+- **阶段 10c 规格**（2026-12-11，架构档）：`docs/specs/10c-frontend-redo.md` 定稿；ARCHITECTURE（入口层加 `interfaces/gui`、PySide6 只许出现在其中、Web 标为验收后退役、技术选型）、DATA_MODEL（第 3.1 节研究笔记保留小节；第 8 节 state 新表 `triage`、`tag_colors`、`research_note_meta`，纯增量）、PLAN（界面行与 10c 行）已同步。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（可同一次对话，另一对话在做）；之后执行档 Sonnet 做 10c 第 0 段（后端补口）。10c 第 0 段只动 `services`/`core`/CLI 与测试，若 10/10b 验收修复仍在进行，注意同文件冲突（`services/ingest*.py`、`services/regenerate.py`）。
 
 ## 待用户决定
 
-- **阶段 10c 前端重做的方向**（2026-12-10 提出）：想要什么风格/参考产品、哪些页面最不满意、是否换 UI 组件库、是否保留现有"Claude 风格 + 明亮蓝"配色。架构档写 10c 规格前先和用户过一遍。
+- ~~**阶段 10c 前端重做的方向**~~：**已定（2026-12-11）**。与用户过了 10 轮设计稿：改用 PySide6 原生桌面界面（不用网页套壳、不选 UI 组件库），文献页定稿 B、收件页 A、写作页与设置页、logo 与启动画面、署名"Developed by Eggy"。规格 `docs/specs/10c-frontend-redo.md`，设计稿 `docs/screens/10c-*.html`。10b 第 3 段裁决第 7 条（"有 PDF"口径）一并定：网页条目不算有 PDF（规格第 2.5 节）。
 - ~~新文献库放在哪~~：已在 `D:\Dev\papernest-library`（阶段 3 执行时定）。
 - 新库里需手改一处：`2019-NatEnergy-Poly-Aryl-Piperidinium-Membranes-HEMFC` 的 keywords 里 `"2", 2-trifluoroacetophenone` 应改回一项 `"2,2,2-trifluoroacetophenone"`（旧笔记无引号，逗号切分时被拆开）。
 - 新库 67 个 `unreviewed` 标签待确认（多数只出现 1 次，如 `体育经济学`、`白血病`，可考虑并入或删除）；3 组期刊缩写冲突（JMS/JMembrSci、JPCL/JPhysChemLett、JES/JElectrochemSoc）已按多数取用，citekey 未改。

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperNest 收件页方向</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work：挑方向的设计稿页，外框安静
+   IDEA 同一版面三台样机：正常风格两种侧栏 + 同版面的 F1 皮肤
+   PICTURE 每版一整屏应用窗口：窄侧栏（导航 + 标签）+ 列表 + 阅读区，标签管理或标签编辑处于打开状态
+   COLOUR A/B 暖米白、浅蓝、陶土，导航无渐变；C 碳黑侧栏、暖灰白底、白卡、F1 红
+   TYPE A/B Sora/Unbounded；C Archivo 加宽体标题 + Titillium Web；中文为主的文字一律中文字体打头
+   LAYOUT 顶部标题与切换；样机满宽，窄屏横向滚动；下方三条要点 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141518);--ink:light-dark(#1b1c1f,#ebebe8);--mut:light-dark(#62656b,#a3a6ab);--rule:light-dark(#e2e2df,#2c2e33)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",Sora,sans-serif;overflow-x:clip}
+.top{padding:28px max(4vw,16px) 12px;display:flex;flex-wrap:wrap;gap:16px 32px;align-items:end;justify-content:space-between}
+h1{font-size:32px;line-height:1.1;margin:0;font-weight:600;letter-spacing:-.02em}
+.top p{margin:6px 0 0;color:var(--mut);max-width:66ch}
+.sw{display:flex;gap:6px;flex-wrap:wrap}
+.sw a{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border:1px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;font-weight:500}
+.sw a[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stage{padding:8px max(4vw,16px) 12px}
+.scroll{overflow-x:auto;border-radius:18px}
+.note{padding:6px max(4vw,16px) 36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 32px}
+.note h2{font-size:16px;margin:0 0 4px}
+.note p{margin:0;color:var(--mut)}
+.small{font-size:13px;color:var(--mut);padding:0 max(4vw,16px) 32px;margin:0}
+.dir{display:none}.dir.on{display:block}
+
+/* ---------- 共用骨架：窄侧栏 + 列表 + 阅读区 ---------- */
+.win{--cjk:"Microsoft YaHei UI","PingFang SC",sans-serif;width:1240px;height:800px;display:grid;grid-template-columns:200px minmax(0,1fr);overflow:hidden;border-radius:18px;position:relative;color:var(--ink);font:14px/1.6 var(--f),var(--cjk)}
+.win svg.ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.win .board{display:grid;grid-template-columns:420px minmax(0,1fr);background:var(--card);overflow:hidden;position:relative}
+.win .list{display:flex;flex-direction:column;gap:10px;padding:18px 14px 0;border-right:1px solid var(--line);overflow:hidden}
+.win .head{display:flex;align-items:center;gap:12px}
+.win h2.ttl{font:600 22px/1.1 var(--fd),var(--cjk);margin:0;letter-spacing:-.01em}
+.win .q{flex:1;background:var(--field);border:1px solid var(--line);border-radius:var(--rf);height:34px;display:flex;align-items:center;padding:0 12px;color:var(--mut);font:13px/1 var(--cjk)}
+.win .fl{display:flex;gap:6px;flex-wrap:wrap}
+/* 中文为主的文字：中文字体打头（拉丁字体打头时中文被顶高）；单行小控件固定高度、裁掉字身外留白 */
+.win .tag,.win .fl span,.win .btn,.win .sort,.win .key,.win .rnote,.win .it .n,.win p.b,.win .facts div,.win .pop{font-family:var(--cjk)}
+.win .tag,.win .fl span,.win .btn,.win .sort{display:inline-flex;align-items:center;line-height:1;white-space:nowrap;flex:none}
+.win .fl span{height:24px;padding:0 10px;border-radius:var(--rs);font-size:12px;background:var(--field);border:1px solid var(--line)}
+.win .fl span.on{background:var(--chip-on);color:var(--chip-on-ink);border-color:var(--chip-on)}
+.win .tag{height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500}
+.win .cntbar{display:flex;align-items:center;justify-content:space-between;font:12px var(--cjk);color:var(--mut)}
+.win .sort{height:26px;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:var(--rs);padding:0 10px;font-size:12px;color:var(--ink)}
+.win .sort em{font-style:normal;color:var(--mut)}
+.win .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 12px;border-radius:var(--ri)}
+.win .it .t{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win .it .m{font-size:12px;color:var(--mut);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden}
+.win .it .m>*{flex:none}
+.win .it .r{grid-row:1/3;grid-column:2;text-align:right;font-size:12px;color:var(--mut)}
+.win .it .n{grid-column:1/3;font-size:12.5px;line-height:1.5;color:var(--note-ink);background:var(--note-bg);border-radius:8px;padding:4px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win .it.sel{background:var(--sel-bg);box-shadow:inset 3px 0 var(--sel-bar)}
+.win .stars{color:var(--star);letter-spacing:1px;white-space:nowrap}
+.win .stars s{color:var(--star-off);text-decoration:none}
+.win .read{overflow:hidden;display:flex;flex-direction:column;position:relative}
+.win .band{padding:18px 26px 16px;display:flex;flex-direction:column;gap:9px;background:var(--band)}
+.win .pt{font:600 22px/1.28 var(--f),var(--cjk);margin:0;letter-spacing:-.015em}
+.win .meta{font-size:12px;color:var(--mut)}
+/* 按钮一行：不换行、小号 */
+.win .ctl{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.win .ctl .stars{font-size:16px;margin-right:4px}
+.win .btn{height:26px;padding:0 10px;border-radius:var(--rb);font-size:12px;font-weight:500;background:var(--btn);border:1px solid var(--btn-line);color:var(--ink)}
+.win .btn.p{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.win .rb{padding:14px 26px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.win .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.win .facts div{background:var(--field);border-radius:10px;padding:6px 10px;font-size:12px;line-height:1.5}
+.win .facts b{display:block;font-weight:400;color:var(--mut);font-size:11px}
+.win .rnote{border:1.5px dashed var(--note-line);background:var(--note-card);border-radius:14px;padding:15px 16px 10px;display:flex;flex-direction:column;gap:8px}
+.win .rnote b{font-size:12px;font-weight:600;color:var(--note-ink);display:flex;justify-content:space-between}
+.win .rnote b span{font-weight:400;color:var(--mut)}
+.win .rnote p{margin:0;font-size:14px;line-height:1.7}
+.win .key{border-radius:14px;padding:15px 18px;background:var(--key);color:var(--key-ink);font-size:15px;line-height:1.7;font-weight:500}
+.win h3{font:600 12.5px var(--cjk);margin:10px 0 4px;color:var(--mut)}
+.win p.b{margin:0;font-size:14.5px;line-height:1.85;max-width:62ch}
+/* 标签就地编辑 */
+.win .tagrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.win .tag.ed{padding-right:4px;gap:4px}
+.win .tag.ed b{width:14px;height:14px;display:grid;place-items:center;font:600 10px/1 var(--f);opacity:.6}
+.win .tag.add{background:transparent;border:1.5px dashed var(--add-line);color:var(--mut)}
+.win .tag.add.on{border-style:solid;border-color:var(--focus);color:var(--ink);background:var(--card)}
+.win .pop{position:absolute;z-index:5;background:var(--card);border-radius:12px;box-shadow:0 16px 44px rgba(40,35,25,.18),0 0 0 1px var(--line);padding:8px;width:236px;font-size:13px}
+.win .pop .in{display:flex;align-items:center;gap:6px;height:30px;border:1.5px solid var(--focus);border-radius:8px;padding:0 10px;margin-bottom:6px}
+.win .pop .in u{width:1.5px;height:15px;background:var(--ink);text-decoration:none}
+.win .pop .o{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:7px}
+.win .pop .o i{width:9px;height:9px;border-radius:3px;flex:none}
+.win .pop .o span{margin-left:auto;color:var(--mut);font-size:11.5px}
+.win .pop .o.on{background:var(--sel-bg)}
+.win .pop .o.new{color:var(--mut)}
+.win .pop .o.new b{color:var(--ink);font-weight:600}
+.win .pop .o.danger{color:#b54a3f}
+.win .pop hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.win .pop small{display:block;color:var(--mut);font-size:11.5px;padding:2px 8px 0}
+.win .pop .sw6{display:flex;gap:6px;padding:4px 8px 8px}
+.win .pop .sw6 i{width:18px;height:18px;border-radius:6px}
+.win .pop .sw6 i.on{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--ink)}
+/* 侧栏（正常风格）：无渐变，当前项平涂浅蓝 */
+.side{display:flex;flex-direction:column;overflow:hidden;padding:14px 8px}
+.brand{display:flex;align-items:center;gap:9px;padding:2px 8px 14px}
+.mark{width:32px;height:32px;border-radius:10px;background:#9CC3E6;display:grid;place-items:center;flex:none}
+.mark::before{content:"";width:11px;height:15px;background:#fff;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+.brand b{font:600 14px/1.1 Unbounded,sans-serif}
+.brand small{display:block;font:11px "Microsoft YaHei UI",sans-serif;color:#8a877e;margin-top:3px}
+.ni{display:flex;align-items:center;gap:9px;height:36px;padding:0 10px;border-radius:10px;font:500 13.5px/1 "Microsoft YaHei UI",sans-serif;color:#4a4943}
+.ni kbd{margin-left:auto;font:10.5px Sora,sans-serif;color:#aaa69c}
+.ni em{font-style:normal;font:600 10.5px/16px "Microsoft YaHei UI",sans-serif;background:#D97757;color:#fff;border-radius:8px;padding:0 6px;margin-left:auto}
+.ni em+kbd{margin-left:6px}
+.ni.on{background:#E3EEFA;color:#1F1E1B;font-weight:600}
+.ni.on svg{color:#2C5A86}
+.side h4{font:600 12px "Microsoft YaHei UI",sans-serif;color:#8a877e;margin:16px 10px 6px;display:flex;justify-content:space-between;align-items:center}
+.side h4 a{font-weight:400;color:#4f7fae;text-decoration:none}
+.tl{display:flex;align-items:center;gap:9px;height:28px;padding:0 10px;border-radius:8px;font:13px/1 "Microsoft YaHei UI",sans-serif;color:#3a3934}
+.tl i{width:9px;height:9px;border-radius:3px;flex:none}
+.tl span{margin-left:auto;color:#9a978e;font:11.5px Sora,sans-serif}
+.tl.on{background:#fff;box-shadow:0 1px 2px rgba(60,50,30,.08);color:#1F1E1B;font-weight:600}
+.tl.hov{background:rgba(255,255,255,.7)}
+.tl .dots{margin-left:6px;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;background:#e6e1d6;color:#4a4943;font:700 11px/1 Sora}
+.job{margin-top:auto;background:#fff;border-radius:12px;padding:9px 10px;display:flex;align-items:center;gap:9px;font:12px/1.3 "Microsoft YaHei UI",sans-serif}
+.job .rg{width:26px;height:26px;border-radius:50%;background:conic-gradient(#9cc3e6 0 40%,#ebe7de 0);display:grid;place-items:center;flex:none}
+.job .rg::after{content:"";width:18px;height:18px;border-radius:50%;background:#fff}
+.job small{display:block;color:#8a877e}
+
+/* ---------- A/B：正常风格 ---------- */
+.A,.B{--f:Sora;--fd:Unbounded;--card:#fff;--line:#E7E3D9;--ink:#1F1E1B;--mut:#6B6A63;--field:#FAF9F5;--btn:#FAF9F5;--btn-line:#E7E3D9;--primary:#9CC3E6;--on-primary:#14324f;--focus:#9CC3E6;--chip-on:#1F1E1B;--chip-on-ink:#fff;--sel-bg:#E9F2FB;--sel-bar:#9CC3E6;--star:#D97757;--star-off:#E3DED3;--note-bg:#fff6ef;--note-ink:#9a5b3f;--note-line:#e7b59c;--note-card:#fffaf6;--band:linear-gradient(120deg,#fbeee6,#f6efe6 55%,#eef4fb);--key:linear-gradient(120deg,#fbeee6,#f8f1e6 45%,#e9f2fb);--key-ink:#1F1E1B;--add-line:#cfc9bc;--rf:12px;--rs:9px;--rb:9px;--ri:12px;
+ padding:12px;gap:12px;background:radial-gradient(#e2ddd1 1px,transparent 1.2px) 0 0/18px 18px,#F0EEE6;grid-template-columns:200px minmax(0,1fr)}
+.A .board,.B .board{border-radius:20px;box-shadow:0 10px 30px rgba(60,50,30,.06);border:1px solid #ebe6db}
+.A .side,.B .side{background:rgba(255,255,255,.72);border-radius:20px;border:1px solid #ebe6db}
+/* B：入口收成顶部四个图标按钮，标签列表更长 */
+.B .icons{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 4px}
+.B .icons span{height:44px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:500 11px/1 "Microsoft YaHei UI",sans-serif;color:#6b6a63;position:relative}
+.B .icons span.on{background:#E3EEFA;color:#1F1E1B;font-weight:600}
+.B .icons span.on svg{color:#2C5A86}
+.B .icons span i{position:absolute;top:3px;right:6px;width:7px;height:7px;border-radius:50%;background:#D97757}
+.B .side .search{margin:12px 6px 0;height:30px;border-radius:9px;background:#fff;border:1px solid #ebe6db;display:flex;align-items:center;padding:0 10px;font:12px "Microsoft YaHei UI",sans-serif;color:#9a978e}
+
+/* ---------- C：同版面，F1 官网风格 ---------- */
+.C{--f:"Titillium Web";--fd:Archivo;--card:#fff;--line:#e8e6e3;--ink:#1C1C25;--mut:#606066;--field:#F7F4F1;--btn:#fff;--btn-line:#1C1C25;--primary:#E10600;--on-primary:#fff;--focus:#1C1C25;--chip-on:#1C1C25;--chip-on-ink:#fff;--sel-bg:#F7F4F1;--sel-bar:#E10600;--star:#E10600;--star-off:#dedbd6;--note-bg:#F7F4F1;--note-ink:#1C1C25;--note-line:#1C1C25;--note-card:#fff;--band:#fff;--key:#F7F4F1;--key-ink:#1C1C25;--add-line:#b9b6b0;--rf:999px;--rs:999px;--rb:999px;--ri:10px;
+ background:#F7F4F1;padding:12px;gap:12px}
+.C .side{background:#15151E;border-radius:14px;color:#fff;position:relative}
+.C .side::before{content:"";position:absolute;inset:0 0 auto 0;height:110px;background:repeating-linear-gradient(115deg,transparent 0 22px,rgba(255,255,255,.04) 22px 44px);pointer-events:none}
+.C .mark{background:#E10600;border-radius:4px;width:30px;height:16px;transform:skewX(-22deg)}
+.C .mark::before{display:none}
+.C .brand b{font:800 14px/1 Archivo,sans-serif;font-stretch:125%;letter-spacing:.02em;color:#fff}
+.C .brand small{color:#8e8e98}
+.C .ni{color:#c9c9d1;border-radius:999px;font-weight:700}
+.C .ni kbd{color:#6f6f7a}
+.C .ni em{background:#E10600;border-radius:3px}
+.C .ni.on{background:rgba(255,255,255,.12);color:#fff}
+.C .ni.on svg{color:#fff}
+.C .side h4{color:#8e8e98}
+.C .side h4 a{color:#ff8a85}
+.C .tl{color:#e3e3e8;font-weight:600;border-radius:0}
+.C .tl i{border-radius:50%;width:10px;height:10px}
+.C .tl span{color:#8e8e98;font-family:"Titillium Web"}
+.C .tl.on{background:rgba(255,255,255,.06);box-shadow:inset 3px 0 #E10600;color:#fff}
+.C .tl.hov{background:rgba(255,255,255,.06)}
+.C .tl .dots{background:rgba(255,255,255,.14);color:#fff}
+.C .job{background:rgba(255,255,255,.08);color:#d6d6dc}
+.C .job .rg{background:conic-gradient(#E10600 0 40%,#3a3a46 0)}
+.C .job .rg::after{background:#22222c}
+.C .job small{color:#8e8e98}
+.C .board{border-radius:14px;background:transparent;gap:12px}
+.C .list,.C .read{background:#fff;border-radius:14px;border:0}
+.C h2.ttl{font:800 19px/1 Archivo,var(--cjk);font-stretch:125%;letter-spacing:.01em}
+.C .q{border:2px solid #1C1C25;background:#fff}
+.C .fl span{border:2px solid #1C1C25;background:#fff;font-weight:700}
+.C .sort{border:2px solid #1C1C25;font-weight:700}
+.C .it{border-radius:0;border-bottom:1px solid var(--line)}
+.C .it .t{font-weight:700}
+.C .it .n{background:transparent;padding:0;color:#606066}
+.C .it .n{color:#b30500}
+.C .band{border-bottom:1px solid var(--line)}
+.C .pt{font:800 21px/1.25 Archivo,var(--cjk);font-stretch:112%}
+.C .btn{border-width:2px;font-weight:700}
+.C .rnote{border:2px solid #1C1C25;border-style:solid}
+.C .rnote b{color:#1C1C25}
+.C .key{font-weight:600}
+.C .badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;background:#E10600;color:#fff;font:700 11px/1 var(--cjk);border-radius:3px}
+/* ---------- 收件页 ---------- */
+.side .cat{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;border-radius:8px;font:13px/1 "Microsoft YaHei UI",sans-serif;color:#3a3934}
+.side .cat i{width:9px;height:9px;border-radius:3px;flex:none}
+.side .cat span{margin-left:auto;color:#9a978e;font:11.5px Sora,sans-serif}
+.side .cat.on{background:#fff;box-shadow:0 1px 2px rgba(60,50,30,.08);font-weight:600;color:#1F1E1B}
+.drop{border:1.5px dashed #cfc9bc;border-radius:14px;background:#FAF9F5;display:flex;align-items:center;gap:12px;padding:10px 12px;font:13px/1.4 "Microsoft YaHei UI",sans-serif;color:#6B6A63}
+.drop .dz{width:34px;height:34px;border-radius:10px;background:#E3EEFA;display:grid;place-items:center;color:#2C5A86;flex:none}
+.drop b{color:#1F1E1B;font-weight:600;display:block}
+.drop .btn{margin-left:auto}
+.kind{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;font:600 11px/1 "Microsoft YaHei UI",sans-serif;white-space:nowrap;flex:none}
+.k-new{background:#E3EEFA;color:#2C5A86}.k-rev{background:#fbe4da;color:#9a4a2c}.k-hit{background:#dcefe9;color:#2d6655}.k-want{background:#f6ecd2;color:#7f6420}.k-err{background:#f6dcdc;color:#a33a3a}
+.win .it .src{font:12px "Microsoft YaHei UI",sans-serif;color:#8a877e}
+.ok{display:flex;align-items:center;gap:8px;padding:10px 26px;border-top:1px solid #ebe6db;background:#fff;margin-top:auto}
+.ok .btn{height:30px;padding:0 14px}
+.ok .btn.go{background:#1F1E1B;border-color:#1F1E1B;color:#fff}
+.ok kbd{font:10.5px Sora,sans-serif;color:#aaa69c;margin-left:2px}
+.ok .sp{margin-left:auto;font:12px "Microsoft YaHei UI",sans-serif;color:#8a877e}
+.tabs2{display:flex;gap:4px;border-bottom:1px solid #ebe6db;margin:0 -14px;padding:0 14px}
+.tabs2 span{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;font:500 13.5px/1 "Microsoft YaHei UI",sans-serif;color:#6B6A63;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs2 span.on{color:#1F1E1B;font-weight:600;border-color:#1F1E1B}
+.tabs2 em{font:600 10.5px/16px Sora;font-style:normal;background:#ece8df;color:#4a4943;border-radius:8px;padding:0 6px}
+.tabs2 span.on em{background:#D97757;color:#fff}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cmp>div{border:1px solid #ebe6db;border-radius:12px;padding:12px 14px;font:13px/1.6 "Microsoft YaHei UI",sans-serif;display:flex;flex-direction:column;gap:4px}
+.cmp>div.lib{background:#FAF9F5}
+.cmp small{color:#8a877e;font-size:11.5px}
+.cmp b{font:600 14px/1.4 Sora,"Microsoft YaHei UI",sans-serif}
+.cmp .d{color:#b5552f;font-weight:600}
+.sim{display:flex;align-items:center;gap:10px;font:12.5px "Microsoft YaHei UI",sans-serif;color:#6B6A63}
+.sim .bar{flex:1;height:6px;border-radius:3px;background:#ece8df}.sim .bar i{display:block;height:100%;width:94%;border-radius:3px;background:#D97757}
+.choice{display:flex;flex-direction:column;gap:6px}
+.choice label{display:flex;align-items:center;gap:10px;border:1px solid #ebe6db;border-radius:10px;padding:9px 12px;font:13px/1.4 "Microsoft YaHei UI",sans-serif}
+.choice label.on{border-color:#9CC3E6;background:#F3F8FD}
+.choice label i{width:14px;height:14px;border-radius:50%;border:1.5px solid #cfc9bc;flex:none}
+.choice label.on i{border:4px solid #2C5A86}
+.choice small{color:#8a877e;display:block}
+.hero{display:flex;gap:12px;align-items:stretch}
+.hero .drop{flex:1;flex-direction:column;justify-content:center;align-items:flex-start;padding:14px 16px;gap:6px}
+.hero .run{width:190px;background:#fff;border:1px solid #ebe6db;border-radius:14px;padding:12px 14px;font:12px/1.5 "Microsoft YaHei UI",sans-serif;color:#6B6A63;display:flex;flex-direction:column;gap:6px}
+.hero .run b{font:600 18px/1.1 Sora;color:#1F1E1B}
+.hero .run .pb{height:5px;border-radius:3px;background:#ece8df}.hero .run .pb i{display:block;height:100%;width:40%;border-radius:3px;background:#9CC3E6}
+.grp{font:600 12px "Microsoft YaHei UI",sans-serif;color:#8a877e;margin:6px 2px 0;display:flex;justify-content:space-between}
+.grp a{font-weight:400;color:#4f7fae}
+
+/* 实测（基线探针 + 字形墨迹）：雅黑汉字在等高行框里偏上约 0.5–0.8px；单行控件顶部垫 1px 把字放回正中 */
+.win .tag,.win .fl span,.win .btn,.win .sort,.win .kind,.win .v,.win .inp,.win .sel,.win .doc,.win .side .cat,.win .tl,.win .ni{padding-top:1px}
+
+/* 署名：左下角，小但看得清 */
+.side .credit{margin-top:8px;padding:0 10px;font:500 11px/1 Sora,sans-serif;color:#6B6A63;letter-spacing:.01em;display:flex;align-items:center;gap:6px}
+.side .credit::before{content:"";width:5px;height:5px;border-radius:50%;background:#D97757}
+</style>
+</head>
+<body>
+<div class="top">
+  <div>
+    <h1>收件页：三种做法</h1>
+    <p>收件合并了入库、审核、查新、待下载。外观沿用定稿的文献页。新入库的笔记也进收件，扫一眼、改标签和星级，按“通过”就过；出问题的（疑似重复、元数据缺失等）才需要你选。</p>
+  </div>
+  <nav class="sw" aria-label="切换版本">
+    <a href="#a" data-k="a">A 一个收件箱</a>
+    <a href="#b" data-k="b">B 四个页签</a>
+    <a href="#c" data-k="c">C 入库大入口 + 待办</a>
+  </nav>
+</div>
+<section class="dir" id="dir-a">
+  <div class="stage"><div class="scroll"><div class="win B" id="IA"></div></div></div>
+  <div class="note">
+    <div><h2>一条列表</h2><p>新入库、待审核、查新候选、待下载、入库失败混在一条列表里，按时间排，每条带类型色块。侧栏按类型筛。</p></div>
+    <div><h2>扫一眼就过（图中）</h2><p>右边就是文献页的阅读区：标签可改、可打星。底部“通过 Enter”过一篇自动跳下一篇；“稍后 S”“删掉”。</p></div>
+    <div><h2>添加</h2><p>列表顶上一个添加条：拖 PDF、粘 DOI 或网址都在这里。</p></div>
+  </div>
+</section>
+<section class="dir" id="dir-b">
+  <div class="stage"><div class="scroll"><div class="win B" id="IB"></div></div></div>
+  <div class="note">
+    <div><h2>四个页签</h2><p>新入库 / 待审核 / 查新 / 待下载，各一张列表，页签上带数字。</p></div>
+    <div><h2>待审核（图中）</h2><p>疑似重复并排对比新文件与库内已有，差异标色，给出相似度；选一个处理方式提交，自动跳下一条。</p></div>
+    <div><h2>取舍</h2><p>每类东西界面专门做，最清楚；但要来回切页签。</p></div>
+  </div>
+</section>
+<section class="dir" id="dir-c">
+  <div class="stage"><div class="scroll"><div class="win B" id="IC"></div></div></div>
+  <div class="note">
+    <div><h2>入库是大入口</h2><p>页面顶上大拖放区 + 正在进行的入库进度。</p></div>
+    <div><h2>待办分组</h2><p>下面按“需要你决定 / 新入库待过目 / 查新候选 / 待下载”分组，每组可折叠，组头有“全部通过”。</p></div>
+    <div><h2>右边</h2><p>点哪条右边显示哪条，和 A 一样。图中是“元数据缺失”：直接填空。</p></div>
+  </div>
+</section>
+<p class="small">静态样机，按 1240×800 的窗口画，窄屏左右滑动。文献与文件名都是虚构样例。</p>
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ICON={lib:'<path d="M5 4h9l4 4v12H5z"/><path d="M14 4v4h4"/><path d="M8 12h7M8 15.5h7"/>',inbox:'<path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',write:'<path d="M15.5 4.5l4 4L9 19H5v-4z"/><path d="M13 7l4 4"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',up:'<path d="M12 16V5M7 10l5-5 5 5"/><path d="M5 19h14"/>'};
+const ic=k=>`<svg class="ic" viewBox="0 0 24 24">${ICON[k]}</svg>`;
+const NAV=[["lib","文献"],["inbox","收件"],["write","写作"],["gear","设置"]];
+const PAL={"单原子":["#e2eef9","#2c5a86"],"CO2RR":["#dcefe9","#2d6655"],"析氧":["#fbe4da","#9a4a2c"],"水电解":["#f6ecd2","#7f6420"],"原位表征":["#e5ecf6","#3c5476"],"膜电极":["#e3f0df","#3f6a37"],"计算":["#eceae4","#55524a"],"析氢":["#efe7f7","#62478c"]};
+const tag=t=>`<span class="tag" style="background:${PAL[t][0]};color:${PAL[t][1]}">${t}</span>`;
+const ed=t=>`<span class="tag ed" style="background:${PAL[t][0]};color:${PAL[t][1]}">${t}<b>×</b></span>`;
+const K={new:["k-new","新入库"],rev:["k-rev","待审核"],hit:["k-hit","查新"],want:["k-want","待下载"],err:["k-err","入库失败"]};
+const kind=k=>`<span class="kind ${K[k][0]}">${K[k][1]}</span>`;
+const I=[
+ {k:"new",t:"Cobalt-doped nickel hydroxide nanosheets for alkaline oxygen evolution",m:"ACS Energy Lett. · 2025",tags:["析氧","水电解"],w:"10 分钟前"},
+ {k:"new",t:"Ab initio screening of high-entropy alloys for hydrogen evolution",m:"npj Comput. Mater. · 2025",tags:["析氢","计算"],w:"10 分钟前"},
+ {k:"rev",sub:"疑似重复",t:"Lattice strain stabilises ruthenium oxide in acidic oxygen evolution",m:"新文件 ruox_strain_final.pdf",w:"12 分钟前"},
+ {k:"rev",sub:"元数据缺失",t:"（标题未识别）scan_0347.pdf",m:"缺期刊、年份",w:"12 分钟前"},
+ {k:"hit",t:"Operando X-ray absorption of copper single atoms under CO₂ reduction",m:"Nat. Commun. · 2025 · 析氧/CO2RR 领域",w:"今天 08:00"},
+ {k:"hit",t:"Iridium-free anodes for proton-exchange membrane electrolysis",m:"Joule · 2025 · 水电解领域",w:"今天 08:00"},
+ {k:"want",t:"Durable bipolar membranes at industrial current densities",m:"Science · 2025 · 等你在浏览器里下载",w:"昨天"},
+ {k:"err",t:"poster_abstract_2024.pdf",m:"不是论文全文（非期刊材料）",w:"昨天"},
+ {k:"new",t:"Single-atom iron sites on graphitic carbon nitride for nitrate reduction",m:"Angew. · 2024",tags:["单原子"],w:"昨天"}];
+const side=(cats)=>`<div class="side"><div class="brand"><div class="mark"></div><div><b>PaperNest</b><small>示例库 · 412 篇</small></div></div>
+ <div class="icons">${NAV.map(([k,l],i)=>`<span class="${i===1?"on":""}">${ic(k)}${l}</span>`).join("")}</div>
+ <h4>收件</h4>${cats}
+ <div class="job"><span class="rg"></span><div>入库 2 / 5<small>正在生成笔记</small></div></div></div>`;
+const catList=on=>[["全部",null,9],["新入库","#9CC3E6",3],["待审核","#e8a088",2],["查新","#7cc0aa",2],["待下载","#d8bd70",1],["入库失败","#d98b8b",1]].map(([l,c,n])=>`<div class="cat${l===on?" on":""}">${c?`<i style="background:${c}"></i>`:`<i style="background:#1F1E1B"></i>`}${l}<span>${n}</span></div>`).join("");
+const row=(x,sel)=>`<div class="it${sel?" sel":""}"><div class="t">${esc(x.t)}</div><div class="m">${kind(x.k)}${x.sub?`<span class="kind" style="background:#fff;border:1px solid #f0c9b8;color:#9a4a2c">${x.sub}</span>`:""}${(x.tags||[]).map(tag).join("")}<span>${esc(x.m)}</span></div><div class="r">${x.w}</div></div>`;
+const drop=`<div class="drop"><span class="dz">${ic("up")}</span><div><b>添加文献</b>拖入 PDF，或粘贴 DOI、网址</div><span class="btn">选择文件</span></div>`;
+const N0=I[0];
+const newNote=`<div class="read"><div class="band"><div class="tagrow">${kind("new")}${N0.tags.map(ed).join("")}<span class="tag add">+ 标签</span></div><h2 class="pt">${esc(N0.t)}</h2><div class="meta">ACS Energy Lett. 2025, 10(2), 455–463 · Park J., Meier L., Adeyemi T. 等 6 人 · 2025-ACSEnergyLett-Co-NiOOH-OER</div>
+ <div class="ctl"><span class="stars" style="font-size:16px">★★★<s>★★</s></span><span class="btn p">打开 PDF</span><span class="btn">打开 SI</span><span class="btn">重新生成笔记</span><span class="btn">更多</span></div></div>
+ <div class="rb"><div class="key">Co 掺入 Ni(OH)₂ 把 10 mA cm⁻² 的过电位从 330 mV 降到 268 mV；原位拉曼显示 Co 让 NiOOH 相提前约 60 mV 生成，这是活性提升的主因。</div>
+ <div class="facts"><div><b>类型</b>实验</div><div><b>方法</b>水热合成；电化学</div><div><b>表征</b>原位拉曼；XPS</div><div><b>体系</b>Co–Ni(OH)₂ 纳米片</div></div>
+ <div><h3>研究问题与核心结论</h3><p class="b">少量 Co 掺杂能否在碱性条件下同时提高 NiOOH 的本征活性与稳定性？活性提升明确；100 小时后活性降低 8%，作者归因于 Co 的溶出。</p></div></div>
+ <div class="ok"><span class="btn go">通过 <kbd>Enter</kbd></span><span class="btn">稍后 <kbd>S</kbd></span><span class="btn">删掉</span><span class="sp">新入库 1 / 3 · 通过后跳到下一篇</span></div></div>`;
+document.getElementById("IA").innerHTML=side(catList("全部"))+`<div class="board"><div class="list">${drop}<div class="cntbar"><span>9 项待处理</span><span>按时间，新的在上</span></div>${I.map((x,i)=>row(x,i===0)).join("")}</div>${newNote}</div>`;
+
+const R=I.filter(x=>x.k==="rev");
+const dup=`<div class="read"><div class="band"><div class="tagrow">${kind("rev")}<span class="kind" style="background:#fff;border:1px solid #f0c9b8;color:#9a4a2c">疑似重复</span></div><h2 class="pt">这份新文件可能已经在库里</h2><div class="meta">新文件 ruox_strain_final.pdf · 12 分钟前放入</div>
+ <div class="sim">相似度<span class="bar"><i></i></span><b style="color:#1F1E1B">94%</b></div></div>
+ <div class="rb"><div class="cmp"><div><small>新文件</small><b>Lattice strain stabilises ruthenium oxide in acidic oxygen evolution</b><span>Angew. Chem. · 2025</span><span>DOI 10.0000/anie.2025.01844</span><span>12 页 · <span class="d">含 SI</span></span></div>
+ <div class="lib"><small>库内已有 · 2025-AngewChem-Ru-Oxide-Acid-Stability</small><b>Lattice strain stabilises ruthenium oxide in acidic oxygen evolution</b><span>Angew. Chem. · 2025</span><span>DOI 10.0000/anie.2025.01844</span><span>9 页 · <span class="d">无 SI</span></span></div></div>
+ <div class="choice"><label class="on"><i></i><div>新文件是库内那篇的 SI，挂上去<small>新文件多出 3 页附录，库内那篇缺 SI</small></div></label><label><i></i><div>是同一篇，丢掉新文件</div></label><label><i></i><div>不是同一篇，照常入库</div></label></div></div>
+ <div class="ok"><span class="btn go">提交 <kbd>Enter</kbd></span><span class="btn">稍后 <kbd>S</kbd></span><span class="sp">待审核 1 / 2</span></div></div>`;
+document.getElementById("IB").innerHTML=side(catList("待审核"))+`<div class="board"><div class="list"><div class="tabs2"><span>新入库<em>3</em></span><span class="on">待审核<em>2</em></span><span>查新<em>2</em></span><span>待下载<em>1</em></span></div>${drop}${R.map((x,i)=>row(x,i===0)).join("")}<div class="grp" style="margin-top:14px">已处理（近 7 天）<a>展开</a></div>${[["Proton-exchange membrane water electrolysers…","DOI 待核实 · 用了 Crossref 的 DOI"],["Interfacial catalysts that accelerate water…","SI 配对 · 已挂到主论文"]].map(([t,m])=>`<div class="it" style="opacity:.6"><div class="t">${t}</div><div class="m"><span>${m}</span></div><div class="r">2 天前</div></div>`).join("")}</div>${dup}</div>`;
+
+const grp=(name,k,act)=>`<div class="grp">${name}<a>${act}</a></div>`;
+const meta=`<div class="read"><div class="band"><div class="tagrow">${kind("rev")}<span class="kind" style="background:#fff;border:1px solid #f0c9b8;color:#9a4a2c">元数据缺失</span></div><h2 class="pt">scan_0347.pdf 缺期刊和年份</h2><div class="meta">已识别标题与作者；第 1 页是扫描图，文字层不全</div>
+ <div class="ctl"><span class="btn p">打开 PDF</span><span class="btn">按 DOI 查</span></div></div>
+ <div class="rb"><div class="facts" style="grid-template-columns:1fr 1fr">${[["标题","Ionic liquid modifiers for copper CO₂ electrolysis"],["作者","Ferreira M., Kowalski D. 等"],["期刊","",1],["年份","",1],["DOI","10.0000/"],["citekey","（填完自动生成）"]].map(([l,v,e])=>`<div style="${e?"background:#fff;border:1.5px solid #9CC3E6":""}"><b>${l}${e?" · 必填":""}</b>${v||'<span style="color:#b0aca2">填写…</span>'}</div>`).join("")}</div></div>
+ <div class="ok"><span class="btn go">保存并入库 <kbd>Enter</kbd></span><span class="btn">稍后 <kbd>S</kbd></span><span class="btn">按非期刊材料入库</span></div></div>`;
+document.getElementById("IC").innerHTML=side(catList("全部"))+`<div class="board"><div class="list"><div class="hero"><div class="drop"><span class="dz">${ic("up")}</span><b>拖入 PDF，或粘贴 DOI、网址</b><span>放进来就开始入库，生成的笔记到下面过目</span></div><div class="run">正在入库<b>2 / 5</b><div class="pb"><i></i></div>正在生成笔记…</div></div>
+ ${grp("需要你决定 · 2","rev","")}${R.map((x,i)=>row(x,i===1)).join("")}
+ ${grp("新入库待过目 · 3","new","全部通过")}${I.filter(x=>x.k==="new").slice(0,2).map(x=>row(x)).join("")}
+ ${grp("查新候选 · 2","hit","全部加入待下载")}${row(I[4])}</div>${meta}</div>`;
+
+document.querySelectorAll('.side').forEach(s=>s.insertAdjacentHTML('beforeend','<div class="credit">Developed by Eggy</div>'));
+
+const show=()=>{const k=(location.hash.slice(1)||"a").toLowerCase();const key=["a","b","c"].includes(k)?k:"a";
+ for(const d of ["a","b","c"]){document.getElementById("dir-"+d).classList.toggle("on",d===key)}
+ for(const a of document.querySelectorAll(".sw a")){a.setAttribute("aria-current",a.dataset.k===key?"true":"false")}};
+window.addEventListener("hashchange",show);show();
+}
+</script>
+</body>
+</html>

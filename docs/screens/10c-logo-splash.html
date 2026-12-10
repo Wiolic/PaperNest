@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperNest 图标与启动画面</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work：给用户挑图标与启动画面
+   IDEA 图标 = 圆角方块上一页纸 + 陶土色书签，延续文献页的浅蓝与陶土
+   COLOUR 浅蓝 #9CC3E6 → 雾蓝 #CFE2F3 → 浅陶 #F2C4B0；书签 #D97757；启动画面米白 #F0EEE6
+   TYPE 名字 Unbounded，说明文字中文字体打头 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141518);--ink:light-dark(#1b1c1f,#ebebe8);--mut:light-dark(#62656b,#a3a6ab);--rule:light-dark(#e2e2df,#2c2e33)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",Sora,sans-serif}
+main{padding:28px max(4vw,16px) 40px;display:flex;flex-direction:column;gap:32px}
+h1{font-size:30px;margin:0;line-height:1.15}
+h2{font-size:17px;margin:0 0 12px}
+p{margin:6px 0 0;color:var(--mut);max-width:64ch}
+.sizes{display:flex;align-items:flex-end;gap:28px;flex-wrap:wrap}
+.sizes figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.task{display:flex;align-items:center;gap:10px;background:#202020;color:#fff;border-radius:10px;padding:8px 14px;font:13px "Microsoft YaHei UI",sans-serif}
+.scroll{overflow-x:auto}
+.splash{width:560px;height:340px;border-radius:16px;position:relative;overflow:hidden;background:radial-gradient(#e2ddd1 1px,transparent 1.2px) 0 0/18px 18px,#F0EEE6;box-shadow:0 24px 60px rgba(40,35,25,.22),0 0 0 1px #e4dfd3;display:flex;flex-direction:column;justify-content:center;padding:0 48px;gap:18px}
+.splash::after{content:"";position:absolute;right:-90px;top:-90px;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,rgba(156,195,230,.45),rgba(242,196,176,.25) 55%,transparent 70%)}
+.splash .row{display:flex;align-items:center;gap:18px;position:relative;z-index:1}
+.splash b{font:600 30px/1 Unbounded,sans-serif;color:#1F1E1B;letter-spacing:-.01em}
+.splash small{display:block;font:13px/1 "Microsoft YaHei UI",sans-serif;color:#6B6A63;margin-top:10px}
+.splash .bar{position:relative;z-index:1;height:3px;border-radius:2px;background:#e4dfd3;width:220px;overflow:hidden}
+.splash .bar i{position:absolute;inset:0 auto 0 0;width:38%;border-radius:2px;background:linear-gradient(90deg,#9CC3E6,#D97757)}
+.splash .st{position:relative;z-index:1;font:12.5px/1 "Microsoft YaHei UI",sans-serif;color:#6B6A63;display:flex;justify-content:space-between;width:100%}
+.splash .st span:last-child{font-family:Sora;color:#9a978e}
+.splash .by{position:absolute;left:48px;bottom:20px;z-index:1;font:500 11.5px/1 Sora,sans-serif;color:#6B6A63;display:flex;align-items:center;gap:6px}
+.splash .by::before{content:"";width:5px;height:5px;border-radius:50%;background:#D97757}
+</style>
+</head>
+<body>
+<main>
+<div><h1>图标与启动画面</h1><p>图标是一页折角的纸，夹着一条陶土色书签，底色沿用文献页的浅蓝到浅陶渐变。小到 16px 时只剩纸和书签两个形状，仍然认得出。</p></div>
+
+<section><h2>图标各尺寸</h2>
+<div class="sizes" id="sizes"></div></section>
+
+<section><h2>任务栏里</h2>
+<div class="task" id="task"></div></section>
+
+<section><h2>启动画面（打开软件时先显示，库加载完自动关闭）</h2>
+<div class="scroll"><div class="splash">
+ <div class="row"><span id="big"></span><div><b>PaperNest</b><small>文献精读笔记库 · 1.0.0</small></div></div>
+ <div class="bar"><i></i></div>
+ <div class="st"><span>正在打开文献库 · 412 篇</span><span>示例库</span></div>
+ <div class="by">Developed by Eggy</div>
+</div></div>
+<p>米白点阵底，右上角一团浅蓝到浅陶的光晕；进度条下写当前步骤（读配置、打开索引、检查更新）；左下角署名 Developed by Eggy。通常一两秒，库很大时显示篇数。</p></section>
+</main>
+<script>
+{
+/* 64 网格上的图标：圆角方块 + 折角纸 + 书签 */
+const logo=(s,id)=>`<svg width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="PaperNest 图标">
+<defs><linearGradient id="g${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9CC3E6"/><stop offset=".55" stop-color="#CFE2F3"/><stop offset="1" stop-color="#F2C4B0"/></linearGradient></defs>
+<rect x="2" y="2" width="60" height="60" rx="16" fill="url(#g${id})"/>
+<path d="M19 13h19l9 9v29a2 2 0 0 1-2 2H19a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2z" fill="#fff"/>
+<path d="M38 13v7a2 2 0 0 0 2 2h7z" fill="#DCE8F4"/>
+<path d="M25 13h9v22l-4.5-4-4.5 4z" fill="#D97757"/>
+${s>=32?'<path d="M23 41h18M23 46h12" stroke="#CFDCE9" stroke-width="2.6" stroke-linecap="round"/>':''}
+</svg>`;
+let n=0;
+document.getElementById("sizes").innerHTML=[256,128,64,48,32,24,16].map(s=>`<figure>${logo(s,n++)}<figcaption>${s}px</figcaption></figure>`).join("");
+document.getElementById("task").innerHTML=`${logo(24,n++)}PaperNest — 文献`;
+document.getElementById("big").innerHTML=logo(72,n++);
+}
+</script>
+</body>
+</html>

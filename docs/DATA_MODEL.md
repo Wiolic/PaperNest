@@ -131,6 +131,7 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 - 小节内容允许为空字符串。
 - 切分小节时，围栏代码块（以 ```` ``` ```` 或 `~~~` 开头的行到对应的闭合行）里的 `## ` 行不算小节标题。
 - 配置里有、文件里没有的小节不补空节；同一标题重复出现时，只有第一个对应配置的 `id`，其余作为未知小节保留。
+- **研究笔记**（阶段 10c）：标题固定为 `研究笔记` 的二级小节，归用户所有，放在正文最后。它不在 `[note].sections` 里，按"未知小节"读写（因此旧版本读写也不会丢，**不改 `format_version`**）；但代码把它作为保留标题特殊对待：LLM 生成、`regenerate`、重新入库一律不写、不删、不移动它；`services/paper_edit.py` 是唯一写它的服务。索引把它的文本并入全文检索，并记 `has_research_note`（index `schema_version` 加 1）。
 
 ### 3.2 frontmatter 字段（固定顺序）
 
@@ -379,6 +380,11 @@ task_marks(task TEXT, citekey TEXT, input_hash TEXT,    -- 阶段 7：performanc
            PRIMARY KEY (task, citekey))
 word_cites(cite_id TEXT PRIMARY KEY,                    -- 阶段 10：Word 引用控件身份登记（第 9 节），只增不改
            citekeys TEXT NOT NULL, created TEXT NOT NULL)  -- citekeys 以 ; 连接；rename/merge 同步改写
+triage(citekey TEXT PRIMARY KEY, added_at TEXT NOT NULL,  -- 阶段 10c：收件"新入库待过目"
+       cleared_at TEXT)                                 -- 用户按"通过"时写；删除文献时连带删行
+tag_colors(tag TEXT PRIMARY KEY, color TEXT NOT NULL)   -- 阶段 10c：界面上标签的颜色（#RRGGBB）；改名/合并同步改键
+research_note_meta(citekey TEXT PRIMARY KEY,            -- 阶段 10c：研究笔记最近修改时间，供排序
+                   updated_at TEXT NOT NULL)
 ```
 
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
@@ -386,6 +392,7 @@ word_cites(cite_id TEXT PRIMARY KEY,                    -- 阶段 10：Word 引�
 - `wanted.status` 的 `downloading` 是任务占用标记，`detail` 为 job_id；占用它的任务已不在运行时视为 `wanted`（同 `ingest_ledger.in_progress`）。
 - `acquire_log`：机构日限额与每主机每小时上限按 route ∈ {`institutional`, `extension`} 合计（08b 第 6 节）；`assist`、`oa` 不计。`handoff` 表示扩展交给浏览器下载且浏览器已下完一个 PDF（阶段 9 第 0 段起扩展用 `downloads.onChanged` 确认；被中断或不是 PDF 时报 `not_pdf`）；文件在下载目录的 `PaperNest/` 子文件夹被接住时就地把这一行更新为 `ok`，不另记 `assist` 行（8b ★ 验收改）；在下载目录本身接住的仍另记 `assist`/`user`，这一行保持 `handoff`。
 - `jobs.live_json`：阶段 9 新增，纯增量（递增 state `schema_version`）。只放界面要看的状态，不含令牌、cookie、带查询串的 URL、文件内容；结构由写它的任务定义（`specs/09-frontend.md` 第 4.2、8.3 节）。
+- `triage`、`tag_colors`、`research_note_meta`：阶段 10c 新增，纯增量（递增 state `schema_version`，不动 `format_version`）。`triage` 只在 10c 之后的入库提交时插入，升级时不给旧文献补行。规格见 `specs/10c-frontend-redo.md` 第 2 节。
 - `scan_watermarks.history_json` 的元素：旧格式 `{date, journals, note}`；阶段 8 起追加的元素另有可选键 `run_id, mode, from_date, to_date, counts`。读时全部按可选处理。
 
 ## 9. Word 文档内的引用（阶段 10 定稿，细节见 `specs/10-word.md` 第 2 节）
