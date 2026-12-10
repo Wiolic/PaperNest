@@ -526,6 +526,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ingest/urls/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Urls */
+        post: operations["apply_urls_api_v1_ingest_urls_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ingest/urls/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Urls
+         * @description 抓取并分流（同步，不调 LLM）；同主机逐条间隔抓取，网址多时可能要几十秒。
+         */
+        post: operations["plan_urls_api_v1_ingest_urls_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs": {
         parameters: {
             query?: never;
@@ -1104,6 +1141,26 @@ export interface paths {
          * @description 在运行 serve 的机器上用系统默认程序打开；只返回文件名。
          */
         post: operations["open_paper_file_api_v1_papers__ck__open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{ck}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Paper Snapshot
+         * @description 网页条目的快照 HTML；非网页或没有快照时 404。
+         */
+        get: operations["paper_snapshot_api_v1_papers__ck__snapshot_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2736,6 +2793,8 @@ export interface components {
             journal?: string | null;
             /** Journal Abbr */
             journal_abbr?: string | null;
+            /** Title */
+            title?: string | null;
             /** Year */
             year?: number | null;
         };
@@ -4288,6 +4347,72 @@ export interface components {
             /** Size */
             size: number;
         };
+        /** UrlApplyRequest */
+        UrlApplyRequest: {
+            /** Plan Id */
+            plan_id: string;
+            /** Selected */
+            selected?: number[] | null;
+        };
+        /** UrlIngestPlan */
+        UrlIngestPlan: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Items */
+            items: components["schemas"]["UrlPlanItem"][];
+            /** Llm Calls */
+            llm_calls: number;
+            /** Plan Id */
+            plan_id: string;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** UrlPlanItem */
+        UrlPlanItem: {
+            /** Doi */
+            doi?: string | null;
+            /** Fail Reason */
+            fail_reason?: string | null;
+            /** Final Url */
+            final_url?: string | null;
+            /** In Library */
+            in_library?: string | null;
+            /** Index */
+            index: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Route
+             * @enum {string}
+             */
+            route: "pdf" | "webpage" | "paper_landing" | "too_short" | "failed" | "invalid" | "duplicate";
+            /**
+             * Selectable
+             * @default false
+             */
+            selectable: boolean;
+            /** Site Name */
+            site_name?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Url */
+            url: string;
+            /** Year */
+            year?: number | null;
+        };
+        /** UrlPlanRequest */
+        UrlPlanRequest: {
+            /** Urls */
+            urls: string[];
+        };
         /** UsageSummaryRow */
         UsageSummaryRow: {
             /** Calls */
@@ -5569,6 +5694,72 @@ export interface operations {
             };
         };
     };
+    apply_urls_api_v1_ingest_urls_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UrlApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_urls_api_v1_ingest_urls_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UrlPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlIngestPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_jobs_api_v1_jobs_get: {
         parameters: {
             query?: {
@@ -6652,6 +6843,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OpenResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    paper_snapshot_api_v1_papers__ck__snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ck: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

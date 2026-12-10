@@ -144,7 +144,24 @@ def open_paper_file(ck: str, body: OpenBody, ctx: CtxDep) -> OpenResult:
     return papers_service.open_file(ctx, ck, body.which, body.si)
 
 
+# 快照是抓来的第三方 HTML：沙箱 CSP 让页面里的脚本不执行、不能访问本软件的 API
+_SNAPSHOT_HEADERS = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+
+
+@router.get("/papers/{ck}/snapshot", response_class=FileResponse, response_model=None)
+def paper_snapshot(ck: str, ctx: CtxDep) -> FileResponse:
+    """网页条目的快照 HTML；非网页或没有快照时 404。"""
+    path = papers_service.snapshot_path(ctx, ck)
+    return FileResponse(
+        path, media_type="text/html", content_disposition_type="inline", headers=_SNAPSHOT_HEADERS
+    )
+
+
 @router.get("/papers/{ck}/files/{name}", response_class=FileResponse, response_model=None)
 def paper_file(ck: str, name: str, ctx: CtxDep) -> FileResponse:
     path = papers_service.paper_file_by_name(ctx, ck, name)
-    return FileResponse(path, filename=path.name, content_disposition_type="inline")
+    # 网页快照的主文件也能从这里取到，同样加沙箱头，不留一条不设防的路
+    headers = _SNAPSHOT_HEADERS if path.suffix.lower() in (".html", ".htm") else None
+    return FileResponse(
+        path, filename=path.name, content_disposition_type="inline", headers=headers
+    )

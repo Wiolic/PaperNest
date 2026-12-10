@@ -97,6 +97,17 @@ def paper_file_path(ctx: ServiceContext, citekey: str, *, si: int | None = None)
     return files[si - 1]
 
 
+def snapshot_path(ctx: ServiceContext, citekey: str) -> Path:
+    """网页条目的快照 `papers/<ck>.html`；非网页条目或没有 html 报 source_missing（REST 404）。"""
+    note = read_note(_require_note(ctx, citekey), ctx.library.config.note.sections)
+    main = ctx.library.main_file(citekey)
+    if note.paper.entry_type != "webpage" or main is None or main.suffix.lower() != ".html":
+        raise PaperNestError(
+            ErrorCode.SOURCE_MISSING, f"{citekey} 没有网页快照", {"citekey": citekey}
+        )
+    return main
+
+
 class OpenResult(BaseModel):
     opened: str  # 只给文件名，不返回绝对路径
 

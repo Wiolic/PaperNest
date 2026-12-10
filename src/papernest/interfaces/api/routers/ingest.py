@@ -13,9 +13,11 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.api.deps import CtxDep, RunnerDep
 from papernest.interfaces.api.schemas import JobAccepted
 from papernest.services import ingest as ingest_service
+from papernest.services import ingest_web as web_service
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import IngestParams, IngestPlan
 from papernest.services.ingest_plan import InboxFile
+from papernest.services.ingest_web import UrlIngestPlan
 
 router = APIRouter(tags=["ingest"])
 
@@ -60,6 +62,30 @@ def start_ingest(body: IngestParams, runner: RunnerDep, response: Response) -> J
     job_id = runner.submit("ingest", body.model_dump(mode="json"))
     response.headers["Location"] = f"/api/v1/jobs/{job_id}"
     return JobAccepted(job_id=job_id)
+
+
+class UrlPlanRequest(BaseModel):
+    urls: list[str]  # 1–20 个；单条非法网址在计划里标 invalid，不让整批失败
+
+
+class UrlApplyRequest(BaseModel):
+    plan_id: str
+    selected: list[int] | None = None  # 缺省 = 全部可入库的条目
+
+
+@router.post("/ingest/urls/plan", response_model=UrlIngestPlan)
+def plan_urls(body: UrlPlanRequest, ctx: CtxDep) -> UrlIngestPlan:
+    """抓取并分流（同步，不调 LLM）；同主机逐条间隔抓取，网址多时可能要几十秒。"""
+    return web_service.plan_ingest_urls(ctx, body.urls)
+
+
+@router.post("/ingest/urls/apply", response_model=JobAccepted, status_code=202)
+def apply_urls(
+    body: UrlApplyRequest, ctx: CtxDep, runner: RunnerDep, response: Response
+) -> JobAccepted:
+    rec = web_service.apply_ingest_urls(ctx, body.plan_id, body.selected, runner=runner)
+    response.headers["Location"] = f"/api/v1/jobs/{rec.id}"
+    return JobAccepted(job_id=rec.id)
 
 
 @router.get("/inbox", response_model=list[InboxFile])
