@@ -71,7 +71,9 @@ _GONE = {
     RPC_S_UNKNOWN_IF,
     RPC_S_INTERNAL_ERROR,
 }
-MAX_BUSY_WAIT = 8.0  # 单个 COM 调用的总等待上限（秒）；留出余量让界面在 10 秒内提示（规格第 13 节第 12 项）
+MAX_BUSY_WAIT = (
+    8.0  # 单个 COM 调用的总等待上限（秒）；留出余量让界面在 10 秒内提示（规格第 13 节第 12 项）
+)
 
 # Word 枚举
 _WD_COLLAPSE_END = 0
@@ -644,23 +646,27 @@ class ComDoc:
         return str(cc.ID)
 
     def move_bibliography_to_selection(self, handle: str) -> None:
+        # 不用 FormattedText 复制块级控件（第 5 段自验发现：插入点在下一段开头时，表的最后一条
+        # 没有自己的段落标记，会和下一段粘成一段；旧位置还剩一个"书目"空段）。
+        # 改为：光标段之后新起一个空段，在其中新建表控件（块级，同 create_bibliography_at_end），
+        # 再删旧控件与它留下的空段；内容由随后的刷新重写。句柄会变，调用方随后重新取控件。
         cc = self._find_control(handle)
         caret = self._selection().Range
         caret.Collapse(_WD_COLLAPSE_END)
         para = caret.Paragraphs.Item(1).Range
         if int(cc.Range.Start) - 1 <= int(para.Start) and int(para.End) <= int(cc.Range.End) + 1:
             return  # 光标已在表里
-        if int(para.End) >= int(self._doc.Content.End) - 1:  # 光标段是文末最后一段：先补一个空段
-            self._doc.Content.InsertParagraphAfter()
-            para = caret.Paragraphs.Item(1).Range
-        dest = para.Duplicate
-        dest.Collapse(_WD_COLLAPSE_END)  # 光标所在段之后（下一段开头）
-        src = cc.Range
-        src.SetRange(int(src.Start) - 1, int(src.End) + 1)  # 连起止标记一起复制，保留 Tag/Title/锁
-        dest.FormattedText = src.FormattedText
+        start = int(cc.Range.Start)
+        anchor = self._doc.Range(start, start)  # 折叠的 Range 随文档改动自动平移
+        para.InsertParagraphAfter()  # Range 随之扩到新段
+        target = para.Paragraphs.Last.Range
+        self._add_control(target, BIB_TAG)
         cc.LockContents = False
         cc.LockContentControl = False
         cc.Delete(True)
+        old_par = anchor.Paragraphs.Item(1).Range  # 旧控件占的那段，删控件后只剩段落标记
+        if str(old_par.Text) == "\r" and int(old_par.End) < int(self._doc.Content.End):
+            old_par.Delete()
 
     def set_bibliography(self, handle: str, entries: list[Runs]) -> None:
         cc = self._find_control(handle)
