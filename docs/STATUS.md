@@ -37,7 +37,8 @@
 - **阶段 10 规格**（2026-12-09）：`docs/specs/10-word.md`，ARCHITECTURE、DATA_MODEL 已同步（库格式升到 v2）；两项"待用户决定"已由架构档裁决，见"阶段 10 规格"。
 - **阶段 10 第 0、1、0b 段**（2026-12-09，架构档指挥执行子代理）：非期刊条目与库格式 v2；CSL 样式核对（保留 7 个，删 Angewandte）、`store`/`paper_to_csl`/`render`、GB/T 多语言 layout；网页条目数据模型（`webpage`、`url`、`accessed`）。见「阶段 10 第 0、1、0b 段」。
 - **计划调整**（2026-12-09，用户定）：网页入库与引用；新增阶段 10b（`docs/specs/10b-web-ingest.md`），PLAN 已写入。
-- **下一步**：阶段 10 第 2 段（开头先做文章号与 citeproc-py 补丁两项），执行档；阶段 10b 第 1 段可在 worktree 并行。
+- **阶段 10 第 2 段**（2026-12-10，架构档指挥执行子代理）：文章号同时写 `page`/`number`；citeproc-py `Group` 补丁（GB/T 出 `[M]` `[D]` `[Z]`）；`port.py`、`FakeWord`、`refresh.py`、插入/刷新/换样式/移表/状态服务、`word_cites` 与 rename/merge 同步、`com.py`、`[word]` 配置节与 `word_unavailable`。见「阶段 10 第 2 段」。
+- **下一步**：阶段 10 第 3 段（`locate.py`、`analyze_text` 抽取、自动建议、纯文本副本、旧文档升级），执行档；阶段 10b 第 1 段可在 worktree 并行。
 
 ## 待用户决定
 
@@ -156,6 +157,29 @@
 - 待决 4（非法 url 归一为 null）：接受；阶段 10b 入库遇到时记警告。
 - 待决 5 及其余实现细节照准。
 
+### 阶段 10 第 2 段
+
+执行档按最保守做法处理、架构档已当场审读并裁决（2026-12-10）：
+
+1. **端口增补**：`DocInfo.protected`、`ControlRef.runs`、`DocPort.replace_control`、`create_bibliography_at_end("")` 不加标题。**照准**，规格 4.2 已补一段。
+2. **COM 线程初始化**：`com.com_session()`（CoInitialize/CoUninitialize），服务层 `_session()` 与 `list_documents()` 在锁内包上；注入假端口时不包。**照准**。
+3. **`[word] csl_dir` 相对路径按库根解析**。**照准**。
+4. **合并相邻引用时旁边是未识别引用**：不合并，在选区末尾另插一处并警告。**照准**。
+5. **DOI 修复后同一旧 cite_id 的多个控件共用一个新 cite_id**（段落复制会出现同 id 多处）。**照准**。
+6. **脚注/文本框里的引用**：文字不动，它们在旧部件里的 `cite`/`item` 登记原样保留。**照准**。
+7. **占位条目不写进部件的 `item`**（免得冒充快照），`cite` 照写；`DocStatus.missing` 合并"按快照渲染"与"占位"两类。**照准**。
+8. **`document_status` 复用 `compute_refresh`**（渲染一次，不写文档与 state）。**照准**。
+9. **部件只在字节变化且有引用或已有旧部件时写回**（无引用的新文档不建部件）。**照准**。
+10. **参考文献表是否变化只比文字**（只改格式不改文字的情况不会重写表）。影响小，**接受**；若 ★ 验收发现换样式后表格式没跟上再改。
+11. citekey 在库判断读笔记文件；DOI 反查用 `index.find_by_doi`（依赖索引已同步，与其他服务一致）。**照准**。
+12. `RefreshResult.document`（CLI/MCP 不传 doc 时写明是哪份）。**照准**。
+13. `tests/fakes/` 新建（现有替身在 `tests/helpers/`，规格点名 `tests/fakes/word.py`）。**照准**。
+14. **`com.py` 实现细节**：连接用 `pythoncom.GetActiveObject` + `dynamic.Dispatch`（不走 gen_py 缓存）；写 runs 为整串写入后按 UTF-16 长度在控件 Range 内逐段设格式；`replace_control` 原位改 Tag 与内容、句柄不变；参考文献表为块级控件，表后多一个空段；移表用 `FormattedText` 复制后删原控件（句柄会变）；RPC 断开类错误转 `not_running`，其余 com_error 转 `external_service`；已在自定义撤销记录中时并入外层。**照准**，均列入第 5 段自验重点。
+15. **补丁的端到端覆盖**：样例期刊条目都有 DOI，"无 DOI 期刊 `[J]`"只由 `test_citeproc_patch.py` 的最小样式覆盖；不为此改样例（会牵动全部期望文字）。**接受**。
+16. maintenance：`word_cites` 改写排在笔记与文件步骤之后、可回滚；plan 带 `word_cites` 计数，plan 与 apply 之间新增登记会报"计划已过期"。**照准**。
+
+**第 5 段自验（本机 Word，虚构样例库）重点**：块级参考文献表的创建与"书目"样式；中英文界面下内置样式；光标紧邻控件结束标记时 `after_control`（End+1）与控件内末尾 `in_control`；含多控件、表格、手动换行段落的 `paragraphs()` 与 `para_index` 一致；混合格式引用控件的 `runs` 读回（刷新后不产生多余写入）；修订模式；一次 Ctrl+Z；只读/受保护；`FormattedText` 移表后 Tag/Title/锁保留、原控件删净；脚注里 `ContentControls.Add` 可用性。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
@@ -166,6 +190,15 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 10 第 2 段（架构档指挥执行子代理，2026-12-10）
+
+- **第 0b 裁决两项**（`7eb8af1` `06648a5`）：文章号同时写 `page` 与 `number`，ACS/Nature/Elsevier/GB/T 重新印出 `e202301234`；`services/word/citeproc_patch.py` 修 citeproc-py `Group.process` 的静态变量检查（探测实际执行的 `choose` 分支），只对 0.12.3 打补丁，`pyproject` 锁 `>=0.12.3,<0.13`；GB/T 两份期望文字出现 `[M]` `[D]` `[Z]`。APA、IEEE 期望不变。
+- **基础设施**（`f9a07ec` `18db16b` `8700beb` `3321f4e` `517b64a`）：`ErrorCode.WORD_UNAVAILABLE`（409）与 `word_unavailable(reason)`；`WordCfg`（`[word]`，可经设置读写）；state `word_cites`（schema 5→6）；rename/merge/期刊缩写改名同步改写 `word_cites`。
+- **主体**（`091255e` `bb318b8`）：`port.py`、`_lock.py`（全进程锁，等 5 秒报 `locked`）、`tests/fakes/word.py`、`refresh.py`（`compute_refresh` 纯算法）、`services/word/__init__.py`（`resolve_document`、`insert_citation`、`refresh_document`、`set_style`、`move_bibliography_here`、`document_status`、`list_documents`、`list_word_styles`）。LEGACY_MAP 的 `test_word_renumber_swap_no_clobber`、`test_word_rebuild_ignores_non_citation_brackets` 已按新口径实现。
+- **com.py**（`727ecce`）：pywin32 端口全部方法（含第 3 段要用的 `fields`、`Find` 定位等）；忙碌逐调用重试 10 秒；分层测试限定 `win32com`/`pythoncom`/`pywintypes` 只在 `com.py`。测试全用替身，未连接本机 Word。
+- 结束时：pytest 2084 过、1 跳过；ruff、pyright 无报错。
+- **坑**：多个子代理并行跑全量 pytest 互相抢资源，单次可到 20 分钟以上；同一工作树并行时只 `git add` 自己的文件。
 
 ### 阶段 10 第 0、1、0b 段（架构档指挥执行子代理，2026-12-09）
 

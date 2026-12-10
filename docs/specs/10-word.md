@@ -266,6 +266,8 @@ class DocPort(Protocol):
 
 执行档可按实现需要增删端口方法，但每个方法都要在 `FakeDoc` 里有实现，且纯模块里不出现 COM 概念（Range、Find、偏移量换算）。
 
+第 2 段实现时的增补（架构档 2026-12-10 确认，以 `port.py` 为准）：`DocInfo.protected`（`ProtectionType != wdNoProtection`；与 `read_only` 任一为真即报 `protected`）；`ControlRef.runs`（控件当前逐 run 格式，刷新据此判断是否要改写；参考文献表控件的 `text` 为各条以 `\n` 连接、`runs` 为空）；`DocPort.replace_control(handle, tag, runs)`（合并相邻引用时原位替换）；`create_bibliography_at_end("")` 表示不加标题段（第 5.5 节"无表时在光标处新建"即先建再移）。COM 线程初始化由 `com.com_session()` 提供，服务层取端口时包上（注入假端口时不包）。
+
 ### 4.3 COM 实现要点（`com.py`）
 
 - 连接：`win32com.client.GetActiveObject("Word.Application")`，失败 → `word_unavailable`（`reason=not_running`）。不用 `Dispatch`（会启动 Word）。
