@@ -71,7 +71,7 @@ _GONE = {
     RPC_S_UNKNOWN_IF,
     RPC_S_INTERNAL_ERROR,
 }
-MAX_BUSY_WAIT = 10.0  # 单个 COM 调用的总等待上限（秒）
+MAX_BUSY_WAIT = 8.0  # 单个 COM 调用的总等待上限（秒）；留出余量让界面在 10 秒内提示（规格第 13 节第 12 项）
 
 # Word 枚举
 _WD_COLLAPSE_END = 0
