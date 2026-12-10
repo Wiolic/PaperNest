@@ -507,3 +507,35 @@ def test_ingest_url_job_kind_registered() -> None:
 
 def test_fetched_at_date_is_local_date() -> None:
     assert FETCHED_AT.date() == date(2026, 12, 10)
+
+
+def test_review_title_fills_missing_webpage_title(
+    ctx: ServiceContext, web: FakeWeb, llm: WebLLM
+) -> None:
+    url = "https://untitled2.example.org/page"
+    body = "<html><body><article>" + "<p>Fictional untitled text for a long page body. </p>" * 30
+    web.pages[url] = html_page("tech_doc.html", url).model_copy(
+        update={"body": (body + "</article></body></html>").encode()}
+    )
+    llm.reply = llm_reply(entry_type="other", title=None)
+    res = _run(ctx, _plan(ctx, [url]).plan_id).results[0]
+    assert res.outcome == "review" and res.review_kind == "metadata_missing"
+    done = resolve(
+        ctx,
+        res.review_id,  # type: ignore[arg-type]
+        {"action": "ingest", "title": "  虚构的网页标题  "},
+        "user:cli",
+    )
+    assert done.citekey
+    assert _note(ctx, done.citekey).paper.title == "虚构的网页标题"
+
+
+def test_overview_pdf_count_excludes_webpages(ctx: ServiceContext) -> None:
+    from papernest.services.overview import overview
+
+    first = overview(ctx)
+    before = first.papers_with_pdf
+    _run(ctx, _plan(ctx, [DOC]).plan_id)
+    after = overview(ctx)
+    assert after.papers_with_pdf == before  # 网页的主文件是 html，不算 PDF
+    assert after.papers_total == first.papers_total + 1

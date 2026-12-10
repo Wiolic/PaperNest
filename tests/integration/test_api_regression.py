@@ -34,6 +34,10 @@ ALLOWED: set[tuple[str, str]] = {
     ("GET", "/api/v1/doctor"),
     ("POST", "/api/v1/ingest/plan"),
     ("POST", "/api/v1/ingest"),
+    # 阶段 10b：网址入库与网页快照（规格 10b 第 6 节）
+    ("POST", "/api/v1/ingest/urls/plan"),
+    ("POST", "/api/v1/ingest/urls/apply"),
+    ("GET", "/api/v1/papers/{}/snapshot"),
     ("POST", "/api/v1/inbox"),
     ("GET", "/api/v1/inbox"),
     ("GET", "/api/v1/reviews"),

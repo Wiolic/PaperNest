@@ -36,6 +36,8 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("paper.list", ("paper", "list"), [("GET", "/api/v1/papers")], ["paper_list"]),
     ("paper.show", ("paper", "show"), [("GET", "/api/v1/papers/{ck}")], ["paper_show"]),
     ("paper.file", ("paper", "open"), [("GET", "/api/v1/papers/{ck}/files/{name}")], []),
+    # 快照只给界面新标签页用；CLI 用 paper open 打开主文件
+    ("paper.snapshot", None, [("GET", "/api/v1/papers/{ck}/snapshot")], []),
     ("paper.search", ("paper", "search"), [("GET", "/api/v1/search")], ["paper_search"]),
     (
         "enrich",
@@ -59,9 +61,15 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("doctor.check", ("doctor",), [("GET", "/api/v1/doctor")], ["doctor"]),
     (
         "ingest",
-        ("ingest",),
+        ("ingest", "run"),
         [("POST", "/api/v1/ingest/plan"), ("POST", "/api/v1/ingest")],
         ["ingest"],
+    ),
+    (
+        "ingest.url",
+        ("ingest", "url"),
+        [("POST", "/api/v1/ingest/urls/plan"), ("POST", "/api/v1/ingest/urls/apply")],
+        ["ingest_urls_plan", "ingest_urls_apply"],
     ),
     ("inbox.add", ("inbox", "add"), [("POST", "/api/v1/inbox")], ["inbox_add"]),
     ("inbox.list", ("inbox", "list"), [("GET", "/api/v1/inbox")], ["inbox_list"]),

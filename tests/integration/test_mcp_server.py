@@ -20,7 +20,8 @@ CK = "2024-ACSNano-Quantum-Dot-Array"
 SPEC_TOOLS = {
     "library_info", "library_init", "paper_list", "paper_show", "paper_search", "paper_enrich",
     "export", "paper_delete", "paper_rename", "paper_merge", "trash_list", "index_rebuild",
-    "doctor", "ingest", "inbox_add", "inbox_list", "review_list",
+    "doctor", "ingest", "ingest_urls_plan", "ingest_urls_apply", "inbox_add", "inbox_list",
+    "review_list",
     "review_show", "review_resolve", "job_list", "job_show", "job_cancel", "job_resume", "job_wait",
     "config_library_show", "profile_show", "vocab_show", "usage",
     "cite", "topic_digest", "topic_draft", "topic_list", "topic_show", "topic_check", "topic_save",
@@ -110,6 +111,23 @@ def test_paper_list_and_show_and_search(env: McpEnv) -> None:
 def test_doctor_and_inbox_list(env: McpEnv) -> None:
     assert "issues" in env.ok("doctor")
     assert env.ok("inbox_list") == {"items": []}
+
+
+def test_ingest_urls_plan_and_apply_preview(env: McpEnv) -> None:
+    from tests.helpers.web_ingest_env import FakeWeb, html_page
+
+    url = "https://docs.example.org/guide"
+    env.ctx.web = FakeWeb({url: html_page("tech_doc.html", url)})
+    plan = env.ok("ingest_urls_plan", urls=[url, "ftp://bad.example.org/x"])
+    assert [i["route"] for i in plan["items"]] == ["webpage", "invalid"]
+    before = library_digest(env.root)
+    prev = env.ok("ingest_urls_apply", plan_id=plan["plan_id"])
+    assert prev["applied"] is False
+    assert [i["url"] for i in prev["preview"]["items"]] == [url]
+    assert prev["preview"]["llm_calls"] == 1
+    assert library_digest(env.root) == before  # 不带 apply 不改库
+    assert env.err("ingest_urls_apply", plan_id="0123456789ab")["code"] == "invalid_argument"
+    assert env.err("ingest_urls_plan", urls=[])["code"] == "invalid_argument"
 
 
 def test_review_list_and_show(env: McpEnv) -> None:

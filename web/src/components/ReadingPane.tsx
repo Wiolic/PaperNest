@@ -6,12 +6,16 @@ import { ApiError } from "../api/errors";
 import { qk } from "../api/queries";
 import { useOpenFile } from "../lib/openFile";
 import { OPEN_PARAM, useClosePaper, useOpenPaper } from "../lib/openPaper";
+import { isWebUrl, openOriginal, useOpenSnapshot } from "../lib/openWeb";
 import {
   COMMON_TEXT,
   ERROR_TEXT,
+  entryTypeLabel,
+  isPlainPaper,
   LIBRARY_TEXT,
   PANE_TEXT,
   PAPER_TYPE_LABELS,
+  WEB_TEXT,
 } from "../text";
 import { ErrorBanner } from "./ErrorBanner";
 import { JobProgress } from "./JobProgress";
@@ -44,6 +48,7 @@ function PaneBody({ citekey }: { citekey: string }) {
   const close = useClosePaper();
   const openPaper = useOpenPaper();
   const openFile = useOpenFile();
+  const openSnapshot = useOpenSnapshot();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<PaperAction | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -70,6 +75,8 @@ function PaneBody({ citekey }: { citekey: string }) {
 
   const d = q.data;
   const p = d.paper;
+  const isWeb = p.entry_type === "webpage";
+  const hasSnapshot = !!d.main_file && d.main_file.toLowerCase().endsWith(".html");
   const hasPdf = !!d.main_file && d.main_file.toLowerCase().endsWith(".pdf");
   const siCount = (d.si_files ?? p.si_files ?? []).length;
   const authors = allAuthors ? p.authors : p.authors.slice(0, AUTHOR_FOLD);
@@ -120,6 +127,19 @@ function PaneBody({ citekey }: { citekey: string }) {
           ))}
         </div>
       )}
+      {!isPlainPaper(p.entry_type) && (
+        <Field label={WEB_TEXT.entryType}>
+          <span className="status-tag">{entryTypeLabel(p.entry_type)}</span>
+        </Field>
+      )}
+      {isWeb && isWebUrl(p.url) && (
+        <div className="pane-field pane-url">
+          <a href={p.url} target="_blank" rel="noopener noreferrer">
+            {p.url}
+          </a>
+          {p.accessed && <span className="muted">（访问于 {p.accessed}）</span>}
+        </div>
+      )}
       {p.type && <Field label={PANE_TEXT.type}>{PAPER_TYPE_LABELS[p.type]}</Field>}
       {p.methods && <Field label={PANE_TEXT.methods}>{p.methods}</Field>}
       {p.characterization.length > 0 && (
@@ -128,7 +148,16 @@ function PaneBody({ citekey }: { citekey: string }) {
       {p.system && <Field label={PANE_TEXT.system}>{p.system}</Field>}
 
       <div className="pane-actions">
-        {hasPdf ? (
+        {isWeb ? (
+          <>
+            <button type="button" disabled={!isWebUrl(p.url)} onClick={() => p.url && openOriginal(p.url)}>
+              {WEB_TEXT.openWeb}
+            </button>
+            <button type="button" disabled={!hasSnapshot} onClick={() => void openSnapshot(p.citekey)}>
+              {WEB_TEXT.snapshot}
+            </button>
+          </>
+        ) : hasPdf ? (
           <button type="button" onClick={() => void openFile(p.citekey, "pdf")}>
             {PANE_TEXT.openPdf}
           </button>

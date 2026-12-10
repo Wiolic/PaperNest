@@ -11,6 +11,7 @@ import { ErrorBanner } from "../components/ErrorBanner";
 import { useIngestFlow } from "../components/IngestFlow";
 import { PlanApplyDialog } from "../components/PlanApplyDialog";
 import { ReviewDetail } from "../components/ReviewDetail";
+import { UrlIngest } from "../components/UrlIngest";
 import { useToast } from "../components/Toasts";
 import { formatDateTime } from "../lib/format";
 import { COMMON_TEXT, ERROR_TEXT, INGEST_TEXT, REVIEW_KIND_LABELS } from "../text";
@@ -181,7 +182,10 @@ export default function Ingest() {
     <div className="page-stack">
       {flow.node}
       <div className="two-col">
-        <InboxPanel onPreview={flow.openPreview} />
+        <div className="page-stack">
+          <InboxPanel onPreview={flow.openPreview} />
+          <UrlIngest />
+        </div>
         <ReviewPanel activeId={id} />
       </div>
     </div>

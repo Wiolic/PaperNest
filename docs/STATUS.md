@@ -42,9 +42,9 @@
 - **阶段 10 第 3 段**（2026-12-10，架构档指挥执行子代理）：`analyze_text` 抽取、`locate.py`、自动建议（`word_autocite` 任务、`apply_autocite`）、转纯文本副本、旧文档升级，服务层全部完成，见「阶段 10 第 3 段」。
 - **阶段 10 第 4 段**（2026-12-10，架构档指挥执行子代理）：Word 的 REST 15 条路由、CLI `word` 命令组、MCP 9 个工具；OpenAPI 与 `schema.d.ts` 再生成；前端 Word 页四张卡片、引文献页"插入到 Word"按钮；增补 `POST /word/reveal`。见「阶段 10 第 4 段」。
 - **阶段 10b 第 2 段**（2026-12-10，分支 `stage10b-seg2`，同日已合并到 main）：`services/ingest_web.py`（`plan_ingest_urls`/`apply_ingest_urls`、`ingest_url` 任务、同主机限速、暂存 1 小时）、P01 网页来源行、regenerate/doctor/review 适配，架构档已审读裁决，见「阶段 10b 第 2 段」。
-- **阶段 10 第 5 段**（2026-12-10，架构档本机 Word 自验）：第 13 节 2–7、9、11、12 通过，第 1 项未开 Word 一半因用户 Word 在用未测；自验发现并修了 5 个 `com.py` 缺陷（选区取错窗口、光标在锁定控件时加控件失败、动态绑定吞错误码、修订记号锁在控件里、移表粘段），见「阶段 10 第 5 段」。
-- **阶段 10b 第 3 段**：执行子代理在 worktree 分支 `worktree-agent-a3dd961c0903fcbe4` 上做到一半时撞用量上限中止，**未完成、未合并**。
-- **下一步**：续做阶段 10b 第 3 段（在该分支上接着做或重开）；然后阶段 10 第 6 段 ★ 用户在场验收（第 13 节全部，含第 8 项自动建议、第 10 项旧文档升级）。
+- **阶段 10 第 5 段**（2026-12-10，架构档本机 Word 自验）：第 13 节 2–7、9、11、12 通过，第 1 项"未开 Word"在复核界面时补验通过；自验发现并修了 5 个 `com.py` 缺陷（选区取错窗口、光标在锁定控件时加控件失败、动态绑定吞错误码、修订记号锁在控件里、移表粘段），见「阶段 10 第 5 段」。Word 页随后按架构档复核清单打磨（宽屏两栏等，`e2d4293`），截图 `docs/screens/09-word.jpg`。
+- **阶段 10b 第 3 段**（2026-12-10，分支 `worktree-agent-a3dd961c0903fcbe4`，同日已合并到 main）：网址入库三入口（REST 三条路由、CLI `ingest url`、MCP 两个工具）、网页快照路由（沙箱）、审核补标题、overview 统计、前端「从网址入库」卡片与网页条目按钮、OpenAPI 再生成。架构档已审读裁决，见「阶段 10b 第 3 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（可同一次对话）；之后阶段 10c 前端重做（先和用户定方向再写规格）。
 
 ## 待用户决定
 
@@ -186,6 +186,36 @@
 16. maintenance：`word_cites` 改写排在笔记与文件步骤之后、可回滚；plan 带 `word_cites` 计数，plan 与 apply 之间新增登记会报"计划已过期"。**照准**。
 
 **第 5 段自验（本机 Word，虚构样例库）重点**：块级参考文献表的创建与"书目"样式；中英文界面下内置样式；光标紧邻控件结束标记时 `after_control`（End+1）与控件内末尾 `in_control`；含多控件、表格、手动换行段落的 `paragraphs()` 与 `para_index` 一致；混合格式引用控件的 `runs` 读回（刷新后不产生多余写入）；修订模式；一次 Ctrl+Z；只读/受保护；`FormattedText` 移表后 Tag/Title/锁保留、原控件删净；脚注里 `ContentControls.Add` 可用性。
+
+### 阶段 10b 第 3 段（执行档，2026-12-10，分支 `worktree-agent-a3dd961c0903fcbe4`，未合并）
+
+完成（规格 10b 第 6 节；设计图见 `docs/screens/10b-*.png`，数据全是虚构样例）：
+
+- REST：`POST /ingest/urls/plan`、`POST /ingest/urls/apply`（202 + `JobAccepted` + `Location`，传 `runner`）、`GET /papers/{ck}/snapshot`（`Content-Security-Policy: sandbox`、`X-Content-Type-Options: nosniff`；非网页或无 html 为 404）。`ALLOWED`、PARITY 已加。
+- CLI：`papernest ingest url <URL>... [--yes] [--json]`；`ingest` 改成命令组，`ingest [路径] --apply` 的旧写法照常（隐藏子命令 `run` 兜底）。`review resolve --title`。
+- MCP：`ingest_urls_plan`、`ingest_urls_apply`（`apply=false` 只预览）；`review_resolve` 的 decision 可带 `title`。工具总数 60 → 62。
+- 裁决 6：`IngestMeta.title`（只对网页条目生效，非网页给警告并忽略）；审核页对网页条目多一个"标题"输入框。
+- 裁决 13：`Index.count_pdf_papers()`，总览"其中 N 篇有 PDF"不含网页。
+- 前端：入库页 `UrlIngest` 卡片（输入、计数、就地校验、预览计划表、勾选、入库、JobProgress、结果与"去审核/去文献库"）；`PaperCard`、`ReadingPane` 对网页条目换"原网页""快照"按钮；非期刊论文显示类型徽标；`ENTRY_TYPE_LABELS`。OpenAPI 与 `schema.d.ts` 已再生成。
+- 测试：pytest 新增 REST（8）、CLI（7）、MCP、service（title、overview）；vitest 新增 `UrlIngest.test.tsx`、`WebpageEntry.test.tsx` 与审核补标题。全部替身。
+
+按最保守做法处理（待架构档确认）：
+
+1. **快照"新标签页打开"与令牌**：令牌只认请求头（仅 SSE 路径允许 `?token=`），新标签页直接打开地址带不上。现有 PDF 是服务端 `POST /open` 用系统程序打开，快照不走这条（会让快照脚本在本机 file 源里运行）。做法：前端带令牌取回 HTML，包进一个**不带脚本的外壳页**（`<iframe sandbox="" srcdoc=…>`，无 `allow-scripts`/`allow-same-origin`），用 blob 地址在新标签页打开。不能直接把快照做成 blob 页：blob 与本软件同源，快照脚本能读到 sessionStorage 里的令牌。不放宽令牌规则、不加一次性票据。
+2. `GET /papers/{ck}/files/{name}` 取到 `.html` 时同样加沙箱头，免得留一条不设防的路。
+3. MCP "显式确认参数"沿用其他写工具的 `apply`（缺省 false），没有另造 `confirm`。
+4. `ingest` 改命令组后，PARITY 里原 `("ingest",)` 行改为 `("ingest","run")`。
+5. CLI `--json` 不带 `--yes` 时只输出计划（`applied:false`），不交互、不执行；全部不可入库时直接结束，退出码 0。
+6. 新增 `ingest_web.get_plan()`（取暂存计划，过期报 `plan_expired`），供 MCP 的 apply 预览用。
+7. 裁决 13 选"总览统计排除网页"，文案仍是"有 PDF"；文献库的"有 PDF"筛选未改（仍按 `has_pdf`，网页的 html 主文件也算）。待定：筛选是否也排除网页。
+8. 文献卡片的类型徽标只对非 `article`/`review` 显示；阅读窗格对同样条件加"条目类型"一行。网页的"快照"按钮在 `has_pdf`（有主文件）为真时可点。
+9. 入库页"从网址入库"卡片放在左栏 inbox 之下（页面本是 inbox｜审核队列两栏，窄屏单栏）。预览是同步抓取，网址多时可能几十秒，期间有加载态；失败整体报错可重试。
+10. 审核补标题的输入框随"元数据缺失"表单预填的出处一并提交（`journal` 预填会随请求发出，与原有行为一致）。
+11. 后台任务执行器的上下文是各自重新打开的，REST 测试里 apply 只验 202 与任务到终态（没有 LLM 替身，任务会失败）；入库全流程由服务层测试覆盖。
+
+检查：pytest 2380 passed、1 skipped；ruff、pyright 0 错误；web `typecheck`、`vitest run`（309 个）、`build` 通过。另：`test_api_routes` 的"响应模型"检查把 `/snapshot` 与文件下载一并豁免（返回 HTML 不是 JSON）。
+
+**架构档裁决（2026-12-10，阶段 10b 第 3 段）**：上列 1–11 照准。第 1 条快照外壳页（`<iframe sandbox="">`，无 allow-scripts 与 allow-same-origin，opaque origin）安全，不放宽令牌规则。第 7 条（文献库"有 PDF"筛选仍含网页）留到阶段 10c 前端重做时一并定口径。
 
 ### 阶段 10b 第 2 段（架构档指挥执行子代理，2026-12-10，分支 `stage10b-seg2`）
 

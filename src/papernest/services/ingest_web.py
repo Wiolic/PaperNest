@@ -71,6 +71,7 @@ __all__ = [
     "UrlPlanItem",
     "UrlResultItem",
     "apply_ingest_urls",
+    "get_plan",
     "load_web_request",
     "plan_ingest_urls",
     "run_ingest_urls",
@@ -197,6 +198,16 @@ def _load_plan(ctx: ServiceContext, plan_id: str) -> _StoredPlan:
     if not path.is_file():
         raise _expired("找不到该计划，可能已用过或已清理", plan_id=plan_id)
     return _StoredPlan.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def get_plan(
+    ctx: ServiceContext, plan_id: str, *, now: Callable[[], datetime] = datetime.now
+) -> UrlIngestPlan:
+    """取回暂存的计划（MCP 的 apply 预览用）；不存在或过期报 plan_expired。"""
+    stored = _load_plan(ctx, plan_id)
+    if now() >= stored.plan.expires_at:
+        raise _expired("计划超过 1 小时", plan_id=plan_id)
+    return stored.plan
 
 
 def _sweep_stale(ctx: ServiceContext, now: datetime) -> None:

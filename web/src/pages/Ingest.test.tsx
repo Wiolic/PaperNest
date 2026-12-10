@@ -310,6 +310,32 @@ describe("入库与审核页", () => {
       await waitFor(() => expect(where()).toBe("/ingest/review/r1?open=lee2019"));
     });
 
+    it("网页条目的元数据缺失可补标题（随预填的出处一起发）；非网页条目没有标题输入框", async () => {
+      const web = review("w1", "metadata_missing", {
+        reason: "title",
+        current: { title: null, year: null, journal: "Example Docs" },
+        source: { original_name: "page.html", path: "inbox/web/a.html", sha256: "s", web: { kind: "webpage", url: "https://docs.example.org/x" } },
+      });
+      api.on("GET", "/api/v1/reviews", { json: [web] });
+      api.on("GET", "/api/v1/reviews/{item_id}", { json: detail(web, ["ingest", "skip", "exclude"]) });
+      api.on("POST", "/api/v1/reviews/{item_id}/resolve", { json: { item: web, citekey: "2026-Web-Fictional", ledger_outcome: "ingested", warnings: [] } });
+      const first = renderWithProviders(ui, { route: "/ingest/review/w1" });
+      const section = await screen.findByRole("region", { name: "元数据缺失" });
+      await userEvent.type(within(section).getByLabelText("标题"), "虚构网页标题");
+      await userEvent.click(within(section).getByRole("button", { name: "入库" }));
+      await waitFor(() => expect(api.calls("POST", "/api/v1/reviews/{item_id}/resolve")).toHaveLength(1));
+      expect(api.calls("POST", "/api/v1/reviews/{item_id}/resolve")[0]!.body).toEqual({ action: "ingest", journal: "Example Docs", title: "虚构网页标题" });
+      first.unmount();
+
+      const pdf = review("p1", "metadata_missing", { reason: "year", current: { year: null, journal: "Nature" } });
+      api.on("GET", "/api/v1/reviews", { json: [pdf] });
+      api.on("GET", "/api/v1/reviews/{item_id}", { json: detail(pdf, ["ingest", "skip", "exclude"]) });
+      renderWithProviders(ui, { route: "/ingest/review/p1" });
+      const sec2 = await screen.findByRole("region", { name: "元数据缺失" });
+      expect(within(sec2).queryByLabelText("标题")).toBeNull();
+      expect(within(sec2).getByLabelText("年份")).toBeTruthy();
+    });
+
     it("决定按钮取自服务端给的 actions；跳过后自动跳到下一条", async () => {
       api.on("GET", "/api/v1/reviews", { json: list });
       api.on("GET", "/api/v1/reviews/{item_id}", (c) => ({

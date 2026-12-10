@@ -34,7 +34,7 @@ class Overview(BaseModel):
 def overview(ctx: ServiceContext, *, now: datetime | None = None) -> Overview:
     ctx.index.sync()
     total = ctx.index.search(SearchQuery(limit=1)).library_total
-    with_pdf = ctx.index.search(SearchQuery(has_pdf=True, limit=1)).total
+    with_pdf = ctx.index.count_pdf_papers()
     recent = ctx.index.search(SearchQuery(sort="added_desc", limit=RECENT_COUNT)).items
     counts: dict[str, int] = {}
     for w in ctx.state.wanted_list():

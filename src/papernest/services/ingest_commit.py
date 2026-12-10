@@ -103,6 +103,7 @@ class Overrides:
     journal: str | None = None
     journal_abbr: str | None = None
     condensed_title: str | None = None
+    title: str | None = None  # 只对网页条目生效：补标题（metadata_missing 的 title 原因）
     accept_missing: bool = False  # 年份、期刊缺失时直接按 unknown 生成，不再进审核
     exclude: frozenset[str] = frozenset()  # 查重时排除这些 citekey
 
@@ -403,6 +404,8 @@ def finalize_paper(
         res.year = clean_year(ov.year)
     if ov.journal:
         res.journal = ov.journal.strip() or res.journal
+    if ov.title and is_web:
+        res.title = ov.title.strip() or res.title
 
     def review(kind: str, message: str, **extra: Any) -> Finalized:
         return Finalized(

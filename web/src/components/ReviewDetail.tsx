@@ -12,6 +12,7 @@ import {
   REVIEW_ACTION_LABELS,
   REVIEW_KIND_LABELS,
   UI_TEXT,
+  WEB_TEXT,
   type ResolveBody,
 } from "../text";
 import { AsyncButton } from "./AsyncButton";
@@ -22,7 +23,7 @@ import { useToast } from "./Toasts";
 
 type ResolveResult = components["schemas"]["ResolveResult"];
 type Payload = Record<string, unknown>;
-type FieldName = "year" | "journal" | "journal_abbr" | "condensed_title" | "doi" | "citekey";
+type FieldName = "title" | "year" | "journal" | "journal_abbr" | "condensed_title" | "doi" | "citekey";
 
 /**
  * 各裁决需要的输入框。键取自生成的判别联合：后端新增 action 时这里会编译报错，提醒补充。
@@ -32,7 +33,7 @@ const ACTION_FIELDS: Record<ResolveBody["action"], readonly FieldName[]> = {
   skip: [],
   exclude: [],
   keep: [],
-  ingest: ["year", "journal", "journal_abbr", "condensed_title"],
+  ingest: ["title", "year", "journal", "journal_abbr", "condensed_title"],
   use_doi: ["doi"],
   no_doi: [],
   bind: ["citekey"],
@@ -41,6 +42,7 @@ const ACTION_FIELDS: Record<ResolveBody["action"], readonly FieldName[]> = {
 };
 const REQUIRED: Partial<Record<ResolveBody["action"], FieldName>> = { use_doi: "doi", bind: "citekey" };
 const FIELD_LABEL: Record<FieldName, string> = {
+  title: WEB_TEXT.webTitle,
   year: INGEST_TEXT.year,
   journal: INGEST_TEXT.journal,
   journal_abbr: INGEST_TEXT.journalAbbr,
@@ -49,14 +51,18 @@ const FIELD_LABEL: Record<FieldName, string> = {
   citekey: INGEST_TEXT.citekey,
 };
 
+/** 网页快照的审核条目（标题缺失时可在这里补标题，只对网页条目生效）。 */
+const isWebItem = (payload: Payload): boolean => rec(rec(payload.source).web).kind === "webpage";
+
 const isAction = (a: string): a is ResolveBody["action"] => a in ACTION_FIELDS;
 const rec = (v: unknown): Payload => (v && typeof v === "object" && !Array.isArray(v) ? (v as Payload) : {});
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 
 function initialFields(kind: string, payload: Payload): Record<FieldName, string> {
-  const f: Record<FieldName, string> = { year: "", journal: "", journal_abbr: "", condensed_title: "", doi: "", citekey: "" };
+  const f: Record<FieldName, string> = { title: "", year: "", journal: "", journal_abbr: "", condensed_title: "", doi: "", citekey: "" };
   const cur = rec(payload.current);
   if (kind === "metadata_missing") {
+    if (isWebItem(payload)) f.title = str(cur.title);
     f.year = str(cur.year);
     f.journal = str(cur.journal);
     f.journal_abbr = str(cur.journal_abbr);
@@ -69,12 +75,18 @@ function initialFields(kind: string, payload: Payload): Record<FieldName, string
   return f;
 }
 
-function buildBody(action: ResolveBody["action"], kind: string, f: Record<FieldName, string>): ResolveBody {
+function buildBody(
+  action: ResolveBody["action"],
+  kind: string,
+  f: Record<FieldName, string>,
+  web: boolean,
+): ResolveBody {
   switch (action) {
     case "ingest": {
       const body: components["schemas"]["IngestMeta"] = { action };
       if (kind === "metadata_missing") {
         const year = Number(f.year);
+        if (web && f.title.trim()) body.title = f.title.trim();
         if (f.year.trim() !== "" && Number.isInteger(year)) body.year = year;
         if (f.journal.trim()) body.journal = f.journal.trim();
         if (f.journal_abbr.trim()) body.journal_abbr = f.journal_abbr.trim();
@@ -287,7 +299,7 @@ function DetailBody({
       const r = await unwrap(
         client.POST("/api/v1/reviews/{item_id}/resolve", {
           params: { path: { item_id: detail.id } },
-          body: buildBody(action, detail.kind, fields),
+          body: buildBody(action, detail.kind, fields, isWebItem(payload)),
         }),
       );
       const ck = r.citekey ?? null;
@@ -327,7 +339,9 @@ function DetailBody({
       {isOpen ? (
         <div className="review-actions">
           {actions.map((action) => {
-            const names = ACTION_FIELDS[action].filter(() => action !== "ingest" || detail.kind === "metadata_missing");
+            const names = ACTION_FIELDS[action].filter(
+              (n) => action !== "ingest" || (detail.kind === "metadata_missing" && (n !== "title" || isWebItem(payload))),
+            );
             const required = REQUIRED[action];
             const missing = required !== undefined && fields[required].trim() === "";
             const run = () => (action === "exclude" ? setConfirmExclude(true) : resolve(action));

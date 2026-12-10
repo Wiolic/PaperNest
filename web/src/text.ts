@@ -1026,3 +1026,87 @@ export const SETTINGS_TEXT = {
   extPaired: "已配对",
   extUnpaired: "未配对",
 } as const;
+
+// ---- 阶段 10b：网页条目与网址入库 ----
+
+/** 条目类型显示名；界面只在非期刊论文（article、review 之外）时显示。 */
+export const ENTRY_TYPE_LABELS: Record<components["schemas"]["EntryType"], string> = {
+  article: "期刊论文",
+  review: "综述",
+  conference: "会议论文",
+  preprint: "预印本",
+  chapter: "书章",
+  book: "专著",
+  thesis: "学位论文",
+  webpage: "网页",
+  other: "其他",
+};
+
+/** PaperRow 的 entry_type 是 string，未知值原样显示。 */
+export const entryTypeLabel = (t: string): string =>
+  (ENTRY_TYPE_LABELS as Record<string, string>)[t] ?? t;
+
+/** 期刊论文与综述不加类型徽标，避免卡片上到处是噪音。 */
+export const isPlainPaper = (t: string): boolean => t === "article" || t === "review";
+
+export const WEB_TEXT = {
+  openWeb: "原网页",
+  snapshot: "快照",
+  snapshotFailed: "快照打开失败",
+  entryType: "条目类型",
+  webTitle: "标题",
+} as const;
+
+export const URL_INGEST_TEXT = {
+  title: "从网址入库",
+  hint: "每行一个网址，最多 20 个。软件会抓取网页并存一份快照，也可以直接给 PDF 直链。",
+  placeholder: "https://docs.example.org/guide\nhttps://news.example.com/2026/report",
+  inputLabel: "网址（每行一个）",
+  count: (n: number) => `已填 ${n} 个网址`,
+  tooMany: (n: number) => `一次最多 20 个网址，现在有 ${n} 个`,
+  badLine: (line: number) => `第 ${line} 行不是有效网址（需以 http:// 或 https:// 开头）`,
+  preview: "预览",
+  previewBusy: "预览中…",
+  previewing: "正在抓取并分流…（同一网站会间隔几秒，请稍候）",
+  previewFailed: "预览失败",
+  retry: "重试",
+  reset: "重新填写",
+  selectAll: "全选可入库",
+  selectNone: "全不选",
+  selected: (n: number, llm: number) => `已选 ${n} 条 · 预计 LLM 调用 ${llm} 次`,
+  colTitle: "标题",
+  colSite: "网站",
+  colRoute: "分流结果",
+  selectRow: (t: string) => `选择：${t}`,
+  start: "入库",
+  starting: "正在提交…",
+  planExpired: "计划已过期（超过 1 小时），请重新预览",
+  nothingSelectable: "没有可入库的条目。可修改网址后重新预览。",
+  routes: {
+    webpage: "网页",
+    pdf: "PDF",
+    paper_landing: "转待下载",
+    duplicate: "已在库",
+    too_short: "太短",
+    failed: "失败",
+    invalid: "网址无效",
+  } as Record<string, string>,
+  reasonFallback: {
+    webpage: "将作为网页条目入库并保存快照",
+    pdf: "PDF 直链，按普通文献入库",
+  } as Record<string, string>,
+  resultTitle: "入库结果",
+  outcomes: {
+    ingested: "已入库",
+    duplicate: "重复",
+    review: "待审核",
+    wanted: "已加入想要的文献",
+    in_library: "已在库中",
+    skipped: "跳过",
+    error: "出错",
+  } as Record<string, string>,
+  goReview: "去审核",
+  goLibrary: "去文献库",
+  notDone: (status: string) => `任务未正常结束：${status}`,
+  more: (n: number) => `还有 ${n} 条，见任务详情`,
+} as const;

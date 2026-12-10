@@ -768,6 +768,16 @@ class Index:
                 ),
             )
 
+    def count_pdf_papers(self) -> int:
+        """有 PDF 的条目数；网页条目的主文件是 html 快照，不算 PDF。"""
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT count(*) FROM papers WHERE has_pdf=1 AND entry_type != 'webpage'")
+                .fetchone()
+            )
+            return int(row[0])
+
     def keyword_counts(self) -> list[FacetCount]:
         """关键词计数：次数降序，次数相同按字典序，结果稳定。"""
         with self._lock:

@@ -63,6 +63,7 @@ class IngestMeta(_Dec):
     journal: str | None = None
     journal_abbr: str | None = None
     condensed_title: str | None = None
+    title: str | None = None  # 只对网页条目生效，用于补标题；其他条目忽略并给警告
 
 
 class UseDoi(_Dec):
@@ -374,6 +375,7 @@ def resolve(
     # ---- 入库类 ----
     req = _load_request(ctx, item)
     ov = Overrides()
+    extra_warns: list[str] = []
     if isinstance(dec, UseDoi):
         doi = normalize_doi(dec.doi)
         if not is_valid_doi(doi):
@@ -386,11 +388,14 @@ def resolve(
         res.warnings.append("已按审核不使用 DOI")
         req.resolved = res
     elif isinstance(dec, IngestMeta):
+        if dec.title and req.item.kind != "webpage":
+            extra_warns.append("title 只对网页条目生效，已忽略")
         ov = Overrides(
             year=dec.year,
             journal=dec.journal,
             journal_abbr=dec.journal_abbr,
             condensed_title=dec.condensed_title,
+            title=dec.title,
             accept_missing=True,
         )
     elif isinstance(dec, IngestNew):
@@ -402,4 +407,4 @@ def resolve(
     else:  # pragma: no cover - 判别联合已穷尽
         raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "不支持的 action")
     applied = _ingest_request(ctx, item, req, ov)
-    return _result(ctx, item, dec, decided_by, applied)
+    return _result(ctx, item, dec, decided_by, applied, warnings=extra_warns)
