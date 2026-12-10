@@ -1,12 +1,19 @@
 import { claimToMarkdown, resultToMarkdown, venueOf, verdictLabel, type CiteResultView } from "../lib/citeResult";
 import { copyText } from "../lib/clipboard";
-import { CITE_TEXT } from "../text";
+import { useSelectedWordDoc, useWordStatus } from "../lib/word";
+import { useInsertIntoWord } from "../lib/wordInsert";
+import { CITE_TEXT, WORD_TEXT } from "../text";
 import { CitekeyLink } from "./CitekeyLink";
 import { useToast } from "./Toasts";
 
 /** 引文献结果：逐论点一块，候选 citekey 可点开阅读窗格，可复制 `[[citekey]]` 与 Markdown。 */
 export function CiteResult({ result }: { result: CiteResultView }) {
   const toast = useToast();
+  // Word 没开（状态接口非 200）就不显示"插入到 Word"
+  const wordStatus = useWordStatus(false);
+  const wordDoc = useSelectedWordDoc(wordStatus.data?.documents).doc;
+  const insertIntoWord = useInsertIntoWord();
+  const word = wordStatus.isSuccess;
   const copy = async (text: string) => {
     const ok = await copyText(text);
     toast(ok ? { text: CITE_TEXT.copied, kind: "ok", timeoutMs: 2500 } : { text: CITE_TEXT.copyFailed, kind: "error" });
@@ -50,6 +57,16 @@ export function CiteResult({ result }: { result: CiteResultView }) {
                       >
                         {CITE_TEXT.copyCite}
                       </button>
+                      {word && (
+                        <button
+                          type="button"
+                          className="small"
+                          aria-label={`${WORD_TEXT.insertToWord} ${j.citekey}`}
+                          onClick={() => void insertIntoWord([j.citekey], { doc: wordDoc })}
+                        >
+                          {WORD_TEXT.insertToWord}
+                        </button>
+                      )}
                     </div>
                     <div>{j.title}</div>
                     <div className="muted">{venueOf(j)}</div>

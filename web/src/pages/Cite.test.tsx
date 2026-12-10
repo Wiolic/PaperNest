@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { errorResponse, FakeApi, FakeEventSource, renderWithProviders } from "../test/fakeApi";
+import { storeWordDoc } from "../lib/word";
 import Cite from "./Cite";
 
 function Probe() {
@@ -209,5 +210,67 @@ describe("引文献页", () => {
     api.networkDown = true;
     await user.click(screen.getByRole("button", { name: "开始" }));
     expect(await screen.findByText("出了点问题，请重试")).toBeTruthy();
+  });
+});
+
+describe("引文献页：插入到 Word", () => {
+  const api = new FakeApi();
+  const done = (id: string) => ({
+    id,
+    kind: "cite",
+    status: "succeeded",
+    params: { text: "x" },
+    progress_done: 0,
+    progress_total: 0,
+    message: "",
+    created_at: "2026-01-01T10:00:00",
+    result: cite,
+  });
+  beforeEach(() => {
+    api.install();
+    FakeEventSource.install();
+    api.on("GET", "/api/v1/jobs", { json: [] });
+    api.on("GET", "/api/v1/papers/facets", { json: { journals: [], status: [], tags: [], types: [], years: [] } });
+    api.on("POST", "/api/v1/cite", { status: 202, json: { job_id: "j1" } });
+    api.on("GET", "/api/v1/jobs/{job_id}", { json: done("j1") });
+  });
+  afterEach(() => {
+    api.restore();
+    api.reset();
+    FakeEventSource.reset();
+  });
+
+  const run = async () => {
+    const user = userEvent.setup();
+    renderWithProviders(page);
+    await user.type(screen.getByLabelText(/把要找引用的正文/), "铱基催化剂在酸性介质中更稳定。");
+    await user.click(screen.getByRole("button", { name: "开始" }));
+    await screen.findByTestId("cite-result");
+    return user;
+  };
+
+  it("Word 未运行（状态非 200）时不显示按钮", async () => {
+    api.on("GET", "/api/v1/word/status", errorResponse(409, "word_unavailable", "x", { reason: "not_running" }));
+    await run();
+    await waitFor(() => expect(api.calls("GET", "/api/v1/word/status").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("button", { name: /插入到 Word/ })).toBeNull();
+  });
+
+  it("Word 在运行时每条结果有按钮；点击插入到所记住的文档并弹 toast", async () => {
+    storeWordDoc("d2");
+    const d = (key: string) => ({ key, name: key, path: null, saved: true, active: key === "d1", read_only: false, protected: false });
+    api.on("GET", "/api/v1/word/status", { json: { documents: [d("d1"), d("d2")] } });
+    api.on("POST", "/api/v1/word/insert", {
+      json: { cite_id: "c", merged: false, rendered_text: "[3]", refresh: { changed: 0, citations: 1, document: "d2", references: 1, style: "s" } },
+    });
+    const user = await run();
+    expect(screen.getAllByRole("button", { name: /插入到 Word/ })).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "插入到 Word smith2020" }));
+    await screen.findByText("已插入 [3]，参考文献已更新");
+    expect(api.calls("POST", "/api/v1/word/insert")[0]!.body).toEqual({
+      doc: "d2",
+      citekeys: ["smith2020"],
+      merge_adjacent: true,
+    });
   });
 });
