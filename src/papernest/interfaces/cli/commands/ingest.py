@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+from typer.core import TyperGroup
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import JobRecord, ReviewItem
 from papernest.interfaces.cli.commands import _maintenance as mrender
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.services import ingest_web as web_service
 from papernest.services import maintenance_ops as ops
 from papernest.services import review as review_service
 from papernest.services.ingest import (
@@ -24,10 +26,28 @@ from papernest.services.ingest import (
     list_inbox,
     plan_ingest,
 )
+from papernest.services.ingest_web import IngestUrlReport, UrlIngestPlan
 from papernest.services.jobs import run_foreground
 
 EXIT_CANCELLED = 130
 
+
+class _IngestGroup(TyperGroup):
+    """`ingest url …` 走子命令；其余写法（`ingest [路径] --apply`）仍是原来的入库命令 run。"""
+
+    # 不标注 click 的类型：新版 typer 自带一份 click，与独立安装的类型不兼容
+    def resolve_command(self, ctx: Any, args: list[str]) -> Any:
+        if args and args[0] not in self.commands:
+            args = ["run", *args]
+        return super().resolve_command(ctx, args)
+
+
+ingest_app = typer.Typer(
+    cls=_IngestGroup,
+    help="入库：`ingest [路径…] [--apply]` 处理 PDF；`ingest url <网址>…` 从网址入库",
+    no_args_is_help=False,
+    invoke_without_command=False,
+)
 inbox_app = typer.Typer(help="inbox（待入库文件夹）", no_args_is_help=True)
 review_app = typer.Typer(help="审核队列", no_args_is_help=True)
 
@@ -105,6 +125,7 @@ def _dump_json(obj: Any) -> str:
 # ---- ingest ----
 
 
+@ingest_app.command("run", hidden=True)
 def ingest(
     ctx: typer.Context,
     paths: Annotated[
@@ -138,6 +159,94 @@ def ingest(
         rec = run_foreground(sc, "ingest", params.model_dump(mode="json"), console=not as_json)
         text = _render_report(IngestReport.model_validate(rec.result)) if rec.result else ""
         _finish(rec, as_json, text)
+
+
+_URL_ROUTE = {
+    "pdf": "PDF",
+    "webpage": "网页",
+    "paper_landing": "论文落地页",
+    "too_short": "正文过短",
+    "failed": "抓取失败",
+    "invalid": "网址不合法",
+    "duplicate": "已在库中",
+}
+_URL_OUTCOME = {
+    "ingested": "入库",
+    "duplicate": "重复",
+    "review": "待审核",
+    "wanted": "已加入想要的文献",
+    "in_library": "已在库中",
+    "skipped": "跳过",
+    "error": "出错",
+}
+
+
+def _render_url_plan(plan: UrlIngestPlan) -> str:
+    lines = [f"共 {len(plan.items)} 个网址，预计 LLM 调用约 {plan.llm_calls} 次"]
+    for it in plan.items:
+        mark = "可入库" if it.selectable else "不入库"
+        head = f"  [{it.index}] [{_URL_ROUTE.get(it.route, it.route)}｜{mark}] {it.url}"
+        lines.append(head)
+        detail = "；".join(x for x in (it.title, it.site_name, it.reason) if x)
+        if detail:
+            lines.append(f"        {detail}")
+    lines += [f"警告：{w}" for w in plan.warnings]
+    return "\n".join(lines)
+
+
+def _render_url_report(r: IngestUrlReport) -> str:
+    lines = [f"处理 {len(r.results)} 条，LLM 调用 {r.llm_calls} 次"]
+    for x in r.results:
+        ck = f" {x.citekey}" if x.citekey else ""
+        msg = f"：{x.message}" if x.message else ""
+        lines.append(f"  [{_URL_OUTCOME.get(x.outcome, x.outcome)}]{ck} ← {x.url}{msg}")
+        lines += [f"      警告：{w}" for w in x.warnings]
+    lines += [f"警告：{w}" for w in r.warnings]
+    return "\n".join(lines)
+
+
+@ingest_app.command("url")
+def ingest_url(
+    ctx: typer.Context,
+    urls: Annotated[list[str], typer.Argument(help="要入库的网址（1–20 个）")],
+    yes: Annotated[
+        bool, typer.Option("--yes", help="不再询问，直接入库计划里可入库的条目")
+    ] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """抓取网址、打印分流计划；确认（或 --yes）后入库。会联网，入库会调 LLM。"""
+    with _guard(as_json), _context(ctx, library, "online") as sc:
+        plan = web_service.plan_ingest_urls(sc, urls)
+        ready = [it for it in plan.items if it.selectable]
+        if not as_json:
+            typer.echo(_render_url_plan(plan))
+        if not ready:
+            if as_json:
+                typer.echo(_dump_json({"plan": plan.model_dump(mode="json"), "applied": False}))
+            else:
+                typer.echo("没有可入库的条目。")
+            return
+        if not yes:
+            if as_json:
+                # JSON 模式不交互：只输出计划，加 --yes 才执行
+                typer.echo(_dump_json({"plan": plan.model_dump(mode="json"), "applied": False}))
+                return
+            if not typer.confirm(f"入库以上 {len(ready)} 条？", default=False):
+                typer.echo("已取消，未入库。")
+                return
+        rec = web_service.apply_ingest_urls(sc, plan.plan_id, None, runner=None)
+        if as_json:
+            typer.echo(
+                _dump_json(
+                    {"plan": plan.model_dump(mode="json"), "applied": True, **_job_json(rec)}
+                )
+            )
+            if rec.status == "failed":
+                raise typer.Exit(1)
+            return
+        text = _render_url_report(IngestUrlReport.model_validate(rec.result)) if rec.result else ""
+        _finish(rec, False, text)
 
 
 # ---- inbox ----
@@ -260,6 +369,7 @@ def review_resolve(
     journal: Annotated[str | None, typer.Option("--journal")] = None,
     journal_abbr: Annotated[str | None, typer.Option("--journal-abbr")] = None,
     condensed_title: Annotated[str | None, typer.Option("--condensed-title")] = None,
+    title: Annotated[str | None, typer.Option("--title", help="只对网页条目生效：补标题")] = None,
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
@@ -275,6 +385,7 @@ def review_resolve(
                 "journal": journal,
                 "journal_abbr": journal_abbr,
                 "condensed_title": condensed_title,
+                "title": title,
             }.items()
             if v is not None
         }
@@ -291,6 +402,6 @@ def review_resolve(
 
 
 def register(app: typer.Typer) -> None:
-    app.command("ingest")(ingest)
+    app.add_typer(ingest_app, name="ingest")
     app.add_typer(inbox_app, name="inbox")
     app.add_typer(review_app, name="review")
