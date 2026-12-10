@@ -38,7 +38,8 @@
 - **阶段 10 第 0、1、0b 段**（2026-12-09，架构档指挥执行子代理）：非期刊条目与库格式 v2；CSL 样式核对（保留 7 个，删 Angewandte）、`store`/`paper_to_csl`/`render`、GB/T 多语言 layout；网页条目数据模型（`webpage`、`url`、`accessed`）。见「阶段 10 第 0、1、0b 段」。
 - **计划调整**（2026-12-09，用户定）：网页入库与引用；新增阶段 10b（`docs/specs/10b-web-ingest.md`），PLAN 已写入。
 - **阶段 10 第 2 段**（2026-12-10，架构档指挥执行子代理）：文章号同时写 `page`/`number`；citeproc-py `Group` 补丁（GB/T 出 `[M]` `[D]` `[Z]`）；`port.py`、`FakeWord`、`refresh.py`、插入/刷新/换样式/移表/状态服务、`word_cites` 与 rename/merge 同步、`com.py`、`[word]` 配置节与 `word_unavailable`。见「阶段 10 第 2 段」。
-- **下一步**：阶段 10 第 3 段（`locate.py`、`analyze_text` 抽取、自动建议、纯文本副本、旧文档升级），执行档；阶段 10b 第 1 段可在 worktree 并行。
+- **阶段 10b 第 1 段**（2026-12-09，分支 `stage10b-seg1`，2026-12-10 已合并到 main）：网页抓取适配器 `adapters/web.py`、正文抽取与四类分流 `services/web_extract.py`、`[web]` 配置节，架构档已验收裁决，见「阶段 10b 第 1 段」。
+- **下一步**：阶段 10 第 3 段（`locate.py`、`analyze_text` 抽取、自动建议、纯文本副本、旧文档升级），本对话做；阶段 10b 第 2 段（`ingest_web` 服务等）可在 worktree 并行。
 
 ## 待用户决定
 
@@ -179,6 +180,34 @@
 16. maintenance：`word_cites` 改写排在笔记与文件步骤之后、可回滚；plan 带 `word_cites` 计数，plan 与 apply 之间新增登记会报"计划已过期"。**照准**。
 
 **第 5 段自验（本机 Word，虚构样例库）重点**：块级参考文献表的创建与"书目"样式；中英文界面下内置样式；光标紧邻控件结束标记时 `after_control`（End+1）与控件内末尾 `in_control`；含多控件、表格、手动换行段落的 `paragraphs()` 与 `para_index` 一致；混合格式引用控件的 `runs` 读回（刷新后不产生多余写入）；修订模式；一次 Ctrl+Z；只读/受保护；`FormattedText` 移表后 Tag/Title/锁保留、原控件删净；脚注里 `ContentControls.Add` 可用性。
+
+### 阶段 10b 第 1 段（执行档，2026-12-09）
+
+完成（规格 10b 第 2、3、5 节中适配器与抽取部分；服务 `ingest_web`、REST/CLI/MCP/前端留给第 2、3 段）：
+
+- `adapters/web.py`：`HttpWebFetcher`（`WebFetcher` 协议与 `FetchedPage` 在 `adapters/base.py`）。逐跳手动重定向（≤5 次）、每一跳先做地址检查、流式读取超限即中止、只收 html/xhtml/pdf、超时 30 秒。**失败表达**：`fetch` 抛 `WebFetchError`，带 `reason`（`network_error`/`http_status`/`blocked_address`/`unsupported_content`/`too_large`/`too_many_redirects`/`invalid_url`）、中文 `message`、`status`（仅 `http_status`）；服务层逐条捕获即可。非法网址由调用者用 `validate_web_url` 转 `INVALID_ARGUMENT`。`HttpClient` 加 `open_plain_client`（沿用 UA 与 transport，不跟随重定向、不进缓存）。
+- `services/web_extract.py`：`extract_web(page) -> WebExtract`、`classify_fetched(page, extract, *, min_text_chars) -> Route`（`Route` 带 `kind`、`reason`、`doi_hint`、`pdf_hint`）。trafilatura 惰性导入。
+- 配置 `[web]`（`WebCfg`）并入 `LibraryConfig` 与设置页可编辑节；依赖组 `web = ["trafilatura"]`（装的是 2.4.0，Apache-2.0）并入 `all`。
+- 测试：`tests/unit/test_web_fetch.py`、`test_web_extract.py`，样例 `tests/fixtures/web/`（虚构）。
+
+待架构档决定（执行档按最保守做法处理）：
+
+1. **DNS 重绑定**：地址检查与实际连接各查一次 DNS，中间有竞态；未做连接级钉 IP（需自定义 transport）。已在模块注释说明。是否要钉，请决定。
+2. **地址黑名单比规格宽**：除回环/私有/链路本地/保留/组播/未指定外，凡 `not is_global` 的也拒（含 100.64.0.0/10 共享地址段）；`localhost` 与 `*.localhost` 按名拒绝；解析失败报 `network_error`。
+3. **`extract_web` 对 PDF**：不调 trafilatura，只返回 `site_name`（主机名）的空抽取；`classify_fetched` 先判 PDF。
+4. **`paper_landing` 判据**：`citation_doi`、`dc.identifier`（含 `dc.identifier.doi`、`prism.doi`，须是合法 DOI）或 `citation_pdf_url`，三者有其一；落地页判定先于 `too_short`（论文落地页正文常很短）。
+5. **标题**：尾缀去除只作用于 `<title>` 后备（规格原文）；trafilatura 标题不再处理。分隔符 ` - `、` | `、` – `、` — `、` · `、` :: `、`｜`、`_`，且尾缀须与站点名（忽略大小写）一致。
+6. **作者**：trafilatura 作者按 `;` 拆分；`<meta name="author">` 不拆（机构名里可能有逗号）。
+7. **年份**：`datePublished`（JSON-LD、itemprop）并入"发布日期"一档，`og:updated_time` 并入"修改日期"一档（规格只列了 `dateModified`）。
+8. **编码**：`gb2312`/`gbk` 声明一律按 `gb18030`（超集）解码；头与 meta 都解不了时先试 UTF-8，再用 trafilatura 的 `decode_file`。
+9. **`WebCfg` 加了下限校验**（`max_page_mb` 1–200、其余非负），规格未写。
+10. **ErrorCode.NOT_SUPPORTED** 已存在，直接用；未改 DATA_MODEL/ARCHITECTURE/specs。
+11. 同主机间隔 `per_host_interval_s` 只进配置，抓取器本身不限速（规格把间隔放在 `plan_ingest_urls`，第 2 段做）。
+
+**架构档验收与裁决（2026-12-09）**：
+- 审读 `adapters/web.py`、`services/web_extract.py` 后补两处小改：重定向每一跳先查 scheme 再解析主机名（非 http(s) 目标不去做 DNS 查询）；trafilatura 标题同样过 `strip_site_suffix`（它常常就是 `<title>` 原文，尾缀与站点名不一致时不动）——即待决 5 改为"标题后两级都去尾缀"。
+- 待决 1（DNS 重绑定）：接受为已知限制，不钉 IP。理由：攻击需控制域名解析且恰在两次查询间切换，只能发 GET；本软件单用户本机运行。若以后 MCP 网址入库开放给无人值守流程再议。
+- 待决 2、3、4、6、7、8、9、10、11：照准。`paper_landing` 先于 `too_short` 是对的（规格 3.2 顺序本就如此）。
 
 ## 相对 `PLAN.md` 的调整
 

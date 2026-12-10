@@ -434,6 +434,12 @@ class WordCfg(_Model):
     csl_dir: str = ""  # 用户自定义 CSL 文件夹，空 = 不用
 
 
+class WebCfg(_Model):
+    max_page_mb: int = Field(default=10, ge=1, le=200)
+    min_text_chars: int = Field(default=500, ge=0)
+    per_host_interval_s: float = Field(default=2, ge=0)
+
+
 class LibraryConfig(_Model):
     library: LibraryMeta = Field(default_factory=LibraryMeta)
     llm: LlmCfg = Field(default_factory=LlmCfg)
@@ -443,6 +449,7 @@ class LibraryConfig(_Model):
     acquire: AcquireCfg = Field(default_factory=AcquireCfg)
     discovery: DiscoveryCfg = Field(default_factory=DiscoveryCfg)
     word: WordCfg = Field(default_factory=WordCfg)
+    web: WebCfg = Field(default_factory=WebCfg)
 
 
 class ServeCfg(_Model):

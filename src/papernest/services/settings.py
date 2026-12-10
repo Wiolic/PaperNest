@@ -24,7 +24,16 @@ from papernest.core.vocab import Vocab, parse_discovery
 from papernest.services.context import ServiceContext
 
 # format_version 在 [library] 节里，不在可改范围内
-EDITABLE_SECTIONS = ("llm", "ingest", "note", "network", "acquire", "discovery", "word")
+EDITABLE_SECTIONS = (
+    "llm",
+    "ingest",
+    "note",
+    "network",
+    "acquire",
+    "discovery",
+    "word",
+    "web",
+)
 # Vocab 只加载这三个文件；discovery.yaml 由 core.vocab.load_discovery 独立处理，
 # 这里只做文本读写与 parse_discovery 校验（不进 VOCAB_FILES，免得被当成 Vocab 的文件）
 DISCOVERY_NAME = "discovery"
