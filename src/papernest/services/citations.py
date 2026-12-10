@@ -207,7 +207,11 @@ class _Claim(BaseModel):
 
 
 def _segment(
-    ctx: ServiceContext, params: CiteParams, text: str, job: JobHandle, calls: list[int]
+    ctx: ServiceContext,
+    mode: Literal["sentence", "paragraph"],
+    text: str,
+    job: JobHandle,
+    calls: list[int],
 ) -> list[_Claim]:
     llm = ctx.require_llm()
     system = P7.render_system()
@@ -226,14 +230,14 @@ def _segment(
         out = llm.complete_json(
             "summarize",
             system,
-            P7.render_user(chunk, params.mode, (i, len(chunks))),
+            P7.render_user(chunk, mode, (i, len(chunks))),
             P7.SegmentResult,
             job_id=job.job_id,
             on_event=on_event,
         )
         for c in out.claims:
             phrases = P7.regex_to_phrases(c.keyword_regex) if c.needs_citation else []
-            if params.mode == "sentence":
+            if mode == "sentence":
                 union += phrases
                 if not c.needs_citation:
                     first_reason = first_reason or c.reason_if_not
@@ -248,7 +252,7 @@ def _segment(
                         phrases=phrases,
                     )
                 )
-    if params.mode == "sentence":
+    if mode == "sentence":
         phrases = _clean_keywords(union)
         if phrases:
             return [_Claim(text=text, needs_citation=True, reason_if_not=None, phrases=phrases)]
@@ -358,25 +362,65 @@ def _judge_claim(
     return result
 
 
+def analyze_text(
+    ctx: ServiceContext,
+    text: str,
+    selection: PaperSelection,
+    max_candidates: int,
+    job: JobHandle,
+    *,
+    mode: Literal["sentence", "paragraph"] = "paragraph",
+    keywords: list[str] | None = None,
+    calls: list[int] | None = None,
+    selected: dict[str, PaperRow] | None = None,
+    report_progress: bool = True,
+) -> list[ClaimResult]:
+    """对一段文字做"拆论点（P07）→ 检索 → 判断（P06）"，`run_cite` 与 Word 自动建议共用。
+
+    `calls` 是调用计数器（单元素列表，由调用方持有以便跨多段文字累计）；`selected` 给了就不再
+    按 `selection` 重新解析文献范围（自动建议对每个块都调用，范围只需解析一次）；
+    `report_progress=False` 时不写进度，由调用方自己报。`text` 由调用方校验长度。
+    """
+    ctx.require_llm()  # 没有密钥：在任何处理之前就失败
+    text = text.strip()
+    if selected is None:
+        selected = {r.citekey: r for r in select_papers(ctx, selection)}
+    if calls is None:
+        calls = [0]
+    user_kw = _clean_keywords(keywords or [])
+    if mode == "paragraph" and user_kw:
+        job.log("整段模式忽略 keywords，由 P07 为每条论点生成关键词")
+    if mode == "sentence" and user_kw:
+        claims = [_Claim(text=text, needs_citation=True, reason_if_not=None, phrases=user_kw)]
+    else:
+        claims = _segment(ctx, mode, text, job, calls)
+    total = len(claims)
+    if report_progress:
+        job.progress(0, total, "")
+    results: list[ClaimResult] = []
+    for i, claim in enumerate(claims):
+        if report_progress:
+            job.progress(i, total, claim.text[:30])
+        results.append(_judge_claim(ctx, claim, selected, max_candidates, job, calls))
+    if report_progress:
+        job.progress(total, total, "")
+    return results
+
+
 def run_cite(ctx: ServiceContext, params: CiteParams, job: JobHandle) -> CiteResult:
     ctx.require_llm()  # 没有密钥：在任何处理之前就失败
     text = _validate(params)
-    selected = {r.citekey: r for r in select_papers(ctx, params.selection)}
     calls = [0]
-    user_kw = _clean_keywords(params.keywords)
-    if params.mode == "paragraph" and user_kw:
-        job.log("整段模式忽略 keywords，由 P07 为每条论点生成关键词")
-    if params.mode == "sentence" and user_kw:
-        claims = [_Claim(text=text, needs_citation=True, reason_if_not=None, phrases=user_kw)]
-    else:
-        claims = _segment(ctx, params, text, job, calls)
-    total = len(claims)
-    job.progress(0, total, "")
-    results: list[ClaimResult] = []
-    for i, claim in enumerate(claims):
-        job.progress(i, total, claim.text[:30])
-        results.append(_judge_claim(ctx, claim, selected, params.max_candidates, job, calls))
-    job.progress(total, total, "")
+    results = analyze_text(
+        ctx,
+        text,
+        params.selection,
+        params.max_candidates,
+        job,
+        mode=params.mode,
+        keywords=params.keywords,
+        calls=calls,
+    )
     return CiteResult(claims=results, llm_calls=calls[0])
 
 
