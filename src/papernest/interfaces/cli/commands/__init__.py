@@ -25,6 +25,7 @@ from papernest.interfaces.cli.commands import (
     trash,
     usage,
     vocab,
+    word,
 )
 
 
@@ -50,5 +51,6 @@ def register(app: typer.Typer) -> None:
         acquire,
         serve,
         mcp,
+        word,
     ):
         module.register(app)
