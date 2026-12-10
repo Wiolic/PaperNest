@@ -62,7 +62,15 @@ _BUSY = {RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER}
 RPC_E_DISCONNECTED = -2147417848
 RPC_S_SERVER_UNAVAILABLE = -2147023174
 RPC_S_CALL_FAILED = -2147023170
-_GONE = {RPC_E_DISCONNECTED, RPC_S_SERVER_UNAVAILABLE, RPC_S_CALL_FAILED}
+RPC_S_UNKNOWN_IF = -2147023179  # 0x800706B5：进程那头的接口已不在（Word 重启后旧句柄）
+RPC_S_INTERNAL_ERROR = -2147023130  # 0x800706E6
+_GONE = {
+    RPC_E_DISCONNECTED,
+    RPC_S_SERVER_UNAVAILABLE,
+    RPC_S_CALL_FAILED,
+    RPC_S_UNKNOWN_IF,
+    RPC_S_INTERNAL_ERROR,
+}
 MAX_BUSY_WAIT = 10.0  # 单个 COM 调用的总等待上限（秒）
 
 # Word 枚举
@@ -151,6 +159,32 @@ def _guard(fn: Callable[[], _T]) -> _T:
             ) from e
 
 
+def _resolve(o: Any, name: str) -> None:
+    """pywin32 动态绑定按名字查 DISPID 失败时一律抛不带原因的 AttributeError（原 com_error 被吞），
+    Word 拒绝调用（用户正在编辑、忙）时也是如此（第 5 段自验发现）。直接再查一次 DISPID
+    拿到真正的 com_error，交给 `_guard` 按忙碌/断开处理；查得到就说明是瞬时问题。"""
+    ole = getattr(o, "_oleobj_", None)
+    if ole is None:
+        raise AttributeError(name)
+    ole.GetIDsOfNames(name)
+
+
+def _get(o: Any, name: str) -> Any:
+    try:
+        return getattr(o, name)
+    except AttributeError:
+        _resolve(o, name)
+        return getattr(o, name)
+
+
+def _set(o: Any, name: str, v: Any) -> None:
+    try:
+        setattr(o, name, v)
+    except AttributeError:
+        _resolve(o, name)
+        setattr(o, name, v)
+
+
 def _unwrap(v: Any) -> Any:
     return v._o if isinstance(v, _Proxy) else v
 
@@ -165,12 +199,12 @@ class _Proxy:
 
     def __getattr__(self, name: str) -> Any:
         o = object.__getattribute__(self, "_o")
-        return _wrap(_guard(lambda: getattr(o, name)))
+        return _wrap(_guard(lambda: _get(o, name)))
 
     def __setattr__(self, name: str, value: Any) -> None:
         o = object.__getattribute__(self, "_o")
         v = _unwrap(value)
-        _guard(lambda: setattr(o, name, v))
+        _guard(lambda: _set(o, name, v))
 
     def __call__(self, *args: Any) -> Any:
         o = object.__getattribute__(self, "_o")
@@ -343,8 +377,30 @@ class ComDoc:
     def _title_for(tag: str) -> str:
         return BIB_TITLE if tag == BIB_TAG else CITE_TITLE
 
+    @contextmanager
+    def _unlock_active_selection(self) -> Iterator[None]:
+        """Word 的怪癖（第 5 段自验发现）：活动窗口光标落在锁定内容的控件里时，
+        `ContentControls.Add` 在任何文档、任何位置都报"选定内容已被锁定"。
+        临时解开光标所在控件链的 LockContents，加完恢复；不移动用户的光标。"""
+        unlocked: list[Any] = []
+        try:
+            cc = self._app.Selection.Range.ParentContentControl
+        except PaperNestError:
+            cc = None  # 光标在取不到 Range 的地方（如对话框焦点）：按原样尝试
+        try:
+            while cc is not None:
+                if bool(cc.LockContents):
+                    cc.LockContents = False
+                    unlocked.append(cc)
+                cc = cc.ParentContentControl
+            yield
+        finally:
+            for c in unlocked:
+                c.LockContents = True
+
     def _add_control(self, rng: Any, tag: str) -> Any:
-        cc = rng.ContentControls.Add(_WD_RICH_TEXT, rng)
+        with self._unlock_active_selection():
+            cc = rng.ContentControls.Add(_WD_RICH_TEXT, rng)
         cc.Tag = tag
         cc.Title = self._title_for(tag)
         cc.LockContentControl = False

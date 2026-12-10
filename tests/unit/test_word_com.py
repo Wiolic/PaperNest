@@ -177,3 +177,71 @@ def test_selection_uses_document_window_not_active_window() -> None:
     cd._cursor_after(SimpleNamespace(Range=SimpleNamespace(End=10)))  # pyright: ignore[reportPrivateUsage]
     assert doc_sel.calls == [(11, 11)]
     assert app_sel.calls == []
+
+
+def test_add_control_unlocks_locked_control_under_active_selection() -> None:
+    # 第 5 段自验发现：活动光标在锁定控件里时 ContentControls.Add 一律失败
+    outer = SimpleNamespace(LockContents=True, ParentContentControl=None)
+    inner = SimpleNamespace(LockContents=False, ParentContentControl=outer)
+    seen: list[bool] = []
+    added = SimpleNamespace(Tag="", Title="", LockContentControl=True, LockContents=False)
+
+    def add(_kind: int, _rng: Any) -> SimpleNamespace:
+        seen.append(outer.LockContents)
+        return added
+
+    app = SimpleNamespace(
+        Selection=SimpleNamespace(Range=SimpleNamespace(ParentContentControl=inner))
+    )
+    doc = SimpleNamespace(TrackRevisions=False)
+    cd = com.ComDoc(app, doc, None)  # type: ignore[arg-type]
+    rng = SimpleNamespace(ContentControls=SimpleNamespace(Add=add))
+    cc = cd._add_control(rng, "papernest:bibliography")  # pyright: ignore[reportPrivateUsage]
+    assert seen == [False]  # 加控件时已解锁
+    assert outer.LockContents is True and inner.LockContents is False  # 恢复原状
+    assert cc.LockContents is True and cc.Tag == "papernest:bibliography"
+
+
+class _FlakyOle:
+    def __init__(self, fails: int, hresult: int) -> None:
+        self.fails, self.hresult = fails, hresult
+
+    def GetIDsOfNames(self, name: str) -> int:  # noqa: N802 — COM 方法名
+        if self.fails > 0:
+            self.fails -= 1
+            raise FakeComError(self.hresult)
+        return 1
+
+
+class _FlakyDispatch:
+    """模拟 pywin32 dynamic：查名字失败时抛不带原因的 AttributeError。"""
+
+    def __init__(self, fails: int, hresult: int = com.RPC_E_CALL_REJECTED) -> None:
+        object.__setattr__(self, "_oleobj_", _FlakyOle(fails, hresult))
+
+    def __getattr__(self, name: str) -> str:
+        ole: _FlakyOle = object.__getattribute__(self, "_oleobj_")
+        if ole.fails > 0:
+            raise AttributeError(f"Item.{name}")
+        return "ok"
+
+
+def test_busy_name_lookup_is_retried(fake_com: list[float]) -> None:
+    p = com._Proxy(_FlakyDispatch(fails=2))  # pyright: ignore[reportPrivateUsage]
+    assert p.StoryRanges == "ok"
+    assert len(fake_com) >= 1  # 退避过
+
+
+def test_name_lookup_busy_forever_reports_busy(fake_com: list[float]) -> None:
+    p = com._Proxy(_FlakyDispatch(fails=10_000))  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(PaperNestError) as ei:
+        _ = p.FullName
+    assert ei.value.details["reason"] == "busy"
+
+
+def test_plain_attribute_error_passes_through(fake_com: list[float]) -> None:
+    def fn() -> str:
+        raise AttributeError("no such member")
+
+    with pytest.raises(AttributeError):
+        com._guard(fn)  # pyright: ignore[reportPrivateUsage]
