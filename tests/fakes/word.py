@@ -382,6 +382,18 @@ class FakeDoc:
 
     def delete_control(self, handle: str, keep_text: bool) -> None:
         self._touch("delete_control")
+        for at, b in enumerate(self._blocks):
+            if isinstance(b, _Bib) and b.handle == handle:
+                # 参考文献表是块级控件：留文字时各条变成"书目"样式的普通段落
+                keep = [_Para(list(runs_text(e)), "书目") for e in b.entries] if keep_text else []
+                self._blocks[at : at + 1] = keep
+                if not self._blocks:
+                    self._blocks.append(_Para([]))
+                return
+        for k, oc in enumerate(self.other_controls):  # 脚注等：文字流未建模，直接去掉控件
+            if oc.handle == handle:
+                del self.other_controls[k]
+                return
         items, i, p = self._locate(handle)
         c = items[i]
         assert isinstance(c, FakeControl)
