@@ -28,6 +28,7 @@ from papernest.interfaces.mcp import (
     tools_knowledge,
     tools_maintenance,
     tools_read,
+    tools_word,
     tools_write,
 )
 from papernest.interfaces.mcp.results import error_result
@@ -89,6 +90,15 @@ TOOL_NAMES = (
     "wanted_reset",
     "acquire",
     "acquire_status",
+    "word_status",
+    "word_styles",
+    "word_insert",
+    "word_refresh",
+    "word_set_style",
+    "word_autocite",
+    "word_autocite_apply",
+    "word_plain",
+    "word_upgrade_legacy",
 )
 
 INSTRUCTIONS = (
@@ -98,6 +108,8 @@ INSTRUCTIONS = (
     "topic_digest / topic_draft / topic_save 整理主题综述，perf_query 查性能数据。"
     "带 apply 的工具缺省只预览，不改库；会调用 LLM 的任务（cite、topic_draft、paper_regenerate、"
     "perf_extract）提交后台任务，用 job_wait 取结果，预览里写明预计调用次数。"
+    "Word 引用：word_status 看文档；word_insert、word_refresh、word_set_style、"
+    "word_autocite_apply 会修改用户已打开的 Word 文档（可在 Word 里撤销）。"
 )
 
 _log = logging.getLogger(__name__)
@@ -142,6 +154,7 @@ def build_server(ctx: ServiceContext, runner: JobRunner) -> MCPServer:
     tools_knowledge.register(server, ctx, runner)
     tools_jobs.register(server, ctx, runner)
     tools_discovery.register(server, ctx, runner)
+    tools_word.register(server, ctx, runner)
     _register_resources(server, ctx)
     return server
 

@@ -280,6 +280,53 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("acquire.extension.reveal", None, [("POST", "/api/v1/acquire/extension/reveal")], []),
     ("acquire.extension.status", ("acquire", "extension", "status"), [], []),
     ("acquire.extension.path", ("acquire", "extension", "path"), [], []),
+    # 阶段 10（规格 10 第 10 节）：Word 引用；表移到光标处无 MCP（光标是用户在 Word 里的操作）
+    (
+        "word.status",
+        ("word", "status"),
+        [("GET", "/api/v1/word/status"), ("GET", "/api/v1/word/document")],
+        ["word_status"],
+    ),
+    ("word.styles", ("word", "styles"), [("GET", "/api/v1/word/styles")], ["word_styles"]),
+    ("word.insert", ("word", "insert"), [("POST", "/api/v1/word/insert")], ["word_insert"]),
+    ("word.refresh", ("word", "refresh"), [("POST", "/api/v1/word/refresh")], ["word_refresh"]),
+    ("word.style", ("word", "style"), [("POST", "/api/v1/word/style")], ["word_set_style"]),
+    (
+        "word.bibliography_here",
+        ("word", "bibliography-here"),
+        [("POST", "/api/v1/word/bibliography/here")],
+        [],
+    ),
+    (
+        "word.autocite.estimate",
+        ("word", "autocite"),
+        [("POST", "/api/v1/word/autocite/estimate")],
+        ["word_autocite"],
+    ),
+    (
+        "word.autocite",
+        ("word", "autocite"),
+        [("POST", "/api/v1/word/autocite")],
+        ["word_autocite"],
+    ),
+    (
+        "word.autocite.apply",
+        ("word", "autocite"),
+        [("POST", "/api/v1/word/autocite/apply")],
+        ["word_autocite_apply"],
+    ),
+    (
+        "word.plain",
+        ("word", "plain"),
+        [("POST", "/api/v1/word/plain/plan"), ("POST", "/api/v1/word/plain/apply")],
+        ["word_plain"],
+    ),
+    (
+        "word.upgrade_legacy",
+        ("word", "upgrade-legacy"),
+        [("POST", "/api/v1/word/legacy/plan"), ("POST", "/api/v1/word/legacy/apply")],
+        ["word_upgrade_legacy"],
+    ),
 ]
 
 # 不在表里、但合法存在的 REST 路由。

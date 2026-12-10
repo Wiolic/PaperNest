@@ -28,6 +28,8 @@ SPEC_TOOLS = {
     "discover_fields", "discover", "discover_runs", "discover_show", "discover_export",
     "discover_watermarks", "wanted_add", "wanted_list", "wanted_dismiss", "wanted_reset",
     "acquire", "acquire_status",
+    "word_status", "word_styles", "word_insert", "word_refresh", "word_set_style",
+    "word_autocite", "word_autocite_apply", "word_plain", "word_upgrade_legacy",
 }  # fmt: skip
 
 
@@ -72,6 +74,8 @@ def test_no_dangerous_tools(env: McpEnv) -> None:
 
     banned = ("exec", "shell", "command", "library_open", "set_key", "delete_key", "_set")
     for name in env.run(names):
+        if name == "word_set_style":  # 换文档的引用样式，不是写配置
+            continue
         assert not any(b in name for b in banned), name
 
 
