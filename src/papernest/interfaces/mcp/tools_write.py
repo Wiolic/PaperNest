@@ -9,10 +9,11 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 
-from papernest.interfaces.mcp._common import done, preview
+from papernest.interfaces.mcp._common import done, preview, queued
 from papernest.interfaces.mcp.results import run
 from papernest.services import enrich as enrich_service
 from papernest.services import inbox as inbox_service
+from papernest.services import ingest_web as web_service
 from papernest.services import papers as papers_service
 from papernest.services import review as review_service
 from papernest.services import review_preview, settings
@@ -113,6 +114,47 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
 
         return run(body)
 
+    @server.tool(annotations=ONLINE)
+    def ingest_urls_plan(urls: list[str]) -> CallToolResult:
+        """抓取网址并分流（1–20 个）：网页、PDF、论文落地页、失败各给出原因。
+        会联网抓取，但不改库、不调 LLM。
+
+        返回 plan_id 与逐条 route、标题、网站、中文原因、selectable；计划 1 小时内有效。
+        本机与内网地址一律拒绝。确认后用 ingest_urls_apply 入库。
+        """
+        return run(lambda: web_service.plan_ingest_urls(ctx, urls))
+
+    @server.tool(annotations=ONLINE)
+    def ingest_urls_apply(
+        plan_id: str, selected: list[int] | None = None, apply: bool = False
+    ) -> CallToolResult:
+        """按 ingest_urls_plan 的计划入库（会调 LLM、会写库）。
+        selected 为条目序号，缺省全部可入库的条目。
+
+        apply 缺省 false：只说明将入库哪些条目、预计 LLM 调用次数，不改任何东西；
+        apply=true 提交后台任务并返回 {job_id, status: "queued"}，之后用 job_wait 取结果。
+        """
+
+        def body() -> dict[str, Any]:
+            plan = web_service.get_plan(ctx, plan_id)
+            chosen = [
+                it
+                for it in plan.items
+                if it.selectable and (selected is None or it.index in selected)
+            ]
+            if not apply:
+                return preview(
+                    {
+                        "plan_id": plan_id,
+                        "items": [it.model_dump(mode="json") for it in chosen],
+                        "llm_calls": sum(1 for it in chosen if it.route in ("pdf", "webpage")),
+                    }
+                )
+            rec = web_service.apply_ingest_urls(ctx, plan_id, selected, runner=runner)
+            return queued(rec.id)
+
+        return run(body)
+
     @server.tool(annotations=ADDITIVE)
     def inbox_add(paths: list[str]) -> CallToolResult:
         """把本机文件（.pdf .docx .doc）复制进库的 inbox/。会改库（只新增文件）。
@@ -128,7 +170,8 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
         """裁决一个审核条目。decision 是带 action 的对象，可选 action 见 review_show 的 actions。
 
         各 action 的参数：use_doi 需要 doi；bind 需要 citekey；ingest 可带 year、journal、
-        journal_abbr、condensed_title；skip、exclude、keep、no_doi、ingest_as_paper、retry 无参数。
+        journal_abbr、condensed_title，网页条目还可带 title（补标题）；
+        skip、exclude、keep、no_doi、ingest_as_paper、retry 无参数。
         apply 缺省 false：只校验决定体并说明会发生什么，不改任何东西；apply=true 才执行，
         会导致入库的裁决当场完成。
         """

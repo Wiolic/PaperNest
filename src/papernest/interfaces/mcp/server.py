@@ -64,6 +64,8 @@ TOOL_NAMES = (
     "index_rebuild",
     "doctor",
     "ingest",
+    "ingest_urls_plan",
+    "ingest_urls_apply",
     "inbox_add",
     "inbox_list",
     "review_list",
@@ -103,7 +105,8 @@ TOOL_NAMES = (
 
 INSTRUCTIONS = (
     "PaperNest 文献精读笔记库。典型流程：inbox_add 放入 PDF → ingest（先 apply=false 预览，"
-    "再 apply=true 提交后台任务）→ job_wait 等待 → review_list / review_resolve 处理待审核条目"
+    "再 apply=true 提交后台任务；网页用 ingest_urls_plan → ingest_urls_apply）→ job_wait 等待 → "
+    "review_list / review_resolve 处理待审核条目"
     " → paper_show 查看笔记。写论文时：cite 为一句话或一段文字找可引用的文献，"
     "topic_digest / topic_draft / topic_save 整理主题综述，perf_query 查性能数据。"
     "带 apply 的工具缺省只预览，不改库；会调用 LLM 的任务（cite、topic_draft、paper_regenerate、"
