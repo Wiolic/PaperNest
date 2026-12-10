@@ -340,3 +340,31 @@ def document_status(ctx: ServiceContext, doc: str | None = None) -> DocStatus:
             legacy_citemap=legacy,
             warnings=[*warns, *res.warnings],
         )
+
+
+# 自动建议（autocite.py 依赖本文件里的内部函数，所以再导出放在最后）
+from papernest.services.word.autocite import (  # noqa: E402
+    AutociteApplyResult,
+    AutociteChoice,
+    AutociteEstimate,
+    AutociteParams,
+    AutociteResult,
+    Suggestion,
+    apply_autocite,
+    estimate_autocite,
+    prepare_autocite,
+    run_autocite,
+)
+
+__all__ += [
+    "AutociteApplyResult",
+    "AutociteChoice",
+    "AutociteEstimate",
+    "AutociteParams",
+    "AutociteResult",
+    "Suggestion",
+    "apply_autocite",
+    "estimate_autocite",
+    "prepare_autocite",
+    "run_autocite",
+]
