@@ -48,6 +48,7 @@
 
 ## 待用户决定
 
+- **阶段 10c 前端重做的方向**（2026-12-10 提出）：想要什么风格/参考产品、哪些页面最不满意、是否换 UI 组件库、是否保留现有"Claude 风格 + 明亮蓝"配色。架构档写 10c 规格前先和用户过一遍。
 - ~~新文献库放在哪~~：已在 `D:\Dev\papernest-library`（阶段 3 执行时定）。
 - 新库里需手改一处：`2019-NatEnergy-Poly-Aryl-Piperidinium-Membranes-HEMFC` 的 keywords 里 `"2", 2-trifluoroacetophenone` 应改回一项 `"2,2,2-trifluoroacetophenone"`（旧笔记无引号，逗号切分时被拆开）。
 - 新库 67 个 `unreviewed` 标签待确认（多数只出现 1 次，如 `体育经济学`、`白血病`，可考虑并入或删除）；3 组期刊缩写冲突（JMS/JMembrSci、JPCL/JPhysChemLett、JES/JElectrochemSoc）已按多数取用，citekey 未改。
