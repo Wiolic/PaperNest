@@ -1437,6 +1437,247 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/word/autocite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Autocite */
+        post: operations["autocite_api_v1_word_autocite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/autocite/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Autocite Apply */
+        post: operations["autocite_apply_api_v1_word_autocite_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/autocite/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Autocite Estimate */
+        post: operations["autocite_estimate_api_v1_word_autocite_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/bibliography/here": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bibliography Here */
+        post: operations["bibliography_here_api_v1_word_bibliography_here_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Status */
+        get: operations["document_status_api_v1_word_document_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/insert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Insert */
+        post: operations["insert_api_v1_word_insert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/legacy/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Legacy Apply */
+        post: operations["legacy_apply_api_v1_word_legacy_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/legacy/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Legacy Plan */
+        post: operations["legacy_plan_api_v1_word_legacy_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/plain/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Plain Apply */
+        post: operations["plain_apply_api_v1_word_plain_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/plain/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Plain Plan */
+        post: operations["plain_plan_api_v1_word_plain_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh */
+        post: operations["refresh_api_v1_word_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Word Status
+         * @description Word 里打开的文档列表。Word 没在运行时 409 `word_unavailable`（reason=not_running）。
+         */
+        get: operations["word_status_api_v1_word_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/style": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Style */
+        post: operations["set_style_api_v1_word_style_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/word/styles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Styles */
+        get: operations["styles_api_v1_word_styles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1687,6 +1928,81 @@ export interface components {
             title: string;
             /** Wanted Id */
             wanted_id: string;
+        };
+        /** AutociteApplyRequest */
+        AutociteApplyRequest: {
+            /** Choices */
+            choices: components["schemas"]["AutociteChoice"][];
+            /** Doc */
+            doc?: string | null;
+            /** Job Id */
+            job_id: string;
+        };
+        /** AutociteApplyResult */
+        AutociteApplyResult: {
+            /**
+             * Document
+             * @default
+             */
+            document: string;
+            /** Inserted */
+            inserted: string[];
+            /** Not Located */
+            not_located: components["schemas"]["NotLocated"][];
+            refresh?: components["schemas"]["RefreshResult"] | null;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** AutociteChoice */
+        AutociteChoice: {
+            /** Citekeys */
+            citekeys: string[];
+            /** Sid */
+            sid: string;
+        };
+        /** AutociteEstimate */
+        AutociteEstimate: {
+            /** Characters */
+            characters: number;
+            /** Chunks */
+            chunks: number;
+            /** Document */
+            document: string;
+            /** Estimated Calls Max */
+            estimated_calls_max: number;
+            /** Needs Confirmation */
+            needs_confirmation: boolean;
+            /** Paragraphs */
+            paragraphs: number;
+            /** Selected Papers */
+            selected_papers: number;
+            /**
+             * Threshold
+             * @default 20
+             */
+            threshold: number;
+        };
+        /** AutociteParams */
+        AutociteParams: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+            /** Doc */
+            doc?: string | null;
+            /**
+             * Max Candidates
+             * @default 30
+             */
+            max_candidates: number;
+            /**
+             * Scope
+             * @default document
+             * @enum {string}
+             */
+            scope: "document" | "selection";
+            selection?: components["schemas"]["PaperSelection"];
         };
         /** Bind */
         Bind: {
@@ -2059,6 +2375,64 @@ export interface components {
             /** Run Id */
             run_id?: string | null;
         };
+        /** DocInfo */
+        DocInfo: {
+            /**
+             * Active
+             * @default false
+             */
+            active: boolean;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path?: string | null;
+            /**
+             * Protected
+             * @default false
+             */
+            protected: boolean;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
+            /**
+             * Saved
+             * @default true
+             */
+            saved: boolean;
+        };
+        /** DocRequest */
+        DocRequest: {
+            /** Doc */
+            doc?: string | null;
+        };
+        /** DocStatus */
+        DocStatus: {
+            /** Bibliographies */
+            bibliographies: number;
+            /** Citations */
+            citations: number;
+            document: components["schemas"]["DocInfo"];
+            /** Legacy Citemap */
+            legacy_citemap: boolean;
+            /** Missing */
+            missing?: string[];
+            /** Other Story Citations */
+            other_story_citations: number;
+            /** References */
+            references: number;
+            /** Style */
+            style: string | null;
+            /** Track Revisions */
+            track_revisions: boolean;
+            /** Unknown */
+            unknown?: components["schemas"]["UnknownCite"][];
+            /** Warnings */
+            warnings?: string[];
+        };
         /** DoctorIssue */
         DoctorIssue: {
             /** Citekeys */
@@ -2396,6 +2770,31 @@ export interface components {
             /** Will Create */
             will_create: string[];
         };
+        /** InsertRequest */
+        InsertRequest: {
+            /**
+             * Citekeys
+             * @description 1–20 篇，去重保序
+             */
+            citekeys: string[];
+            /** Doc */
+            doc?: string | null;
+            /**
+             * Merge Adjacent
+             * @default true
+             */
+            merge_adjacent: boolean;
+        };
+        /** InsertResult */
+        InsertResult: {
+            /** Cite Id */
+            cite_id: string;
+            /** Merged */
+            merged: boolean;
+            refresh: components["schemas"]["RefreshResult"];
+            /** Rendered Text */
+            rendered_text: string;
+        };
         /**
          * JobAccepted
          * @description 任务型端点的 202 响应；进度走 GET /jobs/{id} 或 /jobs/{id}/events。
@@ -2546,6 +2945,96 @@ export interface components {
              * @enum {string}
              */
             source: "env" | "keyring" | "none";
+        };
+        /** LegacyApplyResult */
+        LegacyApplyResult: {
+            /**
+             * Citemap Path
+             * @default
+             */
+            citemap_path: string;
+            /**
+             * Converted
+             * @default 0
+             */
+            converted: number;
+            /**
+             * Hint
+             * @default 旧的 citemap 文件没有删除，确认升级无误后可自行删除
+             */
+            hint: string;
+            /** Missing */
+            missing?: string[];
+            /** Not Replaced */
+            not_replaced?: components["schemas"]["SkippedMarker"][];
+            /** Note */
+            note?: string | null;
+            /**
+             * References Replaced
+             * @default false
+             */
+            references_replaced: boolean;
+            refresh?: components["schemas"]["RefreshResult"] | null;
+            /**
+             * Style
+             * @default
+             */
+            style: string;
+            /** Unknown Markers */
+            unknown_markers?: components["schemas"]["SkippedMarker"][];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** LegacyMarker */
+        LegacyMarker: {
+            /** Citekeys */
+            citekeys: string[];
+            /** Marker */
+            marker: string;
+            /** Numbers */
+            numbers: number[];
+            /** Occurrence */
+            occurrence: number;
+            /** Para Index */
+            para_index: number;
+        };
+        /** LegacyPlan */
+        LegacyPlan: {
+            /** Citemap Path */
+            citemap_path: string;
+            /** Doc Key */
+            doc_key: string;
+            /** Doc Name */
+            doc_name: string;
+            /**
+             * Fingerprint
+             * @default
+             */
+            fingerprint: string;
+            /** Legacy Style */
+            legacy_style?: string | null;
+            /** Markers */
+            markers?: components["schemas"]["LegacyMarker"][];
+            /** Missing */
+            missing?: string[];
+            /** Missing Markers */
+            missing_markers?: components["schemas"]["SkippedMarker"][];
+            /** Note */
+            note?: string | null;
+            /** References First */
+            references_first?: number | null;
+            /** References Heading */
+            references_heading?: number | null;
+            /** References Last */
+            references_last?: number | null;
+            /** References Preview */
+            references_preview?: string[];
+            /** Target Style */
+            target_style: string;
+            /** Unknown Markers */
+            unknown_markers?: components["schemas"]["SkippedMarker"][];
+            /** Warnings */
+            warnings?: string[];
         };
         /** LibraryConfigInfo */
         LibraryConfigInfo: {
@@ -2735,6 +3224,13 @@ export interface components {
             unmapped: {
                 [key: string]: string[];
             };
+        };
+        /** NotLocated */
+        NotLocated: {
+            /** Sentence */
+            sentence: string;
+            /** Sid */
+            sid: string;
         };
         /** OpenResult */
         OpenResult: {
@@ -3070,6 +3566,52 @@ export interface components {
              */
             test_type: "half-cell" | "MEA" | "full-cell" | "unknown";
         };
+        /** PlainCopyPlan */
+        PlainCopyPlan: {
+            /** Copy Path */
+            copy_path: string;
+            counts: components["schemas"]["PlainCounts"];
+            /** Doc Key */
+            doc_key: string;
+            /** Doc Name */
+            doc_name: string;
+            /** Source Mtime Ns */
+            source_mtime_ns: number;
+            /** Source Path */
+            source_path: string;
+            /** Source Size */
+            source_size: number;
+        };
+        /** PlainCopyResult */
+        PlainCopyResult: {
+            counts: components["schemas"]["PlainCounts"];
+            /** Path */
+            path: string;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** PlainCounts */
+        PlainCounts: {
+            /**
+             * Bibliographies
+             * @default 0
+             */
+            bibliographies: number;
+            /**
+             * Cites
+             * @default 0
+             */
+            cites: number;
+            /** Fields */
+            fields?: {
+                [key: string]: number;
+            };
+            /**
+             * Other Fields
+             * @default 0
+             */
+            other_fields: number;
+        };
         /** PlanFile */
         PlanFile: {
             /**
@@ -3121,6 +3663,44 @@ export interface components {
             exists: boolean;
             /** Path */
             path: string;
+        };
+        /** RefreshResult */
+        RefreshResult: {
+            /**
+             * Changed
+             * @default 0
+             */
+            changed: number;
+            /**
+             * Citations
+             * @default 0
+             */
+            citations: number;
+            /**
+             * Document
+             * @default
+             */
+            document: string;
+            /** From Snapshot */
+            from_snapshot?: string[];
+            /** Missing */
+            missing?: string[];
+            /**
+             * References
+             * @default 0
+             */
+            references: number;
+            /** Repaired */
+            repaired?: [
+                string,
+                string
+            ][];
+            /** Style */
+            style: string;
+            /** Unknown */
+            unknown?: components["schemas"]["UnknownCite"][];
+            /** Warnings */
+            warnings?: string[];
         };
         /** RegenParams */
         RegenParams: {
@@ -3445,11 +4025,44 @@ export interface components {
              */
             action: "skip";
         };
+        /** SkippedMarker */
+        SkippedMarker: {
+            /** Marker */
+            marker: string;
+            /** Numbers */
+            numbers?: number[];
+            /** Para Index */
+            para_index: number;
+            /** Paragraph */
+            paragraph: string;
+        };
         /**
          * Status
          * @enum {string}
          */
         Status: "unread" | "skimmed" | "read";
+        /** StyleInfo */
+        StyleInfo: {
+            /** Available */
+            available: boolean;
+            /** Builtin */
+            builtin: boolean;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
+        /** StyleRequest */
+        StyleRequest: {
+            /** Doc */
+            doc?: string | null;
+            /** Style */
+            style: string;
+        };
         /** SyncReport */
         SyncReport: {
             /** Added */
@@ -3626,6 +4239,15 @@ export interface components {
             operation: string;
             /** Trash Id */
             trash_id: string;
+        };
+        /** UnknownCite */
+        UnknownCite: {
+            /** Cite Id */
+            cite_id: string;
+            /** Paragraph */
+            paragraph: string;
+            /** Text */
+            text: string;
         };
         /** UploadResult */
         UploadResult: {
@@ -3852,6 +4474,11 @@ export interface components {
             note: string;
             /** Old */
             old: string | null;
+        };
+        /** WordStatus */
+        WordStatus: {
+            /** Documents */
+            documents: components["schemas"]["DocInfo"][];
         };
         /** OpenBody */
         papernest__interfaces__api__routers__library__OpenBody: {
@@ -6766,6 +7393,792 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    autocite_api_v1_word_autocite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutociteParams"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    autocite_apply_api_v1_word_autocite_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutociteApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutociteApplyResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    autocite_estimate_api_v1_word_autocite_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutociteParams"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutociteEstimate"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    bibliography_here_api_v1_word_bibliography_here_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    document_status_api_v1_word_document_get: {
+        parameters: {
+            query?: {
+                /** @description 文档 key 或名字；缺省取唯一或活动文档（响应里写明是哪份） */
+                doc?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocStatus"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    insert_api_v1_word_insert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsertResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    legacy_apply_api_v1_word_legacy_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegacyPlan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyApplyResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    legacy_plan_api_v1_word_legacy_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPlan"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plain_apply_api_v1_word_plain_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlainCopyPlan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlainCopyResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plain_plan_api_v1_word_plain_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlainCopyPlan"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    refresh_api_v1_word_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    word_status_api_v1_word_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordStatus"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_style_api_v1_word_style_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StyleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    styles_api_v1_word_styles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleInfo"][];
                 };
             };
         };

@@ -637,6 +637,194 @@
         "title": "AssistPlanItem",
         "type": "object"
       },
+      "AutociteApplyRequest": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/AutociteChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "choices"
+        ],
+        "title": "AutociteApplyRequest",
+        "type": "object"
+      },
+      "AutociteApplyResult": {
+        "properties": {
+          "document": {
+            "default": "",
+            "title": "Document",
+            "type": "string"
+          },
+          "inserted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inserted",
+            "type": "array"
+          },
+          "not_located": {
+            "items": {
+              "$ref": "#/components/schemas/NotLocated"
+            },
+            "title": "Not Located",
+            "type": "array"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "inserted",
+          "not_located"
+        ],
+        "title": "AutociteApplyResult",
+        "type": "object"
+      },
+      "AutociteChoice": {
+        "properties": {
+          "citekeys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Citekeys",
+            "type": "array"
+          },
+          "sid": {
+            "title": "Sid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sid",
+          "citekeys"
+        ],
+        "title": "AutociteChoice",
+        "type": "object"
+      },
+      "AutociteEstimate": {
+        "properties": {
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          },
+          "chunks": {
+            "title": "Chunks",
+            "type": "integer"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "estimated_calls_max": {
+            "title": "Estimated Calls Max",
+            "type": "integer"
+          },
+          "needs_confirmation": {
+            "title": "Needs Confirmation",
+            "type": "boolean"
+          },
+          "paragraphs": {
+            "title": "Paragraphs",
+            "type": "integer"
+          },
+          "selected_papers": {
+            "title": "Selected Papers",
+            "type": "integer"
+          },
+          "threshold": {
+            "default": 20,
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "paragraphs",
+          "characters",
+          "chunks",
+          "estimated_calls_max",
+          "needs_confirmation",
+          "selected_papers"
+        ],
+        "title": "AutociteEstimate",
+        "type": "object"
+      },
+      "AutociteParams": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "max_candidates": {
+            "default": 30,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Candidates",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "document",
+            "enum": [
+              "document",
+              "selection"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/PaperSelection"
+          }
+        },
+        "title": "AutociteParams",
+        "type": "object"
+      },
       "Bind": {
         "additionalProperties": false,
         "properties": {
@@ -1624,6 +1812,147 @@
         "title": "DismissBody",
         "type": "object"
       },
+      "DocInfo": {
+        "properties": {
+          "active": {
+            "default": false,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "protected": {
+            "default": false,
+            "title": "Protected",
+            "type": "boolean"
+          },
+          "read_only": {
+            "default": false,
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "saved": {
+            "default": true,
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "DocInfo",
+        "type": "object"
+      },
+      "DocRequest": {
+        "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          }
+        },
+        "title": "DocRequest",
+        "type": "object"
+      },
+      "DocStatus": {
+        "properties": {
+          "bibliographies": {
+            "title": "Bibliographies",
+            "type": "integer"
+          },
+          "citations": {
+            "title": "Citations",
+            "type": "integer"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DocInfo"
+          },
+          "legacy_citemap": {
+            "title": "Legacy Citemap",
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "other_story_citations": {
+            "title": "Other Story Citations",
+            "type": "integer"
+          },
+          "references": {
+            "title": "References",
+            "type": "integer"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style"
+          },
+          "track_revisions": {
+            "title": "Track Revisions",
+            "type": "boolean"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/UnknownCite"
+            },
+            "title": "Unknown",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document",
+          "style",
+          "citations",
+          "references",
+          "other_story_citations",
+          "bibliographies",
+          "track_revisions",
+          "legacy_citemap"
+        ],
+        "title": "DocStatus",
+        "type": "object"
+      },
       "DoctorIssue": {
         "additionalProperties": false,
         "properties": {
@@ -2552,6 +2881,66 @@
         "title": "InitPlan",
         "type": "object"
       },
+      "InsertRequest": {
+        "properties": {
+          "citekeys": {
+            "description": "1–20 篇，去重保序",
+            "items": {
+              "type": "string"
+            },
+            "title": "Citekeys",
+            "type": "array"
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "merge_adjacent": {
+            "default": true,
+            "title": "Merge Adjacent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "citekeys"
+        ],
+        "title": "InsertRequest",
+        "type": "object"
+      },
+      "InsertResult": {
+        "properties": {
+          "cite_id": {
+            "title": "Cite Id",
+            "type": "string"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "boolean"
+          },
+          "refresh": {
+            "$ref": "#/components/schemas/RefreshResult"
+          },
+          "rendered_text": {
+            "title": "Rendered Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cite_id",
+          "merged",
+          "rendered_text",
+          "refresh"
+        ],
+        "title": "InsertResult",
+        "type": "object"
+      },
       "JobAccepted": {
         "description": "任务型端点的 202 响应；进度走 GET /jobs/{id} 或 /jobs/{id}/events。",
         "properties": {
@@ -2910,6 +3299,255 @@
           "source"
         ],
         "title": "KeyStatus",
+        "type": "object"
+      },
+      "LegacyApplyResult": {
+        "properties": {
+          "citemap_path": {
+            "default": "",
+            "title": "Citemap Path",
+            "type": "string"
+          },
+          "converted": {
+            "default": 0,
+            "title": "Converted",
+            "type": "integer"
+          },
+          "hint": {
+            "default": "旧的 citemap 文件没有删除，确认升级无误后可自行删除",
+            "title": "Hint",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "not_replaced": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedMarker"
+            },
+            "title": "Not Replaced",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "references_replaced": {
+            "default": false,
+            "title": "References Replaced",
+            "type": "boolean"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "style": {
+            "default": "",
+            "title": "Style",
+            "type": "string"
+          },
+          "unknown_markers": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedMarker"
+            },
+            "title": "Unknown Markers",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "title": "LegacyApplyResult",
+        "type": "object"
+      },
+      "LegacyMarker": {
+        "properties": {
+          "citekeys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Citekeys",
+            "type": "array"
+          },
+          "marker": {
+            "title": "Marker",
+            "type": "string"
+          },
+          "numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Numbers",
+            "type": "array"
+          },
+          "occurrence": {
+            "title": "Occurrence",
+            "type": "integer"
+          },
+          "para_index": {
+            "title": "Para Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "para_index",
+          "occurrence",
+          "marker",
+          "numbers",
+          "citekeys"
+        ],
+        "title": "LegacyMarker",
+        "type": "object"
+      },
+      "LegacyPlan": {
+        "properties": {
+          "citemap_path": {
+            "title": "Citemap Path",
+            "type": "string"
+          },
+          "doc_key": {
+            "title": "Doc Key",
+            "type": "string"
+          },
+          "doc_name": {
+            "title": "Doc Name",
+            "type": "string"
+          },
+          "fingerprint": {
+            "default": "",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "legacy_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legacy Style"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/LegacyMarker"
+            },
+            "title": "Markers",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "missing_markers": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedMarker"
+            },
+            "title": "Missing Markers",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "references_first": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References First"
+          },
+          "references_heading": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References Heading"
+          },
+          "references_last": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References Last"
+          },
+          "references_preview": {
+            "items": {
+              "type": "string"
+            },
+            "title": "References Preview",
+            "type": "array"
+          },
+          "target_style": {
+            "title": "Target Style",
+            "type": "string"
+          },
+          "unknown_markers": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedMarker"
+            },
+            "title": "Unknown Markers",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc_key",
+          "doc_name",
+          "citemap_path",
+          "target_style"
+        ],
+        "title": "LegacyPlan",
         "type": "object"
       },
       "LibraryConfigInfo": {
@@ -3414,6 +4052,24 @@
           "candidates_added"
         ],
         "title": "NormalizeResult",
+        "type": "object"
+      },
+      "NotLocated": {
+        "properties": {
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "sid": {
+            "title": "Sid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sid",
+          "sentence"
+        ],
+        "title": "NotLocated",
         "type": "object"
       },
       "OpenResult": {
@@ -4500,6 +5156,100 @@
         "title": "PerformanceRow",
         "type": "object"
       },
+      "PlainCopyPlan": {
+        "properties": {
+          "copy_path": {
+            "title": "Copy Path",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PlainCounts"
+          },
+          "doc_key": {
+            "title": "Doc Key",
+            "type": "string"
+          },
+          "doc_name": {
+            "title": "Doc Name",
+            "type": "string"
+          },
+          "source_mtime_ns": {
+            "title": "Source Mtime Ns",
+            "type": "integer"
+          },
+          "source_path": {
+            "title": "Source Path",
+            "type": "string"
+          },
+          "source_size": {
+            "title": "Source Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc_key",
+          "doc_name",
+          "source_path",
+          "copy_path",
+          "counts",
+          "source_size",
+          "source_mtime_ns"
+        ],
+        "title": "PlainCopyPlan",
+        "type": "object"
+      },
+      "PlainCopyResult": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PlainCounts"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "counts"
+        ],
+        "title": "PlainCopyResult",
+        "type": "object"
+      },
+      "PlainCounts": {
+        "properties": {
+          "bibliographies": {
+            "default": 0,
+            "title": "Bibliographies",
+            "type": "integer"
+          },
+          "cites": {
+            "default": 0,
+            "title": "Cites",
+            "type": "integer"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "other_fields": {
+            "default": 0,
+            "title": "Other Fields",
+            "type": "integer"
+          }
+        },
+        "title": "PlainCounts",
+        "type": "object"
+      },
       "PlanFile": {
         "additionalProperties": false,
         "properties": {
@@ -4621,6 +5371,84 @@
           "exists"
         ],
         "title": "RecentLibrary",
+        "type": "object"
+      },
+      "RefreshResult": {
+        "properties": {
+          "changed": {
+            "default": 0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "citations": {
+            "default": 0,
+            "title": "Citations",
+            "type": "integer"
+          },
+          "document": {
+            "default": "",
+            "title": "Document",
+            "type": "string"
+          },
+          "from_snapshot": {
+            "items": {
+              "type": "string"
+            },
+            "title": "From Snapshot",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "references": {
+            "default": 0,
+            "title": "References",
+            "type": "integer"
+          },
+          "repaired": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Repaired",
+            "type": "array"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/UnknownCite"
+            },
+            "title": "Unknown",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "style"
+        ],
+        "title": "RefreshResult",
         "type": "object"
       },
       "RegenParams": {
@@ -5464,6 +6292,36 @@
         "title": "Skip",
         "type": "object"
       },
+      "SkippedMarker": {
+        "properties": {
+          "marker": {
+            "title": "Marker",
+            "type": "string"
+          },
+          "numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Numbers",
+            "type": "array"
+          },
+          "para_index": {
+            "title": "Para Index",
+            "type": "integer"
+          },
+          "paragraph": {
+            "title": "Paragraph",
+            "type": "string"
+          }
+        },
+        "required": [
+          "para_index",
+          "marker",
+          "paragraph"
+        ],
+        "title": "SkippedMarker",
+        "type": "object"
+      },
       "Status": {
         "enum": [
           "unread",
@@ -5472,6 +6330,74 @@
         ],
         "title": "Status",
         "type": "string"
+      },
+      "StyleInfo": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "builtin": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "builtin",
+          "available"
+        ],
+        "title": "StyleInfo",
+        "type": "object"
+      },
+      "StyleRequest": {
+        "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "style"
+        ],
+        "title": "StyleRequest",
+        "type": "object"
       },
       "SyncReport": {
         "additionalProperties": false,
@@ -5923,6 +6849,29 @@
           "files"
         ],
         "title": "TrashEntry",
+        "type": "object"
+      },
+      "UnknownCite": {
+        "properties": {
+          "cite_id": {
+            "title": "Cite Id",
+            "type": "string"
+          },
+          "paragraph": {
+            "title": "Paragraph",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cite_id",
+          "text",
+          "paragraph"
+        ],
+        "title": "UnknownCite",
         "type": "object"
       },
       "UploadResult": {
@@ -6583,6 +7532,22 @@
           "changed"
         ],
         "title": "WatermarkPlan",
+        "type": "object"
+      },
+      "WordStatus": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocInfo"
+            },
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "WordStatus",
         "type": "object"
       },
       "papernest__interfaces__api__routers__library__OpenBody": {
@@ -11230,6 +12195,945 @@
         "summary": "Reset Wanted",
         "tags": [
           "acquire"
+        ]
+      }
+    },
+    "/api/v1/word/autocite": {
+      "post": {
+        "operationId": "autocite_api_v1_word_autocite_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutociteParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Autocite",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/autocite/apply": {
+      "post": {
+        "operationId": "autocite_apply_api_v1_word_autocite_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutociteApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutociteApplyResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Autocite Apply",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/autocite/estimate": {
+      "post": {
+        "operationId": "autocite_estimate_api_v1_word_autocite_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutociteParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutociteEstimate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Autocite Estimate",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/bibliography/here": {
+      "post": {
+        "operationId": "bibliography_here_api_v1_word_bibliography_here_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Bibliography Here",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/document": {
+      "get": {
+        "operationId": "document_status_api_v1_word_document_get",
+        "parameters": [
+          {
+            "description": "文档 key 或名字；缺省取唯一或活动文档（响应里写明是哪份）",
+            "in": "query",
+            "name": "doc",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "文档 key 或名字；缺省取唯一或活动文档（响应里写明是哪份）",
+              "title": "Doc"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Document Status",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/insert": {
+      "post": {
+        "operationId": "insert_api_v1_word_insert_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsertResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Insert",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/legacy/apply": {
+      "post": {
+        "operationId": "legacy_apply_api_v1_word_legacy_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyApplyResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Legacy Apply",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/legacy/plan": {
+      "post": {
+        "operationId": "legacy_plan_api_v1_word_legacy_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Legacy Plan",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/plain/apply": {
+      "post": {
+        "operationId": "plain_apply_api_v1_word_plain_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlainCopyPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlainCopyResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Plain Apply",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/plain/plan": {
+      "post": {
+        "operationId": "plain_plan_api_v1_word_plain_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlainCopyPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Plain Plan",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/refresh": {
+      "post": {
+        "operationId": "refresh_api_v1_word_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Refresh",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/status": {
+      "get": {
+        "description": "Word 里打开的文档列表。Word 没在运行时 409 `word_unavailable`（reason=not_running）。",
+        "operationId": "word_status_api_v1_word_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Word Status",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/style": {
+      "post": {
+        "operationId": "set_style_api_v1_word_style_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StyleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Set Style",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/styles": {
+      "get": {
+        "operationId": "styles_api_v1_word_styles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StyleInfo"
+                  },
+                  "title": "Response Styles Api V1 Word Styles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Styles",
+        "tags": [
+          "word"
         ]
       }
     }
