@@ -53,6 +53,8 @@ def apply_edit_paper(ctx, citekey: str, edit: PaperEdit) -> PaperEditResult
 - `tags` 里词表没有的标签：写进 `vocab/tags.yaml`，标 `unreviewed: true`（与入库时 LLM 新标签同口径）。
 - 界面打星、改标签是即时操作：GUI 直接调 `apply_`（`plan_` 供 CLI `--dry-run` 与测试用）。研究笔记编辑器保存时调 `apply_`。
 - 研究笔记的存法见 DATA_MODEL 第 3.1 节（正文里固定标题 `## 研究笔记` 的用户小节，LLM 永不写入）。`regenerate` 与重新入库必须保留它——加回归测试 `test_regenerate_keeps_research_note`。
+- 研究笔记里围栏外的 `## ` 行自动降为 `###`（否则重读时被当成新小节、往返不一致），并在 plan/result 的 `warnings` 里告知（第 1 段裁决）。
+- 写后同步索引用 `ctx.index.sync()`（按 size+mtime 增量）；新建标签改了词表文件时会整库重新解析一次，可接受（第 1 段裁决）。
 - 研究笔记的"最近修改时间"：state 表 `research_note_meta(citekey PK, updated_at)`（纯增量），供列表按"笔记最近修改"排序。
 
 ### 2.2 标签管理 `services/tag_manage.py`
@@ -64,6 +66,8 @@ def apply_edit_paper(ctx, citekey: str, edit: PaperEdit) -> PaperEditResult
 | 删除 `delete_tag(name)` | 是 | 从所有笔记去掉；某篇因此没有标签也允许 |
 | 换色 `set_tag_color(name, color)` | 否（即时） | 颜色存 state 表 `tag_colors(tag PK, color)`；未设置时按名字哈希取调色板（第 3.1 节）里的一色 |
 
+- 撞名判定：新名已在词表（含别名）或已有文献在用 → 拒绝并提示改用合并；只改大小写放行。合并目标不在词表时以 `unreviewed` 加入。
+- 有失败时：词表与颜色不收尾（旧条目保留），只保证已写笔记里的新名在词表里——改名时新条目沿用旧条目的 `unreviewed` 状态。结果带 `retry_hint`（CLI 与界面原样显示）：合并、删除重跑同一操作即可；**改名的补完方式是"把旧名合并到新名"**（新名已在词表，再改名会被判撞名，而剩下的工作恰好就是合并）。界面在失败提示里给一个"补完"按钮直接走合并的 plan 预览（第 1 段裁决）。
 - plan 返回受影响的篇数与前 20 个 citekey；apply 一次性写，中途失败的已写文件保持一致（逐篇原子写，失败列出未完成的）。
 - 改名、合并要同步 `tag_colors` 的键。
 - CLI：`papernest tag rename|merge|delete|color`，默认预览，`--apply` 执行。
@@ -85,7 +89,9 @@ def apply_edit_paper(ctx, citekey: str, edit: PaperEdit) -> PaperEditResult
 | `review` 待审核 | `review.list_items(status=open)` | 按 review kind 渲染（规格 09 第 6.4 节） |
 | `hit` 查新 | 最近一次查新运行里状态为"新"的候选 | 标题、摘要、"加入待下载"/"忽略" |
 | `want` 待下载 | `acquire_wanted` 未完成的 | 规格 09 第 8 节的协助下载 |
-| `error` 入库失败 | 最近入库任务结果里的出错文件 | 原因 + "重试"/"移到回收区" |
+| `error` 入库失败 | 入库台账里 `outcome = error` 的行（键 = 源文件 sha256；不依赖任务记录的保留期，重试成功后台账改写、自动消失） | 原因 + "重试"（按 sha256 在 inbox 找源文件；找不到时提示"源文件已不在收件夹"）/"移到回收区" |
+
+`hit` 取最近一次查新运行里状态为 `new` 的候选；`want` 含 `wanted / downloading / failed`（第 1 段裁决）。
 
 `InboxEntry` 带 `kind`、`key`（各来源自己的主键）、`title`、`subtitle`、`when`、可选 `tags`、`sub_kind`（如"疑似重复"）。计数接口 `inbox_counts(ctx)` 给侧栏与入口红点。
 
@@ -112,6 +118,8 @@ def apply_edit_paper(ctx, citekey: str, edit: PaperEdit) -> PaperEditResult
 标签调色板（底 / 字 / 色点）11 组：设计稿 10c-directions.html 的 PAL 表原样照搬
 ```
 
+标签颜色（第 1 段裁决）：state 的 `tag_colors` 存 `#RRGGBB`，**存的是调色板某组的"色点"色**；界面按色点反查整组（底/字/点）。未设置时用 `services.tag_manage.default_color_index(name, len(PAL))` 落到一组（sha1 取模，同名恒定）。反查不到（手改的任意色）时以该色为点，底取它与白 12% 混合、字取它与黑 45% 混合。全部写在 `theme.tag_style(name, stored)`，界面别处不自己算。
+
 字体：
 - 拉丁为主的文字（标题、期刊名、数字）：Sora；大标题：Unbounded。两者随程序打包（OFL，放 `interfaces/gui/assets/fonts/`，附许可证），启动时 `QFontDatabase.addApplicationFont`。
 - **中文为主的文字**（按钮、标签、筛选、侧栏、研究笔记、正文段落、表单）：字体族列表中文字体在前——`["Microsoft YaHei UI", "PingFang SC", "Sora"]`。不打包中文字体。
@@ -126,7 +134,8 @@ def apply_edit_paper(ctx, citekey: str, edit: PaperEdit) -> PaperEditResult
 ### 3.3 文字居中（硬性要求）
 
 - 单行控件：`QFontMetricsF` 取该串的**墨迹**上下沿（`tightBoundingRect`），按墨迹居中绘制，而不是按 ascent/descent 居中。统一写在 `widgets/text.py::draw_centered_text(painter, rect, text, font)`，所有自绘控件都用它。
-- QSS 控件（`QPushButton`、`QLineEdit` 等）：实测后若偏移 > 1px，用 `padding-top` 补正（网页版实测雅黑汉字偏上 0.5–0.8px）。
+- 含汉字的串只按**汉字**的墨迹居中（拉丁字母的上下伸、全角标点不参与，否则"复制 citekey"里的汉字被 y 顶高）。
+- QSS 控件（`QPushButton`、`QLineEdit` 等）：实测（第 1 段）Qt 里雅黑按字体度量居中，与墨迹居中相差 ≤ 1px，**不需要 padding 补正**（网页版"顶部垫 1px"的经验不适用于 Qt，加了反而偏 0.5px）。**QSS 里不写 `min-height`**：它管的是内容框，加上边框比控件高，把字顶下 2px；高度一律在代码里 `setFixedHeight`。
 - **测试** `tests/gui/test_text_centering.py`：离屏渲染各控件（按钮、标签、筛选、收件色块、侧栏行、输入框），扫描像素得文字墨迹上下沿，断言上下空隙差 ≤ 1px。用到的系统字体不存在时 `skip`（CI 的 Windows 有雅黑）。
 
 ### 3.4 Markdown 显示
@@ -215,11 +224,11 @@ interfaces/gui/
 
 ## 7. 测试
 
-- 用 `pytest-qt`（dev 依赖），`QT_QPA_PLATFORM=offscreen`；全部服务用真实的 `tests/fixtures` 小库或替身，不触网、不起 Word（`FakeWord`）。
+- 用 `pytest-qt`（dev 依赖）。Windows 上用**原生平台**渲染（窗口设 `WA_DontShowOnScreen`，不上屏）：offscreen 平台在 Windows 上读不到系统字体（雅黑），量居中没有意义；其他系统用 `QT_QPA_PLATFORM=offscreen`（第 1 段裁决）。全部服务用真实的 `tests/fixtures` 小库或替身，不触网、不起 Word（`FakeWord`）。
 - 每页至少：空库、有数据、错误三种状态能渲染；关键交互（打星即写、加/删标签、研究笔记保存与放弃、详情弹出/固定/收起与分隔条记忆、列宽记忆、收件"通过"跳下一条、审核提交、Word 插入调用参数、综述未保存提示、设置保存走预览）。
 - 第 3.3 节居中测试；启动画面与单实例的冒烟测试。
 - 网页前端（vitest）在退役前保持原样通过，不再加新测试。
-- CI：Windows 作业加 `uv sync --extra gui`，跑 `tests/gui`；Linux 作业跳过 `tests/gui`（标记 `gui`）。
+- CI：`uv sync --all-extras` 已含 gui；Windows 作业跑 `tests/gui`，Linux 作业 `-m "not gui"` 跳过（`tests/gui/conftest.py` 给目录下全部用例打 `gui` 标记）。
 
 ## 8. 切分（执行档 Sonnet；★ 为用户在场）
 

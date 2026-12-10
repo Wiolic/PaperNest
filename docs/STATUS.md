@@ -46,11 +46,13 @@
 - **阶段 10b 第 3 段**（2026-12-10，分支 `worktree-agent-a3dd961c0903fcbe4`，同日已合并到 main）：网址入库三入口（REST 三条路由、CLI `ingest url`、MCP 两个工具）、网页快照路由（沙箱）、审核补标题、overview 统计、前端「从网址入库」卡片与网页条目按钮、OpenAPI 再生成。架构档已审读裁决，见「阶段 10b 第 3 段」。
 - **阶段 10c 规格**（2026-12-11，架构档）：`docs/specs/10c-frontend-redo.md` 定稿；ARCHITECTURE（入口层加 `interfaces/gui`、PySide6 只许出现在其中、Web 标为验收后退役、技术选型）、DATA_MODEL（第 3.1 节研究笔记保留小节；第 8 节 state 新表 `triage`、`tag_colors`、`research_note_meta`，纯增量）、PLAN（界面行与 10c 行）已同步。
 - **阶段 10c 第 0 段**（2026-12-11，执行档）：后端补口完成——`services/paper_edit`（打星、改标签、研究笔记）、`tag_manage`（改名/合并/删除/换色）、`triage`、`inbox_feed`；"有 PDF"口径改为主文件是 PDF；索引 `has_research_note` 与 `min_rating` 筛选；state 新三表（schema 7）、index schema 5；CLI `paper edit`、`tag …`、`triage …`；第 2.6 节全部测试。待架构档决定见"阶段 10c 第 0 段"。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（可同一次对话，另一对话在做）；10c 第 0 段已完成。**下一段是 10c 第 1 段（骨架，Opus）**：按规格第 4 节建 `interfaces/gui`。
+- **阶段 10c 第 1 段**（2026-12-11，架构档）：裁决第 0 段待决 7 条（规格第 2、3.1 节已改）；骨架完成——依赖组 `gui`、`papernest-gui`/`papernest gui`、单实例、启动画面、logo 与图标、主题、侧栏与四页空壳、任务桥与任务对话框、按墨迹居中工具与测量测试、`test_gui_static` 与分层规则。完成标准达到，见「阶段 10c 第 1 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 2 段（文献页只读部分）**。
 
 ## 待用户决定
 
 - ~~**阶段 10c 前端重做的方向**~~：**已定（2026-12-11）**。与用户过了 10 轮设计稿：改用 PySide6 原生桌面界面（不用网页套壳、不选 UI 组件库），文献页定稿 B、收件页 A、写作页与设置页、logo 与启动画面、署名"Developed by Eggy"。规格 `docs/specs/10c-frontend-redo.md`，设计稿 `docs/screens/10c-*.html`。10b 第 3 段裁决第 7 条（"有 PDF"口径）一并定：网页条目不算有 PDF（规格第 2.5 节）。
+- **界面字体下载**（10c 第 1 段留下）：规格 3.1 要把 Sora、Unbounded（OFL）打包进 `interfaces/gui/assets/fonts/`。下载文件需用户点头；未放之前界面退回雅黑，可用但标题与数字不是设计稿的字形。同意后由执行档从 Google Fonts 的官方仓库（github.com/google/fonts 的 `ofl/sora`、`ofl/unbounded`）取 ttf 与 OFL.txt。
 - ~~新文献库放在哪~~：已在 `D:\Dev\papernest-library`（阶段 3 执行时定）。
 - 新库里需手改一处：`2019-NatEnergy-Poly-Aryl-Piperidinium-Membranes-HEMFC` 的 keywords 里 `"2", 2-trifluoroacetophenone` 应改回一项 `"2,2,2-trifluoroacetophenone"`（旧笔记无引号，逗号切分时被拆开）。
 - 新库 67 个 `unreviewed` 标签待确认（多数只出现 1 次，如 `体育经济学`、`白血病`，可考虑并入或删除）；3 组期刊缩写冲突（JMS/JMembrSci、JPCL/JPhysChemLett、JES/JElectrochemSoc）已按多数取用，citekey 未改。
@@ -85,6 +87,39 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10c 第 1 段（架构档，2026-12-11）
+
+**第 0 段待决裁决**（规格第 2、3.1 节已同步）：
+
+1. 研究笔记里 `## ` 降为 `###` 并告警：照准，写进规格 2.1。
+2. `inbox_feed` 的 `error` 取入库台账 `outcome = error`：照准（比任务结果稳定，重试成功后台账改写、自动消失）；"重试"按 sha256 在 inbox 找源文件，找不到时提示。`hit`/`want` 的口径照准。写进规格 2.4。
+3. 调色板哈希：照准。补定颜色存法——`tag_colors` 存调色板某组的**色点**色，界面反查整组；反查不到时由该色推出底/字。全部在 `theme.tag_style`。调色板按设计稿 PAL 表是 **13 组**（规格原写 11 组，以设计稿为准）；菜单给用户挑 7 色。
+4. 改名撞名判定照准。**有失败时的重跑方式改了**：原 CLI 提示"重跑同一命令即可补完"对改名是错的（新名已在词表，再改名被判撞名）。现在 `TagResult.retry_hint` 给出正确方式（改名 → "把旧名合并到新名"；合并、删除 → 重跑同一操作），CLI 原样显示；改名半途失败时新条目沿用旧条目的 `unreviewed`，用合并补完不降级。测试已补。
+5. 编辑后 `index.sync()` 增量同步：照准。
+6. "笔记最近修改"排序在界面内存里联表：照准，第 2 段实现。
+7. `refresh.py:125` 的 E501：仍是另一对话未提交的文件，本段未碰（本段提交时 `ruff check .` 只剩这一条）。
+
+**骨架做了什么**：
+
+- `pyproject`：可选组 `gui = ["PySide6-Essentials>=6.8"]`（`all` 含它）；`[project.gui-scripts] papernest-gui`（双击不带控制台）；dev 组加 `pytest-qt`；pytest 标记 `gui`。CLI `papernest gui [--library]`（命令里延迟 import，CLI 启动不加载 PySide6）。
+- `interfaces/gui/`：`__init__`（`main`/`launch`，缺 PySide6 时提示安装）、`app.py`（`SingleInstance`：QLocalServer，名字含用户名 sha1；`Launcher`：启动画面 → 工作线程打开库 → 主窗口，最短 600ms；日志 `%LOCALAPPDATA%\PaperNest\logs\gui.log` 5×1MB、经 `scrub_text`；"出错了"对话框带复制详情）、`splash.py`、`theme.py`、`paths.py`（资源路径兼顾 PyInstaller 的 `_MEIPASS`）、`session.py`（`GuiSession`：一个 ServiceContext 跨线程共用 + JobRunner，online 装配同 serve）、`worker.py`、`jobs_bridge.py`（空闲 1s、有任务 300ms，读表在工作线程）、`main_window.py`（Ctrl+1..4、收件红点每 30 秒与任务结束时刷新、窗口几何存 `%APPDATA%\PaperNest\gui.ini`）、`pages/` 四个空壳、`dialogs/jobs_dialog.py`（左列表运行中置顶，右详情：参数折叠、进度、日志上翻暂停自动滚、结果/错误、取消/续跑；别的进程启动的任务走 `cancel_job` 写取消请求）、`widgets/`（`text.py` 居中工具、`icons.py`、`nav.py`、`job_card.py`、`sidebar.py`、`common.py`）、`text.py`（任务种类与状态中文名）。
+- `assets/logo.svg` 唯一源；`tools/make_icons.py` 生成 `icons/papernest-{16..256}.png` 与多尺寸 `papernest.ico`（PNG 压缩项），已进 git。
+- 测试：`tests/gui/`（居中 21 项、骨架冒烟 12 项）、`tests/unit/test_gui_static.py`（禁 eval/exec/subprocess/os.system/QWebEngine/外链/RichText、openUrl 只许本地文件、QSettings 键不含密钥词、任务种类中文名覆盖后端）、`test_layering.py` 加 PySide6 只在 gui、gui 不 import adapters。CI：Linux 作业 `-m "not gui"`。
+- 截图：`docs/screens/10c-seg1-library.png`（示例库副本 + 一个假入库任务）、`10c-seg1-splash.png`。
+
+**踩的坑**（已写进规格 3.3、7）：
+
+- offscreen 平台在 Windows 上没有系统字体（`QFontDatabase.families()` 为空），量居中无意义 → Windows 上测试用原生平台 + `WA_DontShowOnScreen`。
+- QSS 的 `min-height` 管内容框，加 1px 边框后比 `setFixedHeight` 高 2px，字被顶下 2px；网页版"顶部垫 1px"在 Qt 里反而偏。去掉后按钮、输入框实测 ≤ 1px。
+- 含 y、p 的拉丁串按全串墨迹居中会把汉字顶高 → 含汉字时只按汉字墨迹定基线。
+- 框的上沿在半像素（25.5）时 DirectWrite 把基线吸到整像素，偏 1px → 自绘控件的文字框一律对齐整像素。
+- 单实例：同进程的阻塞客户端在 Windows 命名管道上收不到；测试改为子进程通知。接受连接时先读一次已到数据（对方可能已写完断开）；连接对象不要 `deleteLater`（与 `server.close` 抢删会 abort）。
+- `uv sync` 在本机失败：`papernest.exe` 被另一进程（PID 32852，多半是另一对话的 serve）占用，无法替换。本段用 `uv pip install PySide6-Essentials pytest-qt` 装包、`uv run --no-sync` 跑检查；`papernest-gui.exe` 要等那个进程退出后 `uv sync --all-extras --dev` 才会生成。
+
+**设计稿没画到、本段按最简做的**（验收时看）：四页主区是标题 + 一句"在第 N 段实现"；侧栏分类区只有小标题；找不到库时只给"打开已有库… / 退出"（完整的首次无库对话框在第 6 段）；任务对话框是标准列表 + 只读文本框。
+
+**待架构档/用户**：Sora、Unbounded 字体文件未下载（见"待用户决定"）。
 
 ### 阶段 10c 第 0 段（执行档，2026-12-11）
 
