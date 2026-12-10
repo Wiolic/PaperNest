@@ -1464,3 +1464,81 @@ button.small {
 .word-rest:disabled {
   opacity: 0.5;
 }
+
+/* ---- 阶段 10b：从网址入库、网页条目 ---- */
+.url-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.url-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.url-input-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+/* 窄屏下表格在自己的容器里横向滚动，不撑破页面 */
+.url-table-wrap {
+  overflow-x: auto;
+}
+
+.url-table {
+  table-layout: fixed;
+  min-width: 520px;
+}
+
+.url-col-check {
+  width: 36px;
+}
+
+.url-col-site {
+  width: 22%;
+}
+
+.url-col-route {
+  width: 96px;
+}
+
+.url-table td.cell-clip {
+  max-width: 0;
+}
+
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.url-reason {
+  font-size: 12px;
+}
+
+.url-table tr.row-disabled td {
+  opacity: 0.6;
+}
+
+.url-toolbar {
+  align-items: center;
+}
+
+.clip-inline {
+  word-break: break-all;
+}
+
+.paper-card-meta .status-tag {
+  margin-right: 4px;
+}
+
+.pane-url {
+  overflow-wrap: anywhere;
+}

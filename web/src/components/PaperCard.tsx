@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import type { components } from "../api/schema";
 import { useOpenFile } from "../lib/openFile";
 import { useOpenPaper } from "../lib/openPaper";
-import { LIBRARY_TEXT } from "../text";
+import { isWebUrl, openOriginal, useOpenSnapshot } from "../lib/openWeb";
+import { entryTypeLabel, isPlainPaper, LIBRARY_TEXT, WEB_TEXT } from "../text";
 
 type PaperRow = components["schemas"]["PaperRow"];
 
@@ -22,11 +23,20 @@ export function metaLine(p: Pick<PaperRow, "journal" | "year" | "citekey">): str
 export function PaperCard({ paper, compact = false, extra }: Props) {
   const openPaper = useOpenPaper();
   const openFile = useOpenFile();
+  const openSnapshot = useOpenSnapshot();
+  const isWeb = paper.entry_type === "webpage";
   return (
     <article className={compact ? "paper-card compact" : "paper-card"}>
       <div className="paper-card-main">
         <div className="paper-card-title">{paper.title}</div>
-        <div className="muted">{metaLine(paper)}</div>
+        <div className="muted paper-card-meta">
+          {!isPlainPaper(paper.entry_type) && (
+            <span className="status-tag" title={WEB_TEXT.entryType}>
+              {entryTypeLabel(paper.entry_type)}
+            </span>
+          )}{" "}
+          {metaLine(paper)}
+        </div>
         {!compact && paper.tags.length > 0 && (
           <div className="tag-chips">
             {paper.tags.map((t) => (
@@ -45,7 +55,18 @@ export function PaperCard({ paper, compact = false, extra }: Props) {
         <button type="button" onClick={() => openPaper(paper.citekey)}>
           {LIBRARY_TEXT.note}
         </button>
+        {!compact && isWeb && (
+          <>
+            <button type="button" disabled={!isWebUrl(paper.url)} onClick={() => paper.url && openOriginal(paper.url)}>
+              {WEB_TEXT.openWeb}
+            </button>
+            <button type="button" disabled={!paper.has_pdf} onClick={() => void openSnapshot(paper.citekey)}>
+              {WEB_TEXT.snapshot}
+            </button>
+          </>
+        )}
         {!compact &&
+          !isWeb &&
           (paper.has_pdf ? (
             <button type="button" onClick={() => void openFile(paper.citekey, "pdf")}>
               {LIBRARY_TEXT.pdf}
