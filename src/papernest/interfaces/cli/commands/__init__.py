@@ -12,6 +12,7 @@ from papernest.interfaces.cli.commands import (
     discover,
     doctor,
     export,
+    gui,
     index,
     ingest,
     job,
@@ -56,6 +57,7 @@ def register(app: typer.Typer) -> None:
         discover,
         acquire,
         serve,
+        gui,
         mcp,
         word,
     ):

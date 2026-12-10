@@ -22,7 +22,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
-      - run: uv run pytest
+      # 界面测试（tests/gui，标记 gui）只在 Windows 跑：要系统雅黑与原生渲染（规格 10c 第 7 节）
+      - run: uv run pytest ${{ runner.os == 'Linux' && '-m "not gui"' || '' }}
 
   web:
     runs-on: ${{ matrix.os }}

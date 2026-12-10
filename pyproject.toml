@@ -31,6 +31,7 @@ word = ["citeproc-py>=0.12.3,<0.13", "pywin32; sys_platform == 'win32'"]
 acquire = ["playwright"]
 mcp = ["mcp"]
 web = ["trafilatura"]
+gui = ["PySide6-Essentials>=6.8"]
 all = [
     "openai",
     "pypdfium2",
@@ -41,10 +42,15 @@ all = [
     "playwright",
     "mcp",
     "trafilatura",
+    "PySide6-Essentials>=6.8",
 ]
 
 [project.scripts]
 papernest = "papernest.interfaces.cli.main:app"
+
+# 双击打开不带控制台窗口
+[project.gui-scripts]
+papernest-gui = "papernest.interfaces.gui:main"
 
 [dependency-groups]
 dev = [
@@ -53,6 +59,7 @@ dev = [
     "ruff",
     "pyright",
     "respx",
+    "pytest-qt",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -71,3 +78,4 @@ artifacts = ["src/papernest/web_dist"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["gui: 需要 PySide6 的界面测试（tests/gui）"]

@@ -1,0 +1,89 @@
+"""GuiSession：界面进程持有的一个库的运行时（ServiceContext + JobRunner）。
+
+ServiceContext 的 State 与 Index 连接带锁、允许跨线程；界面所有服务调用都在工作线程里做，
+共享这一个上下文。任务在 JobRunner 的线程里各开自己的上下文。
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from papernest.core.index import SearchQuery
+from papernest.core.state import JobRecord
+from papernest.services import jobs
+from papernest.services.context import (
+    AdapterMode,
+    ServiceContext,
+    remember_library,
+    resolve_library_path,
+)
+from papernest.services.job_kinds import ensure_registered
+from papernest.services.jobs import JobRunner
+
+ensure_registered()  # 续跑与提交按种类名查注册表
+
+_log = logging.getLogger(__name__)
+
+# 启动画面上显示的步骤（规格 10c 第 4 节）
+STEPS = ("读配置", "打开库", "检查索引", "准备界面")
+
+Progress = Callable[[int, str], None]
+
+
+@dataclass
+class GuiSession:
+    path: Path
+    ctx: ServiceContext
+    runner: JobRunner
+    paper_count: int = 0
+    adapters: AdapterMode = "online"
+    _closed: bool = field(default=False, repr=False)
+
+    @property
+    def library_name(self) -> str:
+        return self.path.name
+
+    @classmethod
+    def open(
+        cls,
+        explicit: Path | None,
+        *,
+        adapters: AdapterMode = "online",
+        progress: Progress | None = None,
+    ) -> GuiSession:
+        """在工作线程里调用：解析库路径、打开库、同步索引。"""
+        report = progress or (lambda _i, _s: None)
+        report(0, STEPS[0])
+        path = resolve_library_path(explicit)
+        report(1, STEPS[1])
+
+        def factory() -> ServiceContext:
+            return ServiceContext.open(path, adapters=adapters)
+
+        ctx = factory()
+        try:
+            report(2, STEPS[2])
+            ctx.index.sync()
+            count = ctx.index.search(SearchQuery(limit=1)).library_total
+            runner = JobRunner(factory)
+        except BaseException:
+            ctx.close()
+            raise
+        remember_library(path)
+        report(3, STEPS[3])
+        return cls(path=path, ctx=ctx, runner=runner, paper_count=count, adapters=adapters)
+
+    def active_jobs(self) -> list[JobRecord]:
+        return jobs.active_jobs(self.ctx)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self.runner.shutdown(wait=False)
+        finally:
+            self.ctx.close()

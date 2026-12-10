@@ -108,3 +108,29 @@ def test_com_modules_only_in_word_com() -> None:
             if mod.split(".")[0] in COM_MODULES:
                 violations.append(f"{path.relative_to(SRC)} imports {mod}")
     assert not violations, "\n".join(violations)
+
+
+GUI_DIR = "interfaces/gui"
+
+
+def test_pyside6_only_in_gui() -> None:
+    """PySide6 只允许出现在 interfaces/gui/（ARCHITECTURE 第 2 节，阶段 10c）。"""
+    violations: list[str] = []
+    for path in SRC.rglob("*.py"):
+        rel = path.relative_to(SRC).as_posix()
+        if rel.startswith(GUI_DIR + "/"):
+            continue
+        for mod in _imported_modules(path):
+            if mod.split(".")[0] == "PySide6":
+                violations.append(f"{rel} imports {mod}")
+    assert not violations, "\n".join(violations)
+
+
+def test_gui_does_not_import_adapters() -> None:
+    """界面与其他入口一样只调 services，不碰 adapters。"""
+    violations: list[str] = []
+    for path in (SRC / GUI_DIR).rglob("*.py"):
+        bad = _imported_layers(path) & {"adapters", "migrate"}
+        if bad:
+            violations.append(f"{path.relative_to(SRC)} imports {sorted(bad)}")
+    assert not violations, "\n".join(violations)

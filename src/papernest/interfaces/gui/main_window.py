@@ -1,0 +1,149 @@
+"""主窗口：左侧栏 + 四页（QStackedWidget），Ctrl+1..4 切换。"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QByteArray, QSettings, QTimer
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout
+
+from papernest.core.errors import PaperNestError
+from papernest.interfaces.gui import theme
+from papernest.interfaces.gui.dialogs.jobs_dialog import JobsDialog
+from papernest.interfaces.gui.jobs_bridge import JobsBridge, JobsSnapshot
+from papernest.interfaces.gui.pages.base import Page
+from papernest.interfaces.gui.pages.inbox import InboxPage
+from papernest.interfaces.gui.pages.library import LibraryPage
+from papernest.interfaces.gui.pages.settings import SettingsPage
+from papernest.interfaces.gui.pages.writing import WritingPage
+from papernest.interfaces.gui.session import GuiSession
+from papernest.interfaces.gui.text import APP_NAME, PAGES
+from papernest.interfaces.gui.widgets.common import DottedBackground, MessageBar, RoundedCard
+from papernest.interfaces.gui.widgets.icons import app_icon
+from papernest.interfaces.gui.widgets.sidebar import Sidebar
+from papernest.interfaces.gui.worker import run_in_thread
+from papernest.services import inbox_feed
+
+DEFAULT_SIZE = (1240, 800)
+MIN_SIZE = (1024, 680)
+INBOX_REFRESH_MS = 30_000
+
+
+class MainWindow(DottedBackground):
+    def __init__(self, session: GuiSession, settings: QSettings | None = None) -> None:
+        super().__init__()
+        self.session: GuiSession | None = session
+        self.settings = settings
+        self.setWindowIcon(app_icon())
+        self.setMinimumSize(*MIN_SIZE)
+        self.resize(*DEFAULT_SIZE)
+
+        root = QHBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(12)
+        self.sidebar = Sidebar()
+        root.addWidget(self.sidebar)
+
+        self.board = RoundedCard(radius=theme.R_BIG)
+        board_lay = QVBoxLayout(self.board)
+        board_lay.setContentsMargins(1, 1, 1, 1)
+        board_lay.setSpacing(0)
+        self.message_bar = MessageBar()
+        board_lay.addWidget(self.message_bar)
+        self.stack = QStackedWidget()
+        board_lay.addWidget(self.stack, 1)
+        root.addWidget(self.board, 1)
+
+        self.pages: dict[str, Page] = {}
+        for page in (LibraryPage(), InboxPage(), WritingPage(), SettingsPage()):
+            self.pages[page.key] = page
+            self.stack.addWidget(page)
+            self.sidebar.add_category(page.side_widget())
+            page.set_session(session)
+
+        self.sidebar.page_requested.connect(self.show_page)
+        for i, (key, _label) in enumerate(PAGES):
+            sc = QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self)
+            sc.activated.connect(lambda k=key: self.show_page(k))
+
+        self.bridge = JobsBridge(lambda: self.session.ctx if self.session else None, self)
+        self.bridge.updated.connect(self._on_jobs)
+        self.sidebar.job_card.clicked.connect(self.open_jobs_dialog)
+        self._jobs_dialog: JobsDialog | None = None
+        self._had_active = False
+
+        self._inbox_timer = QTimer(self)
+        self._inbox_timer.timeout.connect(self.refresh_inbox_counts)
+        self._inbox_timer.start(INBOX_REFRESH_MS)
+
+        self.sidebar.brand.set_library(session.library_name, session.paper_count)
+        self.show_page(PAGES[0][0])
+        self._restore_geometry()
+        self.bridge.start()
+        self.refresh_inbox_counts()
+
+    # ---- 页面 ----
+
+    def current_page(self) -> str:
+        w = self.stack.currentWidget()
+        return w.key if isinstance(w, Page) else ""
+
+    def show_page(self, key: str) -> None:
+        page = self.pages[key]
+        self.stack.setCurrentWidget(page)
+        self.sidebar.set_current(key, page.side_widget())
+        self.setWindowTitle(f"{APP_NAME} — {page.title}")
+
+    # ---- 任务与收件计数 ----
+
+    def _on_jobs(self, snap: object) -> None:
+        assert isinstance(snap, JobsSnapshot)
+        self.sidebar.job_card.set_jobs(snap.active)
+        if self._had_active and not snap.active:
+            self.refresh_inbox_counts()  # 任务刚结束：收件里可能多了新入库或失败
+        self._had_active = bool(snap.active)
+
+    def open_jobs_dialog(self) -> None:
+        if self.session is None:
+            return
+        if self._jobs_dialog is None:
+            self._jobs_dialog = JobsDialog(self.session, self.bridge, self)
+        self._jobs_dialog.show()
+        self._jobs_dialog.raise_()
+        self._jobs_dialog.activateWindow()
+
+    def refresh_inbox_counts(self) -> None:
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def done(counts: object) -> None:
+            assert isinstance(counts, inbox_feed.InboxCounts)
+            self.sidebar.nav["inbox"].set_dot(counts.total > 0)
+
+        run_in_thread(lambda: inbox_feed.inbox_counts(ctx), done, self.show_error)
+
+    # ---- 错误 ----
+
+    def show_error(self, e: BaseException) -> None:
+        if isinstance(e, PaperNestError):
+            self.message_bar.show_message(e.message)
+        else:
+            from papernest.interfaces.gui.app import report_unexpected
+
+            report_unexpected(e, self)
+
+    # ---- 窗口状态 ----
+
+    def _restore_geometry(self) -> None:
+        if self.settings is None:
+            return
+        geo = self.settings.value("main/geometry")
+        if isinstance(geo, QByteArray):
+            self.restoreGeometry(geo)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self.settings is not None:
+            self.settings.setValue("main/geometry", self.saveGeometry())
+        self.bridge.stop()
+        self._inbox_timer.stop()
+        super().closeEvent(event)
