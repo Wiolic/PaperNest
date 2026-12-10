@@ -40,7 +40,8 @@
 - **阶段 10 第 2 段**（2026-12-10，架构档指挥执行子代理）：文章号同时写 `page`/`number`；citeproc-py `Group` 补丁（GB/T 出 `[M]` `[D]` `[Z]`）；`port.py`、`FakeWord`、`refresh.py`、插入/刷新/换样式/移表/状态服务、`word_cites` 与 rename/merge 同步、`com.py`、`[word]` 配置节与 `word_unavailable`。见「阶段 10 第 2 段」。
 - **阶段 10b 第 1 段**（2026-12-09，分支 `stage10b-seg1`，2026-12-10 已合并到 main）：网页抓取适配器 `adapters/web.py`、正文抽取与四类分流 `services/web_extract.py`、`[web]` 配置节，架构档已验收裁决，见「阶段 10b 第 1 段」。
 - **阶段 10 第 3 段**（2026-12-10，架构档指挥执行子代理）：`analyze_text` 抽取、`locate.py`、自动建议（`word_autocite` 任务、`apply_autocite`）、转纯文本副本、旧文档升级，服务层全部完成，见「阶段 10 第 3 段」。
-- **下一步**：阶段 10 第 4 段（三入口、OpenAPI 再生成、前端 Word 页与引文献页按钮、vitest），执行档；阶段 10b 第 2 段（`ingest_web` 服务等）可在 worktree 并行。
+- **阶段 10 第 4 段**（2026-12-10，架构档指挥执行子代理）：Word 的 REST 15 条路由、CLI `word` 命令组、MCP 9 个工具；OpenAPI 与 `schema.d.ts` 再生成；前端 Word 页四张卡片、引文献页"插入到 Word"按钮；增补 `POST /word/reveal`。见「阶段 10 第 4 段」。
+- **下一步**：阶段 10 第 5 段（架构档在本机 Word 上用虚构样例库自验，规格 10 第 13 节 1–7、9、11、12）；阶段 10b 第 2 段（`ingest_web` 服务等）可在 worktree 并行。
 
 ## 待用户决定
 
@@ -246,6 +247,35 @@
 
 **第 5 段自验新增重点**：`Documents.Open` 打开副本可见；`Field.Unlink` 批量倒序；`CustomXMLParts` 删除；副本关修订；旧文档 `replace_marker_with_control` 对同段重复标记；自动建议在含控件段落里的锚点插入（标点前/后）。
 
+### 阶段 10 第 4 段
+
+执行档按最保守做法处理、架构档已审读并裁决（2026-12-10）：
+
+后端（三入口）：
+1. `GET /word/status` 在 Word 未运行/无文档时直接 409 `word_unavailable`（非 Windows 501），不返回 200 加 `available` 字段；前端当"未连接"。**照准**。
+2. status 响应为 `{documents: DocInfo[]}`。**照准**。
+3. 请求体 `doc` 缺省 `null` = 唯一或活动文档。**照准**。
+4. plain/legacy 的 apply 请求体为 plan 响应原样回传（服务签名收 plan）。**照准**。
+5. MCP `word_plain`/`word_upgrade_legacy` 在 `apply=true` 时服务端重算 plan 后立即 apply，不让 agent 传 plan。**照准**。
+6. `word_autocite_apply` 的 `choices` 必填。**照准**。
+7. MCP 无"表移到光标处"（规格本为"—"）。**照准**。
+8. CLI `autocite --apply` 用任务结果的 `doc_key`，只写 `needs_citation` 且 `located`、非 `already_cited`、`default_keys` 非空的建议。**照准**。
+9. CLI `autocite` 不加 `--apply` 只打印建议与任务号；`--json` 沿用任务 JSON，`--apply` 多 `apply` 字段。**照准**。
+10. CLI `autocite --estimate` 以 `adapters="none"` 打开上下文（不需 LLM 密钥）。**照准**。
+11. `word_set_style` 名字含 `_set`，`test_no_dangerous_tools` 对它单独豁免（换的是文档样式，不是写配置）。**照准**。
+12. REST 202 沿用 `JobAccepted{job_id}` + `Location`；预计次数前端先调 `/autocite/estimate`。**照准**。
+
+前端：
+13. 所选文档存 `sessionStorage` 而非规格写的 `localStorage`（规格 09 静态检查禁 `localStorage.setItem(`）。**照准**，不为此开例外，规格 11.1 已改。
+14. "打开所在文件夹"缺接口：架构档增补 `POST /word/reveal {doc?}`（`reveal_document_folder`），只打开 Word 已打开文档所在目录、不接受任意路径；副本与原文件同目录。CLI/MCP 不加。规格第 10、11.1 节已补。
+15. 所选文档不在当前列表时不传 `doc`；估算与当前参数不一致时不显示；`needs_confirmation` 时先确认，否则收到 409 再确认。**照准**。
+16. `max_candidates` 固定 30，选择器用 `SelectionFields` basic 形态折叠放。**照准**。
+17. `already_cited` 可勾但默认不勾；未定位/不需引用整条灰显不可勾；contradict 折叠只读；一条没勾时只 toast。**照准**。
+18. 引文献页按钮在 support 与 contradict 每行都有；只在进入页面与窗口聚焦时取 Word 状态，不轮询。**照准**。
+19. 副本预览计数为 0 的类别不显示，类别名用后端 key。**接受**，★ 验收时看是否需要中文名。
+20. 旧文档升级预览总允许点"开始升级"，由后端决定。**照准**。
+21. OpenAPI 里 `tuple[str, str]`（`RefreshResult.repaired`）生成类型请求/响应不一致，前端写入结果只取 `inserted`、`not_located`、`warnings`。**接受**，无功能影响。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
@@ -256,6 +286,15 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 10 第 4 段（架构档指挥执行子代理，2026-12-10）
+
+- **后端**（`7ef46a8` `a1ac8c7` `c0193fc` `6837aef`）：`interfaces/api/routers/word.py`、`cli/commands/word.py`、`mcp/tools_word.py`（MCP 工具 51 → 60），PARITY、`test_api_regression`、`test_mcp_server` 对照表同步；测试 `test_api_word.py`、`test_cli_word.py`、`test_mcp_word.py`，共用夹具 `tests/helpers/word_env.py`。
+- **前端**（`4b20c75` `49d7985` `f8cac75`）：`pages/Word.tsx` + `pages/word/`（DocCard、InsertCard、AutociteCard、SuggestionList、FinalCard），`lib/word.ts`、`lib/wordInsert.ts`（Word 页与引文献页共用插入），`CiteResult` 每行"插入到 Word"。
+- **增补**（`f6566b9`）：`reveal_document_folder` 与 `POST /word/reveal`，FinalCard"打开所在文件夹"。
+- 结束时：pytest 2330 过、1 跳过；ruff、pyright 无报错；vitest 295 过；`npm run build` 成功（chunk > 500 kB 警告，非错误）。全部用 FakeWord，未连接本机 Word。
+- **坑**：规格要求 localStorage 与阶段 9 的静态安全检查冲突——写前端规格时要查 `test/static.test.ts` 的禁用表。
+
 
 ### 阶段 10 第 3 段（架构档指挥执行子代理，2026-12-10）
 
