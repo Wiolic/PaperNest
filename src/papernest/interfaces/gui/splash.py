@@ -81,7 +81,7 @@ class Splash(QWidget):
         top = (HEIGHT - (LOGO + 18 + 3 + 18 + 13)) / 2
         p.drawPixmap(QRectF(PAD, top, LOGO, LOGO), self._logo, QRectF(self._logo.rect()))
         tx = PAD + LOGO + 18
-        name_font = theme.font(30, weight=QFont.Weight.DemiBold, kind="display")
+        name_font = theme.font(30, weight=QFont.Weight.DemiBold, kind="wordmark")
         draw_centered_text(
             p,
             QRectF(tx, top + LOGO / 2 - 26, WIDTH - tx - PAD, 30),

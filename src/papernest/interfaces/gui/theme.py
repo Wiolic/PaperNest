@@ -101,10 +101,12 @@ def tag_style(name: str, stored: str | None) -> TagStyle:
 
 # ---- 字体 ----
 
+# 用户定（2026-12-11，看过字体比较页）：拉丁一律 Inter（打开等宽数字），Unbounded 只用于
+# "PaperNest" 字标，中文用系统雅黑；页面标题是中文，用雅黑粗体。
 # 中文为主的文字：中文字体打头（拉丁字体打头时汉字被顶高，见规格 3.3）
-CJK_FAMILIES = ["Microsoft YaHei UI", "PingFang SC", "Sora"]
-LATIN_FAMILIES = ["Sora", "Microsoft YaHei UI", "PingFang SC"]
-DISPLAY_FAMILIES = ["Unbounded", "Sora", "Microsoft YaHei UI"]
+CJK_FAMILIES = ["Microsoft YaHei UI", "PingFang SC", "Inter"]
+LATIN_FAMILIES = ["Inter", "Microsoft YaHei UI", "PingFang SC"]
+WORDMARK_FAMILIES = ["Unbounded", "Inter", "Microsoft YaHei UI"]
 
 # 字号（px）
 FS_BODY = 14
@@ -141,14 +143,16 @@ def font(
     weight: QFont.Weight = QFont.Weight.Normal,
     kind: str = "cjk",
 ) -> QFont:
-    """kind: cjk（中文为主）、latin（标题、期刊、数字）、display（大标题）。字号单位 px。"""
-    families = {"cjk": CJK_FAMILIES, "latin": LATIN_FAMILIES, "display": DISPLAY_FAMILIES}[kind]
+    """kind: cjk（中文为主）、latin（英文标题、期刊、数字、citekey）、wordmark（只用于
+    "PaperNest" 字标）。字号单位 px。数字一律等宽（tnum），列表里上下对齐。"""
+    families = {"cjk": CJK_FAMILIES, "latin": LATIN_FAMILIES, "wordmark": WORDMARK_FAMILIES}[kind]
     f = QFont()
     f.setFamilies(families)
     # 设计稿以 CSS px 计；Qt 逻辑 DPI 为 96，1px = 0.75pt（11.5px 这类小数字号也能表达）
     f.setPointSizeF(size * 0.75)
     f.setWeight(weight)
     f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    f.setFeature(QFont.Tag("tnum"), 1)
     return f
 
 

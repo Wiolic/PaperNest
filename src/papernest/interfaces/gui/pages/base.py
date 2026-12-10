@@ -31,7 +31,7 @@ class Page(QWidget):
         lay.setSpacing(12)
         self.title_line = TextLine(
             self.title,
-            theme.font(theme.FS_PAGE_TITLE, weight=QFont.Weight.DemiBold, kind="display"),
+            theme.font(theme.FS_PAGE_TITLE, weight=QFont.Weight.Bold),
             theme.INK,
             height=30,
         )

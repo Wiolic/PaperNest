@@ -137,7 +137,7 @@ class BrandRow(QWidget):
             p,
             QRectF(x, top + 1, w, 15),
             APP_NAME,
-            theme.font(14, weight=QFont.Weight.DemiBold, kind="display"),
+            theme.font(14, weight=QFont.Weight.DemiBold, kind="wordmark"),
             theme.INK,
             align=Qt.AlignmentFlag.AlignLeft,
         )
@@ -154,7 +154,7 @@ class BrandRow(QWidget):
 
 
 class CreditLine(QWidget):
-    """左下角署名："● Developed by Eggy"（Sora 500 11px，次要字色，陶土圆点）。"""
+    """左下角署名："● Developed by Eggy"（Inter 500 11px，次要字色，陶土圆点）。"""
 
     def __init__(self, parent: QWidget | None = None, *, left: int = 10) -> None:
         super().__init__(parent)

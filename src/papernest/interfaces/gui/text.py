@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 # 与 services.job_kinds.JOB_KIND_NAMES 一一对应（tests/gui/test_gui_static.py 检查覆盖）
 JOB_KIND_LABELS: dict[str, str] = {
     "ingest": "入库",
@@ -44,3 +46,19 @@ def job_kind_label(kind: str) -> str:
 
 def job_status_label(status: str) -> str:
     return JOB_STATUS_LABELS.get(status, status)
+
+
+# ---- 上下标一律平排（用户 2026-12-11 定）----
+# 界面里化学式写成 RuO2、Co2+，不画下标/上标：同一行里混进上下标会把行距撑得不齐。
+# 入库时 Crossref 标题的 <sub>/<sup> 已去掉；这里兜住手写笔记里的 HTML 标签与 Unicode 上下标字符。
+
+_SCRIPT_TAG = re.compile(r"</?(?:sub|sup)\s*>", re.IGNORECASE)
+_SCRIPT_CHARS = str.maketrans(
+    "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾",
+    "0123456789+-=()0123456789+-=()",
+)
+
+
+def flatten_scripts(text: str) -> str:
+    """去掉 <sub>/<sup> 标签（保留内容），Unicode 上下标数字与符号换成普通字符。"""
+    return _SCRIPT_TAG.sub("", text).translate(_SCRIPT_CHARS)

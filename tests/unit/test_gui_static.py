@@ -93,3 +93,12 @@ def test_job_status_labels_cover_states() -> None:
     from papernest.core.state import JobStatus
 
     assert set(get_args(JobStatus)) <= set(JOB_STATUS_LABELS)
+
+
+def test_flatten_scripts() -> None:
+    from papernest.interfaces.gui.text import flatten_scripts
+
+    assert flatten_scripts("Mn sites in RuO<sub>2</sub>") == "Mn sites in RuO2"
+    assert flatten_scripts("Co<SUP>2+</SUP>/Co") == "Co2+/Co"
+    assert flatten_scripts("RuO₂ 与 Co³⁺、¹³C NMR") == "RuO2 与 Co3+、13C NMR"
+    assert flatten_scripts("没有上下标") == "没有上下标"
