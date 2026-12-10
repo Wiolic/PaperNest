@@ -120,9 +120,11 @@ def apply_edit_paper(ctx, citekey: str, edit: PaperEdit) -> PaperEditResult
 
 标签颜色（第 1 段裁决）：state 的 `tag_colors` 存 `#RRGGBB`，**存的是调色板某组的"色点"色**；界面按色点反查整组（底/字/点）。未设置时用 `services.tag_manage.default_color_index(name, len(PAL))` 落到一组（sha1 取模，同名恒定）。反查不到（手改的任意色）时以该色为点，底取它与白 12% 混合、字取它与黑 45% 混合。全部写在 `theme.tag_style(name, stored)`，界面别处不自己算。
 
-字体：
-- 拉丁为主的文字（标题、期刊名、数字）：Sora；大标题：Unbounded。两者随程序打包（OFL，放 `interfaces/gui/assets/fonts/`，附许可证），启动时 `QFontDatabase.addApplicationFont`。
-- **中文为主的文字**（按钮、标签、筛选、侧栏、研究笔记、正文段落、表单）：字体族列表中文字体在前——`["Microsoft YaHei UI", "PingFang SC", "Sora"]`。不打包中文字体。
+字体（用户 2026-12-11 看过字体比较页后定，取代原先的 Sora + Unbounded）：
+- 拉丁为主的文字（英文标题、期刊名、数字、citekey）：**Inter**，打开等宽数字（tnum），列表里年份、计数上下对齐。打包静态字重 400/500/600（由 Google Fonts 的可变字体切出，opsz=14），放 `interfaces/gui/assets/fonts/`，附 OFL 许可证；启动时 `QFontDatabase.addApplicationFont`。
+- **Unbounded SemiBold 只用于 "PaperNest" 字标**（侧栏品牌行、启动画面）。页面标题是中文，用雅黑粗体。
+- **中文为主的文字**（按钮、标签、筛选、侧栏、研究笔记、正文段落、表单）：字体族列表中文字体在前——`["Microsoft YaHei UI", "PingFang SC", "Inter"]`。不打包中文字体。研究笔记换霞鹜文楷是可选项，暂不做。
+- **不画上下标**：化学式一律平排（RuO2、Co2+），同一行混进上下标会把行距撑得不齐。入库时标题的 `<sub>/<sup>` 已去掉；界面显示笔记、标题前一律经 `text.flatten_scripts`（去标签、Unicode 上下标字符换成普通字符）。
 - 字号：正文 14，列表标题 14，元数据 12，按钮 12，标签 11.5，详情标题 22，页面标题 22（Unbounded）。
 
 ### 3.2 自绘控件（`interfaces/gui/widgets/`）

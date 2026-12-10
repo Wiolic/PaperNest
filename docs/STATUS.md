@@ -52,7 +52,7 @@
 ## 待用户决定
 
 - ~~**阶段 10c 前端重做的方向**~~：**已定（2026-12-11）**。与用户过了 10 轮设计稿：改用 PySide6 原生桌面界面（不用网页套壳、不选 UI 组件库），文献页定稿 B、收件页 A、写作页与设置页、logo 与启动画面、署名"Developed by Eggy"。规格 `docs/specs/10c-frontend-redo.md`，设计稿 `docs/screens/10c-*.html`。10b 第 3 段裁决第 7 条（"有 PDF"口径）一并定：网页条目不算有 PDF（规格第 2.5 节）。
-- **界面字体下载**（10c 第 1 段留下）：规格 3.1 要把 Sora、Unbounded（OFL）打包进 `interfaces/gui/assets/fonts/`。下载文件需用户点头；未放之前界面退回雅黑，可用但标题与数字不是设计稿的字形。同意后由执行档从 Google Fonts 的官方仓库（github.com/google/fonts 的 `ofl/sora`、`ofl/unbounded`）取 ttf 与 OFL.txt。
+- ~~**界面字体**~~：**已定（2026-12-11）**，看过字体比较页后选方案 B：拉丁全用 Inter（等宽数字），Unbounded 只用于 "PaperNest" 字标，中文用系统雅黑；研究笔记换霞鹜文楷暂不做。另定**界面不画上下标**（RuO2 平排，免得行距不齐）。字体已从 google/fonts 下载并切成静态字重，规格 3.1 已改。
 - ~~新文献库放在哪~~：已在 `D:\Dev\papernest-library`（阶段 3 执行时定）。
 - 新库里需手改一处：`2019-NatEnergy-Poly-Aryl-Piperidinium-Membranes-HEMFC` 的 keywords 里 `"2", 2-trifluoroacetophenone` 应改回一项 `"2,2,2-trifluoroacetophenone"`（旧笔记无引号，逗号切分时被拆开）。
 - 新库 67 个 `unreviewed` 标签待确认（多数只出现 1 次，如 `体育经济学`、`白血病`，可考虑并入或删除）；3 组期刊缩写冲突（JMS/JMembrSci、JPCL/JPhysChemLett、JES/JElectrochemSoc）已按多数取用，citekey 未改。
@@ -119,7 +119,7 @@
 
 **设计稿没画到、本段按最简做的**（验收时看）：四页主区是标题 + 一句"在第 N 段实现"；侧栏分类区只有小标题；找不到库时只给"打开已有库… / 退出"（完整的首次无库对话框在第 6 段）；任务对话框是标准列表 + 只读文本框。
 
-**待架构档/用户**：Sora、Unbounded 字体文件未下载（见"待用户决定"）。
+**字体（同日补做）**：用户定 Inter + Unbounded 字标 + 雅黑（见"待用户决定"）。`assets/fonts/` 放 Inter 400/500/600 与 Unbounded SemiBold（由 google/fonts 可变字体用 fontTools 切出，来源与 sha256 写在该目录 README）；`theme` 的字体族改为 cjk / latin / wordmark 三类，全部打开 tnum；页面标题改雅黑粗体。新增 `text.flatten_scripts`（去 `<sub>/<sup>`、Unicode 上下标换普通字符），第 2 段起显示标题与笔记一律经它。截图已重拍。注：本机 `uv run --with fonttools` 因文件被占用失败，fontTools 装在草稿目录里临时用，未加进依赖。
 
 ### 阶段 10c 第 0 段（执行档，2026-12-11）
 
