@@ -161,3 +161,19 @@ def test_u16len() -> None:
     assert com.u16len("abc") == 3
     assert com.u16len("中") == 1
     assert com.u16len("\U0001d49c") == 2
+
+
+def test_selection_uses_document_window_not_active_window() -> None:
+    # 第 5 段自验发现：Application.Selection 属于活动窗口，指定非活动文档时会插错文档
+    def sel(name: str) -> SimpleNamespace:
+        calls: list[tuple[int, int]] = []
+        return SimpleNamespace(name=name, calls=calls, SetRange=lambda a, b: calls.append((a, b)))
+
+    app_sel, doc_sel = sel("app"), sel("doc")
+    app = SimpleNamespace(Selection=app_sel)
+    doc = SimpleNamespace(TrackRevisions=False, ActiveWindow=SimpleNamespace(Selection=doc_sel))
+    cd = com.ComDoc(app, doc, None)  # type: ignore[arg-type]
+    assert cd._selection() is doc_sel  # pyright: ignore[reportPrivateUsage]
+    cd._cursor_after(SimpleNamespace(Range=SimpleNamespace(End=10)))  # pyright: ignore[reportPrivateUsage]
+    assert doc_sel.calls == [(11, 11)]
+    assert app_sel.calls == []

@@ -492,8 +492,13 @@ class ComDoc:
             )
         return out
 
+    def _selection(self) -> Any:
+        # 必须取本文档窗口的 Selection：Application.Selection 是当前活动窗口的光标，
+        # 指定的文档不是活动文档时会读错位置、甚至把引用插进另一份文档（第 5 段自验发现）。
+        return self._doc.ActiveWindow.Selection
+
     def selection(self) -> SelectionInfo:
-        sel = self._app.Selection
+        sel = self._selection()
         has_selection = int(sel.Type) != _WD_SELECTION_IP
         caret = sel.Range
         caret.Collapse(_WD_COLLAPSE_END)  # 有选区时以选区末尾为准
@@ -527,7 +532,7 @@ class ComDoc:
     # -- DocPort：写控件 --
 
     def insert_control_at_selection(self, tag: str, runs: Runs) -> str:
-        rng = self._app.Selection.Range
+        rng = self._selection().Range
         rng.Collapse(_WD_COLLAPSE_END)
         cc = self._add_control(rng, tag)
         self._write_runs(cc, runs)
@@ -536,7 +541,7 @@ class ComDoc:
 
     def _cursor_after(self, cc: Any) -> None:
         end = int(cc.Range.End) + 1  # 越过结束标记
-        self._app.Selection.SetRange(end, end)
+        self._selection().SetRange(end, end)
 
     def replace_control(self, handle: str, tag: str, runs: Runs) -> str:
         # 保守：原控件原位改 Tag 与内容，句柄不变（不删建），位置与锁设置都不动
@@ -584,7 +589,7 @@ class ComDoc:
 
     def move_bibliography_to_selection(self, handle: str) -> None:
         cc = self._find_control(handle)
-        caret = self._app.Selection.Range
+        caret = self._selection().Range
         caret.Collapse(_WD_COLLAPSE_END)
         para = caret.Paragraphs.Item(1).Range
         if int(cc.Range.Start) - 1 <= int(para.Start) and int(para.End) <= int(cc.Range.End) + 1:
