@@ -32,6 +32,7 @@ from papernest.interfaces.api.routers import (
     reviews,
     usage,
     vocab,
+    word,
 )
 from papernest.interfaces.api.routers import index as index_router
 from papernest.services.context import AdapterMode
@@ -205,6 +206,7 @@ def create_app(
         vocab,
         discovery,
         acquire,
+        word,
     ):
         app.include_router(module.router, prefix=security.API_PREFIX)
 

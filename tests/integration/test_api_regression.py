@@ -108,6 +108,21 @@ ALLOWED: set[tuple[str, str]] = {
     ("POST", "/api/v1/performance/plan"),
     ("POST", "/api/v1/performance"),
     ("GET", "/api/v1/performance"),
+    # 阶段 10：Word 引用
+    ("GET", "/api/v1/word/status"),
+    ("GET", "/api/v1/word/document"),
+    ("GET", "/api/v1/word/styles"),
+    ("POST", "/api/v1/word/insert"),
+    ("POST", "/api/v1/word/refresh"),
+    ("POST", "/api/v1/word/style"),
+    ("POST", "/api/v1/word/bibliography/here"),
+    ("POST", "/api/v1/word/autocite/estimate"),
+    ("POST", "/api/v1/word/autocite"),
+    ("POST", "/api/v1/word/autocite/apply"),
+    ("POST", "/api/v1/word/plain/plan"),
+    ("POST", "/api/v1/word/plain/apply"),
+    ("POST", "/api/v1/word/legacy/plan"),
+    ("POST", "/api/v1/word/legacy/apply"),
 }
 FORBIDDEN_WORDS = ("exec", "shell", "command", "run")
 IGNORED_METHODS = {"HEAD", "OPTIONS"}
