@@ -45,7 +45,8 @@
 - **阶段 10 第 5 段**（2026-12-10，架构档本机 Word 自验）：第 13 节 2–7、9、11、12 通过，第 1 项"未开 Word"在复核界面时补验通过；自验发现并修了 5 个 `com.py` 缺陷（选区取错窗口、光标在锁定控件时加控件失败、动态绑定吞错误码、修订记号锁在控件里、移表粘段），见「阶段 10 第 5 段」。Word 页随后按架构档复核清单打磨（宽屏两栏等，`e2d4293`），截图 `docs/screens/09-word.jpg`。
 - **阶段 10b 第 3 段**（2026-12-10，分支 `worktree-agent-a3dd961c0903fcbe4`，同日已合并到 main）：网址入库三入口（REST 三条路由、CLI `ingest url`、MCP 两个工具）、网页快照路由（沙箱）、审核补标题、overview 统计、前端「从网址入库」卡片与网页条目按钮、OpenAPI 再生成。架构档已审读裁决，见「阶段 10b 第 3 段」。
 - **阶段 10c 规格**（2026-12-11，架构档）：`docs/specs/10c-frontend-redo.md` 定稿；ARCHITECTURE（入口层加 `interfaces/gui`、PySide6 只许出现在其中、Web 标为验收后退役、技术选型）、DATA_MODEL（第 3.1 节研究笔记保留小节；第 8 节 state 新表 `triage`、`tag_colors`、`research_note_meta`，纯增量）、PLAN（界面行与 10c 行）已同步。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（可同一次对话，另一对话在做）；之后执行档 Sonnet 做 10c 第 0 段（后端补口）。10c 第 0 段只动 `services`/`core`/CLI 与测试，若 10/10b 验收修复仍在进行，注意同文件冲突（`services/ingest*.py`、`services/regenerate.py`）。
+- **阶段 10c 第 0 段**（2026-12-11，执行档）：后端补口完成——`services/paper_edit`（打星、改标签、研究笔记）、`tag_manage`（改名/合并/删除/换色）、`triage`、`inbox_feed`；"有 PDF"口径改为主文件是 PDF；索引 `has_research_note` 与 `min_rating` 筛选；state 新三表（schema 7）、index schema 5；CLI `paper edit`、`tag …`、`triage …`；第 2.6 节全部测试。待架构档决定见"阶段 10c 第 0 段"。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（可同一次对话，另一对话在做）；10c 第 0 段已完成。**下一段是 10c 第 1 段（骨架，Opus）**：按规格第 4 节建 `interfaces/gui`。
 
 ## 待用户决定
 
@@ -84,6 +85,28 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10c 第 0 段（执行档，2026-12-11）
+
+做了什么：
+
+- `core/state.py`：新表 `triage`、`tag_colors`、`research_note_meta`（纯增量，`SCHEMA_VERSION` 6→7）与对应方法（`triage_add/list/set_cleared/delete`、`tag_colors/tag_color_set`、`research_meta_*`、`rename_citekeys_aux`）。
+- `core/index.py`：`SCHEMA_VERSION` 4→5；`papers.has_research_note`；`has_pdf` 只认主文件是 `.pdf`（网页条目不算）；`SearchQuery` 加 `has_research_note`、`min_rating`；`PaperRow.has_research_note`。
+- `core/note_io.py`：`RESEARCH_NOTE_HEADING`、`research_note_text`、`with_research_note`（整节替换并放到最后，空白即删除）。`core/vocab.py`：`tag_entry/rename_tag/remove_tag/merge_tag`。
+- `services/paper_edit.py`、`tag_manage.py`、`triage.py`、`inbox_feed.py`（见规格第 2 节）。入库登记 triage 在 `ingest_commit.apply_finalized` 的 `ingested` 分支一处，网页入库、审核"照常入库"都经过它；`maintenance` 的删除、改名、合并同步 triage 与 `research_note_meta`。
+- CLI：`papernest paper edit <citekey> [--rating --tag/--no-tags --note/--note-file/--clear-note --dry-run]`、`papernest tag rename|merge|delete|color|colors`（默认预览，`--apply` 执行）、`papernest triage list|clear|restore|feed`。MCP 未加（规格说只加只读项，推迟到界面验收后按需）。
+- 测试：`test_paper_edit`、`test_tag_manage`、`test_triage`、`test_index_10c`、`test_cli_10c`，以及 `test_regenerate.py::test_regenerate_keeps_research_note`。
+- 规格 09 筛选栏"有 PDF"条目补了口径说明。
+
+待架构档决定（执行档按最保守做法）：
+
+1. **研究笔记里的 `## ` 行**：围栏外的二级标题行自动降为 `###`（否则重读时被当成新小节，往返不一致），并在 plan/result 的 `warnings` 里告知。规格没写。
+2. **`inbox_feed` 的 `error` 来源**：规格写"最近入库任务结果里的出错文件"；实现取入库台账里 `outcome = error` 的行（稳定、不依赖任务记录的保留期）。"重试"在界面段按 sha256 找源文件。`hit` 取最近一次查新运行（`discovery_run_list(limit=1)`）里状态为 `new` 的；`want` 含 `wanted / downloading / failed`。
+3. **标签调色板的哈希落点**：调色板在设计稿/主题里，服务层只给 `tag_manage.default_color_index(name, palette_size)`（sha1 取模，同名恒定）；界面传入调色板大小。
+4. **改名撞名的判定**：新名在词表里（含别名）或已有文献在用都拒绝并提示改用合并；仅大小写不同的改名放行。合并目标不在词表时以 `unreviewed` 加入。词表/颜色只在全部笔记写成功后收尾；有失败时只把新名加进词表，旧条目保留，重跑请改用合并补完。
+5. **同步索引的方式**：编辑后调 `ctx.index.sync()`（按 size+mtime 增量，不重建），没有另写单行更新；新建标签会改词表文件，下次 sync 会因词表哈希变化重新解析全部笔记（只在新建标签时发生）。
+6. **"笔记最近修改时间"排序**：时间戳只存 state 的 `research_note_meta`，索引里没有，所以按它排序要界面段在内存里联表（`ctx.state.research_meta()`）。
+7. 本机 `ruff check .` 还有 1 条 E501（`services/word/refresh.py:125`），不是本段改的，属另一个对话（10/10b 验收修复）的未提交文件，未碰。
 
 ### 阶段 10 第 0 段
 
