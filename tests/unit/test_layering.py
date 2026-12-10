@@ -94,3 +94,17 @@ def test_adapters_rules() -> None:
                 if other != me and other not in ADAPTER_SHARED:
                     violations.append(f"{path.name} imports {mod}")
     assert not violations, "\n".join(violations)
+
+
+COM_MODULES = {"win32com", "pythoncom", "pywintypes"}
+
+
+def test_com_modules_only_in_word_com() -> None:
+    violations: list[str] = []
+    for path in SRC.rglob("*.py"):
+        if path.relative_to(SRC).as_posix() == "services/word/com.py":
+            continue
+        for mod in _imported_modules(path):
+            if mod.split(".")[0] in COM_MODULES:
+                violations.append(f"{path.relative_to(SRC)} imports {mod}")
+    assert not violations, "\n".join(violations)

@@ -106,8 +106,20 @@ def resolve_document(word: WordPort, doc: str | None) -> DocPort:
 
 
 @contextmanager
+def _com(ctx: ServiceContext) -> Iterator[None]:
+    """真实 Word 路径下在当前线程初始化 COM；注入了替身（测试）时什么都不做。"""
+    if ctx.word is not None:
+        yield
+        return
+    from papernest.services.word.com import com_session
+
+    with com_session():
+        yield
+
+
+@contextmanager
 def _session(ctx: ServiceContext, doc: str | None, *, write: bool) -> Iterator[DocPort]:
-    with word_lock():
+    with word_lock(), _com(ctx):
         d = resolve_document(_get_port(ctx), doc)
         if write and (d.info.read_only or d.info.protected):
             raise word_unavailable("protected")
@@ -206,7 +218,7 @@ def _refresh(
 
 
 def list_documents(ctx: ServiceContext) -> list[DocInfo]:
-    with word_lock():
+    with word_lock(), _com(ctx):
         return _get_port(ctx).documents()
 
 
