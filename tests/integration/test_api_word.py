@@ -303,3 +303,38 @@ def test_legacy_plan_apply_and_missing_citemap(
     r = client.post(f"{API}/legacy/apply", json=plan)
     assert r.status_code == 200, r.text
     assert r.json()["converted"] == 2 and len(doc.cite_controls()) == 2
+
+
+# ---- 打开所在文件夹 ----
+
+
+def test_reveal_calls_opener_with_document_folder(
+    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+) -> None:
+    doc = main_doc(tmp_path / "docs")
+    opened: list[Path] = []
+    app = make_app()
+    base = word_ctx_factory(small_lib_path, FakeWord([doc]), None)
+
+    def factory() -> Any:
+        ctx = base()
+        ctx.opener = opened.append
+        return ctx
+
+    swap_runtime(app, factory)
+    client = TestClient(app, base_url=BASE, headers=AUTH)
+    r = client.post(f"{API}/reveal", json={"doc": doc.info.key})
+    assert r.status_code == 200, r.text
+    assert Path(r.json()["folder"]) == tmp_path / "docs" and opened == [tmp_path / "docs"]
+    assert client.post(f"{API}/reveal", json={}).status_code == 200  # 缺省取活动文档
+    r = client.post(f"{API}/reveal", json={"doc": "不存在"})
+    assert r.status_code == 404 and err(r)["code"] == "not_found"
+
+
+def test_reveal_unsaved_is_409(
+    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+) -> None:
+    doc = main_doc(tmp_path / "docs", "新文档.docx", on_disk=False)
+    client = _client(make_app, small_lib_path, FakeWord([doc]))
+    r = client.post(f"{API}/reveal", json={})
+    assert r.status_code == 409 and err(r)["details"]["reason"] == "unsaved"

@@ -29,6 +29,7 @@ from papernest.services.word import (
     PlainCopyPlan,
     PlainCopyResult,
     RefreshResult,
+    RevealFolderResult,
     StyleInfo,
 )
 from papernest.services.word.port import DocInfo
@@ -157,3 +158,9 @@ def legacy_plan(body: DocRequest, ctx: CtxDep) -> LegacyPlan:
 @router.post("/legacy/apply", response_model=LegacyApplyResult, responses=_WORD_ERRORS)
 def legacy_apply(body: LegacyPlan, ctx: CtxDep) -> LegacyApplyResult:
     return word.apply_upgrade_legacy(ctx, body)
+
+
+@router.post("/reveal", response_model=RevealFolderResult, responses=_WORD_ERRORS)
+def reveal(body: DocRequest, ctx: CtxDep) -> RevealFolderResult:
+    """在系统文件管理器里打开已打开文档所在的文件夹（不接受任意路径）。"""
+    return word.reveal_document_folder(ctx, body.doc)

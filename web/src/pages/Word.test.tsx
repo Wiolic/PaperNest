@@ -367,6 +367,12 @@ describe("Word 页", () => {
     expect(result.textContent).toContain("C:/docs/d1.plain.docx");
     // apply 的请求体是 plan 原样回传
     expect(api.calls("POST", "/api/v1/word/plain/apply")[0]!.body).toEqual(plan);
+
+    // 打开所在文件夹：传原文档 key
+    api.on("POST", "/api/v1/word/reveal", { json: { folder: "C:/docs" } });
+    await user.click(within(result).getByRole("button", { name: "打开所在文件夹" }));
+    await waitFor(() => expect(api.calls("POST", "/api/v1/word/reveal")).toHaveLength(1));
+    expect(api.calls("POST", "/api/v1/word/reveal")[0]!.body).toEqual({ doc: "d1" });
   });
 
   it("旧文档升级：没有 citemap 时无按钮；有则预览可转换数、未知标记与旧参考文献前 3 段", async () => {

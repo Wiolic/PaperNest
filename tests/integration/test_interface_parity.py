@@ -321,6 +321,8 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         [("POST", "/api/v1/word/plain/plan"), ("POST", "/api/v1/word/plain/apply")],
         ["word_plain"],
     ),
+    # 打开文档所在文件夹只在 REST（界面按钮）；CLI、MCP 不提供
+    ("word.reveal", None, [("POST", "/api/v1/word/reveal")], []),
     (
         "word.upgrade_legacy",
         ("word", "upgrade-legacy"),

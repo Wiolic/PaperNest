@@ -85,6 +85,8 @@ export function FinalCard({ doc, legacy }: { doc: string | undefined; legacy: bo
   const qc = useQueryClient();
   const [plainPlan, setPlainPlan] = useState<PlainPlan | null>(null);
   const [plainResult, setPlainResult] = useState<PlainResult | null>(null);
+  // apply 后 plan 就清掉了，打开文件夹要用的原文档 key 另存
+  const [plainDocKey, setPlainDocKey] = useState<string | undefined>(undefined);
   const [legacyPlan, setLegacyPlan] = useState<LegacyPlan | null>(null);
 
   const planPlain = async () => {
@@ -99,6 +101,7 @@ export function FinalCard({ doc, legacy }: { doc: string | undefined; legacy: bo
     try {
       const r = await unwrap(client.POST("/api/v1/word/plain/apply", { body: plainPlan }));
       setPlainResult(r);
+      setPlainDocKey(plainPlan.doc_key);
       setPlainPlan(null);
       toast({ text: WORD_TEXT.plainDone, kind: "ok" });
     } catch (e) {
@@ -109,6 +112,14 @@ export function FinalCard({ doc, legacy }: { doc: string | undefined; legacy: bo
   const copyPath = async (path: string) => {
     const ok = await copyText(path);
     toast(ok ? { text: WORD_TEXT.copied, kind: "ok", timeoutMs: 2500 } : { text: WORD_TEXT.copyFailed, kind: "error" });
+  };
+
+  const revealFolder = async () => {
+    try {
+      await unwrap(client.POST("/api/v1/word/reveal", { body: plainDocKey ? { doc: plainDocKey } : {} }));
+    } catch (e) {
+      toast({ text: wordErrorText(e), kind: "error" });
+    }
   };
 
   const planLegacy = async () => {
@@ -145,6 +156,9 @@ export function FinalCard({ doc, legacy }: { doc: string | undefined; legacy: bo
             <code className="mono">{plainResult.path}</code>{" "}
             <button type="button" className="small" onClick={() => void copyPath(plainResult.path)}>
               {WORD_TEXT.copyPath}
+            </button>{" "}
+            <button type="button" className="small" onClick={() => void revealFolder()}>
+              {WORD_TEXT.revealFolder}
             </button>
             {(plainResult.warnings ?? []).length > 0 && (
               <ul className="warn-text">

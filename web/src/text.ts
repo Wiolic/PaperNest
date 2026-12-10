@@ -360,6 +360,7 @@ export const WORD_TEXT = {
   plainDone: "纯文本副本已生成",
   plainWhere: "副本位置",
   copyPath: "复制路径",
+  revealFolder: "打开所在文件夹",
   upgrade: "升级旧文档",
   upgradeTitle: "升级旧文档",
   upgradeIntro: "把旧版本生成的 [n] 文字标记换成可更新的引用，并替换旧的参考文献小节。",

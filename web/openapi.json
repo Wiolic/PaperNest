@@ -6013,6 +6013,19 @@
         "title": "Retry",
         "type": "object"
       },
+      "RevealFolderResult": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "RevealFolderResult",
+        "type": "object"
+      },
       "RevealResult": {
         "additionalProperties": false,
         "properties": {
@@ -12984,6 +12997,78 @@
           }
         },
         "summary": "Refresh",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/reveal": {
+      "post": {
+        "description": "在系统文件管理器里打开已打开文档所在的文件夹（不接受任意路径）。",
+        "operationId": "reveal_api_v1_word_reveal_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealFolderResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Reveal",
         "tags": [
           "word"
         ]

@@ -123,6 +123,7 @@ ALLOWED: set[tuple[str, str]] = {
     ("POST", "/api/v1/word/plain/apply"),
     ("POST", "/api/v1/word/legacy/plan"),
     ("POST", "/api/v1/word/legacy/apply"),
+    ("POST", "/api/v1/word/reveal"),
 }
 FORBIDDEN_WORDS = ("exec", "shell", "command", "run")
 IGNORED_METHODS = {"HEAD", "OPTIONS"}

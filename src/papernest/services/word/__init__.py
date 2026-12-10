@@ -40,6 +40,7 @@ __all__ = [
     "DocStatus",
     "InsertResult",
     "RefreshResult",
+    "RevealFolderResult",
     "StyleInfo",
     "UnknownCite",
     "document_status",
@@ -49,6 +50,7 @@ __all__ = [
     "move_bibliography_here",
     "refresh_document",
     "resolve_document",
+    "reveal_document_folder",
     "set_style",
 ]
 
@@ -58,6 +60,10 @@ class InsertResult(BaseModel):
     merged: bool
     rendered_text: str
     refresh: RefreshResult
+
+
+class RevealFolderResult(BaseModel):
+    folder: str
 
 
 class DocStatus(BaseModel):
@@ -349,6 +355,20 @@ def document_status(ctx: ServiceContext, doc: str | None = None) -> DocStatus:
             legacy_citemap=legacy,
             warnings=[*warns, *res.warnings],
         )
+
+
+def reveal_document_folder(ctx: ServiceContext, doc: str | None = None) -> RevealFolderResult:
+    """在系统文件管理器里打开 Word 已打开文档所在的文件夹。
+
+    只接受文档标识、不接受路径：只能打开 Word 里已打开文档的目录（纯文本副本与原文件同目录）。
+    """
+    with _session(ctx, doc, write=False) as d:
+        path = d.info.path
+    if not path:
+        raise word_unavailable("unsaved")
+    folder = Path(path).parent
+    ctx.opener(folder)
+    return RevealFolderResult(folder=str(folder))
 
 
 # 自动建议（autocite.py 依赖本文件里的内部函数，所以再导出放在最后）
