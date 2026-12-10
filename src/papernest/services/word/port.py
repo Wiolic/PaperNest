@@ -77,6 +77,12 @@ class DocPort(Protocol):
     def read_store(self) -> list[str]: ...  # 本命名空间的部件 XML
     def write_store(self, xml: str) -> None: ...  # 整体替换：删旧部件、加新部件
     def fields(self) -> list[FieldRef]: ...
+    # 增（第 3 段，纯文本副本）：把这些域转成纯文字（留显示结果）。handle 取自 fields()，
+    # 实现自行处理"删一个后序号变化"（com 按序号从大到小解除）；返回实际解除的个数
+    def unlink_fields(self, handles: list[str]) -> int: ...
+    def delete_store(self) -> None: ...  # 增：删除本命名空间的全部数据部件
+    def save(self) -> None: ...  # 增：保存文档（只用于刚生成的副本）
+    def stop_tracking_revisions(self) -> None: ...  # 增：关修订（只用于刚生成的副本）
     def find_text_in_paragraph(self, para_index: int, text: str) -> list[int]: ...
     def replace_marker_with_control(
         self, para_index: int, occurrence: int, marker: str, tag: str, runs: Runs
@@ -88,3 +94,5 @@ class DocPort(Protocol):
 class WordPort(Protocol):
     def documents(self) -> list[DocInfo]: ...
     def open_document(self, key: str) -> DocPort: ...  # 只连接已打开的文档
+    # 增（第 3 段）：打开磁盘上的文件并可见（唯一例外：纯文本副本，规格 7 节）
+    def open_file(self, path: str) -> DocPort: ...

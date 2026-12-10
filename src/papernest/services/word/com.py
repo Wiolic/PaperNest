@@ -279,6 +279,12 @@ class ComWord:
                 return ComDoc(self._app, d, info)
         raise PaperNestError(ErrorCode.NOT_FOUND, f"文档未打开：{key}", {"doc": key})
 
+    def open_file(self, path: str) -> DocPort:
+        # 位置参数依次为 FileName、ConfirmConversions、ReadOnly、AddToRecentFiles；
+        # 窗口默认可见，不加入"最近文档"
+        d = self._app.Documents.Open(path, False, False, False)
+        return ComDoc(self._app, d, _info(d, self._app))
+
 
 # ---- 文档 ----
 
@@ -621,10 +627,32 @@ class ComDoc:
     # -- 以下第 3 段使用，手工验收覆盖 --
 
     def fields(self) -> list[FieldRef]:
+        # 只含主文流的域；handle 是 Fields 集合里的 0 起序号，解除域后序号会变（见 unlink_fields）
         return [
             FieldRef(handle=str(i), code=str(f.Code.Text)[:120])
             for i, f in enumerate(_items(self._doc.Fields))
         ]
+
+    def unlink_fields(self, handles: list[str]) -> int:
+        # 从大序号到小序号解除：解除一个域不影响排在它前面的域的序号（嵌套域内层序号更大，先解内层）
+        n = 0
+        for i in sorted({int(h) for h in handles}, reverse=True):
+            f = self._doc.Fields.Item(i + 1)
+            f.Locked = False  # 锁定的域不能解除
+            f.Unlink()
+            n += 1
+        return n
+
+    def delete_store(self) -> None:
+        for p in _items(self._doc.CustomXMLParts.SelectByNamespace(STORE_NS)):
+            p.Delete()
+
+    def save(self) -> None:
+        self._doc.Save()
+
+    def stop_tracking_revisions(self) -> None:
+        self._doc.TrackRevisions = False
+        self.track_revisions = False
 
     @staticmethod
     def _find_in(rng: Any, text: str) -> bool:

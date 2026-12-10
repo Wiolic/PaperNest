@@ -22,6 +22,7 @@ from papernest.services.context import ServiceContext
 from papernest.services.jobs import JobHandle, JobKind, get_job, register
 from papernest.services.papers import PaperSelection, select_papers
 from papernest.services.word._lock import word_lock
+from papernest.services.word.headings import heading_level, is_references_heading
 from papernest.services.word.locate import (
     Located,
     find_anchor_paragraph,
@@ -48,7 +49,6 @@ MAX_CLAIMS_PER_BLOCK = 5  # 规格 6.3 第 6 条的估算口径：每块论点�
 JOB_KIND = "word_autocite"
 FINGERPRINT_WARNING = "文档在建议之后改动过，已重新定位"
 _MARKER_RE = re.compile(r"【P\d+】")
-_REF_HEADINGS = frozenset({"references", "reference", "bibliography", "参考文献"})
 _PLACEHOLDER = [Run("[…]")]
 
 __all__ = [
@@ -133,24 +133,6 @@ class AutociteApplyResult(BaseModel):
 # 旧文档升级（legacy.py）也要用同样的判断，合并时由架构档统一成公共函数。
 
 
-def _heading_level(style_name: str) -> int | None:
-    """标题样式段返回级别（无数字取 1）；不是标题样式返回 None。"""
-    name = style_name.strip()
-    low = name.lower()
-    if low in ("title", "标题") or low.startswith("heading") or name.startswith("标题"):
-        m = re.search(r"(\d+)\s*$", name)
-        return int(m.group(1)) if m else 1
-    return None
-
-
-def _is_ref_heading(text: str, heading: str) -> bool:
-    t = "".join(text.split()).replace(OBJECT_MARK, "")
-    if not t:
-        return False
-    h = "".join(heading.split())
-    return t.lower() in _REF_HEADINGS or (bool(h) and t == h)
-
-
 def _clean(text: str) -> str:
     return text.replace(OBJECT_MARK, "")
 
@@ -164,14 +146,14 @@ def body_paragraphs(
     in_refs = False
     refs_level: int | None = None  # 参考文献标题段本身的标题级别；非标题样式为 None
     for p in paragraphs:
-        level = _heading_level(p.style_name)
+        level = heading_level(p.style_name)
         if in_refs:
             if level is not None and (refs_level is None or level <= refs_level):
                 in_refs = False
             else:
                 skipped += bool(_clean(p.text).strip())
                 continue
-        if _is_ref_heading(p.text, heading):
+        if is_references_heading(p.text, heading):
             in_refs, refs_level = True, level
             skipped += 1
             continue

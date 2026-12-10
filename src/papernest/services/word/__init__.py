@@ -204,6 +204,17 @@ def _apply(ctx: ServiceContext, d: DocPort, plan: RefreshPlan, extra: list[str])
     return result
 
 
+def _register_cite(ctx: ServiceContext, store: DocStore, keys: list[str]) -> str:
+    """新建一处引用的身份：生成 cite_id，登记 state 的 word_cites 与文档部件的 cite。
+
+    插入与旧文档升级共用，保证两条路径登记的内容一致。
+    """
+    cite_id = new_cite_id()
+    ctx.state.add_word_cite(cite_id, keys)
+    store.cites.append(CiteEntry(cite_id, tuple(keys)))
+    return cite_id
+
+
 def _style_of(ctx: ServiceContext, store: DocStore) -> str:
     return store.style or ctx.library.config.word.default_style
 
@@ -284,10 +295,8 @@ def insert_citation(
                 entry = next((c for c in store.cites if c.id == cid), None)
                 old_keys = list(entry.keys) if entry else view.word_cite(cid)
             all_keys = list(dict.fromkeys([*old_keys, *keys])) if old_keys else keys
-            new_id = new_cite_id()
+            new_id = _register_cite(ctx, store, all_keys)
             tag = CITE_PREFIX + new_id
-            ctx.state.add_word_cite(new_id, all_keys)
-            store.cites.append(CiteEntry(new_id, tuple(all_keys)))
             if old is not None and old_keys:
                 handle = d.replace_control(old.handle, tag, _PLACEHOLDER)
                 store.cites = [c for c in store.cites if c.id != cite_id_of(old.tag)]
@@ -367,4 +376,32 @@ __all__ += [
     "estimate_autocite",
     "prepare_autocite",
     "run_autocite",
+]
+
+# ---- 第 3 段：纯文本副本、旧文档升级（放文件末尾：这两个模块要从本文件取内部函数） ----
+from papernest.services.word.headings import is_heading_style, is_references_heading  # noqa: E402
+from papernest.services.word.legacy import (  # noqa: E402
+    LegacyApplyResult,
+    LegacyPlan,
+    apply_upgrade_legacy,
+    plan_upgrade_legacy,
+)
+from papernest.services.word.plain import (  # noqa: E402
+    PlainCopyPlan,
+    PlainCopyResult,
+    apply_plain_copy,
+    plan_plain_copy,
+)
+
+__all__ += [
+    "LegacyApplyResult",
+    "LegacyPlan",
+    "PlainCopyPlan",
+    "PlainCopyResult",
+    "apply_plain_copy",
+    "apply_upgrade_legacy",
+    "is_heading_style",
+    "is_references_heading",
+    "plan_plain_copy",
+    "plan_upgrade_legacy",
 ]

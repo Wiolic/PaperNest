@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.services.word.port import (
@@ -109,6 +111,7 @@ class FakeDoc:
         self.undo_records: list[str] = []
         self.calls: list[str] = []  # 每次改文档的端口调用名，按顺序
         self.writes_outside_undo: list[str] = []
+        self.saves = 0
         self._depth = 0
         self._next = 0
         self._blocks: list[_Block] = []
@@ -379,6 +382,18 @@ class FakeDoc:
 
     def delete_control(self, handle: str, keep_text: bool) -> None:
         self._touch("delete_control")
+        for at, b in enumerate(self._blocks):
+            if isinstance(b, _Bib) and b.handle == handle:
+                # 参考文献表是块级控件：留文字时各条变成"书目"样式的普通段落
+                keep = [_Para(list(runs_text(e)), "书目") for e in b.entries] if keep_text else []
+                self._blocks[at : at + 1] = keep
+                if not self._blocks:
+                    self._blocks.append(_Para([]))
+                return
+        for k, oc in enumerate(self.other_controls):  # 脚注等：文字流未建模，直接去掉控件
+            if oc.handle == handle:
+                del self.other_controls[k]
+                return
         items, i, p = self._locate(handle)
         c = items[i]
         assert isinstance(c, FakeControl)
@@ -428,6 +443,27 @@ class FakeDoc:
     def fields(self) -> list[FieldRef]:
         return list(self.field_list)
 
+    def unlink_fields(self, handles: list[str]) -> int:
+        self._touch("unlink_fields")
+        gone = set(handles)
+        before = len(self.field_list)
+        self.field_list = [f for f in self.field_list if f.handle not in gone]
+        return before - len(self.field_list)
+
+    def delete_store(self) -> None:
+        self._touch("delete_store")
+        self.parts = []
+
+    def stop_tracking_revisions(self) -> None:
+        self.calls.append("stop_tracking_revisions")
+        self.track_revisions = False
+
+    def save(self) -> None:
+        # 不走 _touch：保存不是对文档内容的改动
+        self.calls.append("save")
+        self.saves += 1
+        self.info.saved = True
+
     def find_text_in_paragraph(self, para_index: int, text: str) -> list[int]:
         if not text:
             return []
@@ -471,6 +507,7 @@ class FakeDoc:
 class FakeWord:
     def __init__(self, docs: Sequence[FakeDoc] = ()) -> None:
         self.docs: list[FakeDoc] = []
+        self.opened_files: list[FakeDoc] = []  # open_file 新开出来的文档，按顺序
         for d in docs:
             self.add(d)
 
@@ -492,3 +529,27 @@ class FakeWord:
             if d.info.key == key:
                 return d
         raise PaperNestError(ErrorCode.NOT_FOUND, f"文档未打开：{key}")
+
+    def open_file(self, path: str) -> FakeDoc:
+        """打开磁盘文件：已打开的同路径文档直接返回；否则找一份"磁盘字节与之相同"的已开文档，
+        深拷贝成新文档（模拟 Word 打开刚复制出来的副本）。拷贝与原文档互不影响。"""
+        for d in self.docs:
+            if d.info.path == path:
+                return d
+        data = Path(path).read_bytes()
+        for src in self.docs:
+            if (
+                src.info.path
+                and Path(src.info.path).is_file()
+                and (Path(src.info.path).read_bytes() == data)
+            ):
+                copy = deepcopy(src)
+                copy.info = DocInfo(
+                    key=path, name=Path(path).name, path=path, saved=True, active=False
+                )
+                copy.undo_records, copy.calls, copy.writes_outside_undo = [], [], []
+                copy.saves = 0
+                self.docs.append(copy)
+                self.opened_files.append(copy)
+                return copy
+        raise PaperNestError(ErrorCode.NOT_FOUND, f"FakeWord 找不到与该文件匹配的文档：{path}")
