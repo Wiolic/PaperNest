@@ -39,7 +39,8 @@
 - **计划调整**（2026-12-09，用户定）：网页入库与引用；新增阶段 10b（`docs/specs/10b-web-ingest.md`），PLAN 已写入。
 - **阶段 10 第 2 段**（2026-12-10，架构档指挥执行子代理）：文章号同时写 `page`/`number`；citeproc-py `Group` 补丁（GB/T 出 `[M]` `[D]` `[Z]`）；`port.py`、`FakeWord`、`refresh.py`、插入/刷新/换样式/移表/状态服务、`word_cites` 与 rename/merge 同步、`com.py`、`[word]` 配置节与 `word_unavailable`。见「阶段 10 第 2 段」。
 - **阶段 10b 第 1 段**（2026-12-09，分支 `stage10b-seg1`，2026-12-10 已合并到 main）：网页抓取适配器 `adapters/web.py`、正文抽取与四类分流 `services/web_extract.py`、`[web]` 配置节，架构档已验收裁决，见「阶段 10b 第 1 段」。
-- **下一步**：阶段 10 第 3 段（`locate.py`、`analyze_text` 抽取、自动建议、纯文本副本、旧文档升级），本对话做；阶段 10b 第 2 段（`ingest_web` 服务等）可在 worktree 并行。
+- **阶段 10 第 3 段**（2026-12-10，架构档指挥执行子代理）：`analyze_text` 抽取、`locate.py`、自动建议（`word_autocite` 任务、`apply_autocite`）、转纯文本副本、旧文档升级，服务层全部完成，见「阶段 10 第 3 段」。
+- **下一步**：阶段 10 第 4 段（三入口、OpenAPI 再生成、前端 Word 页与引文献页按钮、vitest），执行档；阶段 10b 第 2 段（`ingest_web` 服务等）可在 worktree 并行。
 
 ## 待用户决定
 
@@ -209,6 +210,42 @@
 - 待决 1（DNS 重绑定）：接受为已知限制，不钉 IP。理由：攻击需控制域名解析且恰在两次查询间切换，只能发 GET；本软件单用户本机运行。若以后 MCP 网址入库开放给无人值守流程再议。
 - 待决 2、3、4、6、7、8、9、10、11：照准。`paper_landing` 先于 `too_short` 是对的（规格 3.2 顺序本就如此）。
 
+### 阶段 10 第 3 段
+
+执行档按最保守做法处理、架构档已审读并裁决（2026-12-10）：
+
+自动建议（`autocite.py`、`locate.py`）：
+1. **`scope="selection"` 只分析选区末尾所在的一段**（`SelectionInfo` 只给末尾段）；没选中文字报 `invalid_argument`。**照准**：★ 验收第 8 项本就是"选一段"；若第 4 段做界面时要多段选区，再给 `SelectionInfo` 加段落范围。
+2. `AutociteResult.skipped_paragraphs` 为 `int`（被跳过的非空段数），另加 `llm_calls`。**照准**。
+3. 参考文献部分的结束：标题样式的 References 段到下一个级别 ≤ 它的标题；非标题样式的到下一个任意标题。**照准**。
+4. 交给 LLM 的块文字去掉 U+FFFC、段前加 `【P<index>】`；定位用段落原文。**照准**。
+5. 论点的句子取"论点末字符所在句"。**照准**。
+6. 切句：中文 `。！？；` 不要求后接空白；英文缩写表另加 eq、ref、vs、cf、dr、prof、vol 等（宁可少切）。**照准**。
+7. 同一句的多条建议不去重，apply 时后一条合并进前一条刚插的控件。**照准**。
+8. 句末控件解析不出旧 keys：不合并、另插并警告（同 `insert_citation`）。**照准**。
+9. `already_cited` 的建议仍带 `default_keys`，"默认不选"由前端做。**照准**，第 4 段界面照此。
+10. 锚点含 U+FFFC 时只走合并分支。**照准**，列入第 5 段自验。
+11. 新增 `prepare_autocite`（超阈值未确认抛 `confirmation_required`，入口层提交任务前调用），`run_autocite` 自己也守关口；阈值沿用 `CITE_CONFIRM_THRESHOLD`（20）。**照准**。
+
+转纯文本副本（`plain.py`）：
+12. 引文域按 8 个细类计数（规格"六类"是笔误，4 个软件 × 引文/表）；`CITATION`/`BIBLIOGRAPHY` 要求整词。**照准**，规格第 7 节已补。
+13. 计划过期报 `invalid_argument`，`details.reason=plan_expired`（公共函数 `services/word/_expired.py`）。**照准**。
+14. 副本扩展名沿用原文件（规格写死 `.docx` 对 `.doc`/`.docm` 会坏）；独占创建不覆盖。**照准**，规格已补。
+15. **域只扫主文流**：脚注里的 EndNote/Zotero 域不会被解除（控件则含全部文字流）。**接受为已知限制**，★ 验收第 9 项若用户的 EndNote 文档引文在脚注里再扩 `fields()`。
+16. **副本开着修订**：执行档只加警告；架构档改为在副本上先 `stop_tracking_revisions()` 再转换（否则去控件、解除域会在"纯文本"副本里留成修订），原文档不动。端口新增该方法。
+17. `apply_plain_copy` 返回 `PlainCopyResult{path, counts, warnings}` 而非 `Path`。**照准**。
+
+旧文档升级（`legacy.py`）：
+18. 参考文献标题段取第一个不在表格里的匹配段；旧小节去首尾空段、预览前 3 段（每段 ≤200 字）。**照准**。
+19. 文档已有 PaperNest 参考文献表：不处理旧小节，只警告；标题后无内容：只警告（刷新会在文末另建表，可能出现重复标题）。**照准**。
+20. 标记正则加 `re.ASCII`；反向区间、`1-2-3`、跨度 ≥100 当未知保留。**照准**。
+21. citekey 已不在库的标记单列 `missing_markers`。**照准**。
+22. 同段同文字标记重复：按已替换个数修正 Find 序号；空计划不开撤销记录；citemap 坏值忽略并警告。**照准**。
+
+合并时架构档统一：标题样式与参考文献标题段的判断两边各写了一份，合并为 `services/word/headings.py`（`is_references_heading`、`heading_level`、`is_heading_style`、`is_heading1_style`），规格 4.2 已补端口增补一段。
+
+**第 5 段自验新增重点**：`Documents.Open` 打开副本可见；`Field.Unlink` 批量倒序；`CustomXMLParts` 删除；副本关修订；旧文档 `replace_marker_with_control` 对同段重复标记；自动建议在含控件段落里的锚点插入（标点前/后）。
+
 ## 相对 `PLAN.md` 的调整
 
 - 卷期页的 Crossref 补齐从"迁移时做"改为阶段 4 的独立命令 `papernest paper enrich`，因为迁移工具不触网，这样迁移结果可离线复现和校验。
@@ -219,6 +256,15 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 10 第 3 段（架构档指挥执行子代理，2026-12-10）
+
+- **合并 `stage10b-seg1`**（`f506a72`）：冲突在 STATUS、`core/models.py`（`WordCfg` 与 `WebCfg` 都留）、`services/settings.py`（可编辑节含 `word` 与 `web`）；`uv lock` 重新生成。全量 2153 过。
+- **自动建议一路**（主工作树）：`a46f986` 抽出 `analyze_text`（阶段 7 测试未改全过）；`54c8ebf` `locate.py`；`a5aec57` `autocite.py`（`word_autocite` 已登记 `JOB_KIND_NAMES`）。
+- **纯文本副本与旧文档升级一路**（worktree 并行）：`2241ee4` 端口增补；`629c764` `plain.py`；`4d4524a` `legacy.py`。合并提交 `56b8041` 同时统一 `headings.py`、副本先关修订。
+- LEGACY_MAP 第 5 节归属 `services.word` 的四条同名测试均已实现（`test_word_locate_sentence_over_255_chars`、`test_word_auto_cite_parses_structured_verdicts`、`test_word_rebuild_ignores_non_citation_brackets`、`test_word_references_heading_offset_with_fields_or_tables`）。
+- 结束时：pytest 2283 过、1 跳过；ruff、pyright 无报错。全部用 FakeWord，未连接本机 Word。
+- **坑**：两路并行都在 `services/word/__init__.py` 末尾加再导出，合并冲突只此一处；两路各自写了一份"参考文献标题段"判断，合并时统一。
 
 ### 阶段 10 第 2 段（架构档指挥执行子代理，2026-12-10）
 

@@ -268,6 +268,8 @@ class DocPort(Protocol):
 
 第 2 段实现时的增补（架构档 2026-12-10 确认，以 `port.py` 为准）：`DocInfo.protected`（`ProtectionType != wdNoProtection`；与 `read_only` 任一为真即报 `protected`）；`ControlRef.runs`（控件当前逐 run 格式，刷新据此判断是否要改写；参考文献表控件的 `text` 为各条以 `\n` 连接、`runs` 为空）；`DocPort.replace_control(handle, tag, runs)`（合并相邻引用时原位替换）；`create_bibliography_at_end("")` 表示不加标题段（第 5.5 节"无表时在光标处新建"即先建再移）。COM 线程初始化由 `com.com_session()` 提供，服务层取端口时包上（注入假端口时不包）。
 
+第 3 段实现时的增补（架构档 2026-12-10 确认）：`WordPort.open_file(path)`（`Documents.Open`，可见、不进最近文档）；`DocPort.unlink_fields(handles)`（批量，按序号从大到小解除）、`delete_store()`、`save()`、`stop_tracking_revisions()`——后四个只用于第 7 节新生成的副本。标题样式与参考文献标题段的判断集中在 `services/word/headings.py`（第 6.2、8 节共用）。
+
 ### 4.3 COM 实现要点（`com.py`）
 
 - 连接：`win32com.client.GetActiveObject("Word.Application")`，失败 → `word_unavailable`（`reason=not_running`）。不用 `Dispatch`（会启动 Word）。
@@ -378,6 +380,7 @@ def apply_autocite(ctx, doc, job_id, choices: list[AutociteChoice]) -> AutociteA
   3. 保存副本，留着打开给用户看；原文档不碰。
   4. 返回路径与各类计数。
 - 不在原文档上做；不提供"就地转换"。
+- 第 3 段确认：副本扩展名沿用原文件（`.doc`/`.docm` 不改成 `.docx`）；引文域按 4 个软件 ×（引文、参考文献表）8 个细类计数；副本开着修订时先在副本上关掉再转换（原文档不动）；计划过期报 `invalid_argument`（`details.reason=plan_expired`）。
 
 ## 8. 旧文档升级（plan/apply）
 
