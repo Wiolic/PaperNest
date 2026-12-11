@@ -489,3 +489,124 @@ def test_choice_card(qtbot, on: bool, help_text: str) -> None:  # type: ignore[n
 
     diff, top, bottom = gap_diff(c, c.label_rect(), clear)
     _check("决定项", diff, top, bottom)
+
+
+# ---- 第 5 段：写作页 ----
+
+
+@pytest.mark.parametrize("active", [False, True])
+@pytest.mark.parametrize(
+    ("label", "icon", "trailing"),
+    [
+        ("Word", "word", ""),
+        ("引文献", "cite", ""),
+        ("综述", "topic", ""),
+        ("单原子 CO2RR", None, "14 篇"),
+        ("配位环境的不对称… · 今天", None, ""),
+    ],
+)
+def test_writing_side_rows(
+    qtbot, active: bool, label: str, icon: str | None, trailing: str
+) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.writing import SideItem, SideRows
+
+    rows = SideRows()
+    rows.resize(184, 40)
+    rows.set_items([SideItem("k", label, icon, trailing)])
+    rows.set_active("k" if active else "")
+    qtbot.addWidget(rows)
+    box = rows.label_rect(0)
+
+    def clear() -> None:
+        rows.items = [SideItem("k", "", icon, trailing)]
+
+    diff, top, bottom = gap_diff(rows, box, clear)
+    _check(f"写作侧栏行 {label}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("part", ["value", "caption"])
+@pytest.mark.parametrize(("value", "caption"), [("12", "处引用"), ("尚未使用", "当前样式")])
+def test_stat_cell(qtbot, part: str, value: str, caption: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.writing import StatCell
+
+    c = StatCell(caption)
+    c.resize(150, 62)
+    c.set_value(value)
+    qtbot.addWidget(c)
+    box = c.value_rect() if part == "value" else c.caption_rect()
+
+    def clear() -> None:
+        if part == "value":
+            c.value = ""
+        else:
+            c.caption = ""
+
+    diff, top, bottom = gap_diff(c, box, clear)
+    _check(f"状态格 {value}/{caption} {part}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("verdict", ["support", "contradict", "unclear"])
+def test_verdict_badge(qtbot, verdict: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.writing import VerdictBadge
+
+    b = VerdictBadge(verdict)
+    qtbot.addWidget(b)
+
+    def clear() -> None:
+        b.label = ""
+
+    diff, top, bottom = gap_diff(b, b.label_rect(), clear)
+    _check(f"判断色块 {b.label}", diff, top, bottom)
+
+
+@pytest.mark.parametrize(
+    ("prefix", "value", "dot", "part"),
+    [
+        ("样式", "ACS", False, "prefix"),
+        ("样式", "ACS", False, "value"),
+        ("样式", "GB/T 7714 顺序编码", False, "value"),
+        ("", "第三章 单原子催化 v4.docx", True, "value"),
+    ],
+)
+def test_select_button(qtbot, prefix: str, value: str, dot: bool, part: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.writing import SelectButton
+
+    b = SelectButton(prefix, value, dot=dot)
+    qtbot.addWidget(b)
+    box = b.prefix_rect() if part == "prefix" else b.value_rect()
+
+    left = b._left()
+
+    def clear() -> None:
+        if part == "prefix":
+            b._left = lambda: left  # type: ignore[method-assign]  # 值的位置不动
+            b.prefix = ""
+        else:
+            b.value = ""
+
+    diff, top, bottom = gap_diff(b, box, clear)
+    _check(f"下拉 {prefix}{value} {part}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("part", ["title", "meta", "number", "trailing"])
+@pytest.mark.parametrize("danger", [False, True])
+def test_item_row(qtbot, part: str, danger: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.writing import ItemRow
+
+    r = ItemRow(
+        "单原子镍位点的配位壳层调控", "Joule · 2025", number="[1]", trailing="3 处", danger=danger
+    )
+    r.resize(360, 48)
+    qtbot.addWidget(r)
+    box = {
+        "title": r.title_rect(),
+        "meta": r.meta_rect(),
+        "number": r.number_rect(),
+        "trailing": r.trailing_rect(),
+    }[part]
+
+    def clear() -> None:
+        setattr(r, part, " ")  # 空格：不画字，但各段的位置不变
+
+    diff, top, bottom = gap_diff(r, box, clear)
+    _check(f"条目行 {part}", diff, top, bottom)

@@ -337,7 +337,22 @@ class PaperDetailPage(Page):
             self.copy_text(text)
             self.detail.btn_more.flash("已复制引用")
 
-        self._run(lambda: word.format_reference(ctx, citekey), done)
+        chosen = self.reference_style()
+
+        def work() -> str:
+            # 写作页所选样式（QSettings）；没有或已不在样式列表时退回库配置的默认样式
+            ok = {s.id for s in word.list_word_styles(ctx) if s.available}
+            return word.format_reference(ctx, citekey, chosen if chosen in ok else None)
+
+        self._run(work, done)
+
+    def reference_style(self) -> str | None:
+        """写作页样式下拉最后选的样式（第 3 段待决 1 的裁决）。"""
+        settings = getattr(self, "settings", None)
+        if settings is None:
+            return None
+        value = settings.value("writing/style")
+        return str(value) if value else None
 
     def regenerate(self, citekey: str) -> None:
         if self.session is None:

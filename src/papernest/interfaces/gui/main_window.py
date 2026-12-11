@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, QSettings, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QSettings, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout
 
@@ -75,6 +75,9 @@ class MainWindow(DottedBackground):
         assert isinstance(inbox, InboxPage)
         inbox.counts_changed.connect(self._on_inbox_counts)
         inbox.open_in_library.connect(self.open_paper)
+        writing = self.pages["writing"]
+        assert isinstance(writing, WritingPage)
+        writing.open_paper.connect(self.open_paper)
 
         self.sidebar.page_requested.connect(self.show_page)
         for i, (key, _label) in enumerate(PAGES):
@@ -107,6 +110,9 @@ class MainWindow(DottedBackground):
 
     def show_page(self, key: str) -> None:
         page = self.pages[key]
+        cur = self.stack.currentWidget()
+        if isinstance(cur, Page) and cur is not page and not cur.can_leave():
+            return  # 有未保存修改、用户选了"取消"
         self.stack.setCurrentWidget(page)
         self.sidebar.set_current(key, page.side_widget())
         self.setWindowTitle(f"{APP_NAME} — {page.title}")
@@ -132,6 +138,9 @@ class MainWindow(DottedBackground):
         inbox = self.pages["inbox"]
         assert isinstance(inbox, InboxPage)
         inbox.reload()
+        writing = self.pages["writing"]
+        assert isinstance(writing, WritingPage)
+        writing.after_jobs()
 
     def open_paper(self, citekey: str) -> None:
         """收件里点了 [[citekey]] 或"相关文献"：切到文献页打开那篇。"""
@@ -187,7 +196,17 @@ class MainWindow(DottedBackground):
         if isinstance(geo, QByteArray):
             self.restoreGeometry(geo)
 
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            writing = self.pages.get("writing")
+            if isinstance(writing, WritingPage):
+                writing.window_activated()
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if not all(p.can_leave() for p in self.pages.values()):
+            event.ignore()
+            return
         if self.settings is not None:
             self.settings.setValue("main/geometry", self.saveGeometry())
         self.bridge.stop()

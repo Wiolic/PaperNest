@@ -79,3 +79,7 @@ class Page(QWidget):
 
     def set_session(self, session: GuiSession | None) -> None:
         self.session = session
+
+    def can_leave(self) -> bool:
+        """切到别的页或关窗前：有未保存修改时问用户；返回 False 就留在本页。"""
+        return True
