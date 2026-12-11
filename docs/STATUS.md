@@ -49,7 +49,8 @@
 - **阶段 10c 第 1 段**（2026-12-11，架构档）：裁决第 0 段待决 7 条（规格第 2、3.1 节已改）；骨架完成——依赖组 `gui`、`papernest-gui`/`papernest gui`、单实例、启动画面、logo 与图标、主题、侧栏与四页空壳、任务桥与任务对话框、按墨迹居中工具与测量测试、`test_gui_static` 与分层规则。完成标准达到，见「阶段 10c 第 1 段」。
 - **阶段 10c 第 2 段**（2026-12-11，架构档）：文献页只读部分——侧栏标签列表与"⋯"管理菜单（改名/合并/删除走预览，7 色换色，改名半途失败给"补完"）、搜索（含粘贴 DOI 定位）与筛选胶囊、全宽自绘表格（列宽可拖、点列头排序、记忆）、紧凑列表、详情弹出/固定/分隔条记忆/↑↓/Esc；千篇样例库滚动测试通过；截图 `docs/screens/10c-seg2-*.png`。见「阶段 10c 第 2 段」。
 - **阶段 10c 第 3 段**（2026-12-11，架构档）：裁决第 2 段待决 11 条（全部照准，规格 5.2 已写）；文献页编辑——可点击打星、标签 ×/"+ 标签"候选弹窗（快捷键 T）、研究笔记编辑（Ctrl+Enter/Esc、`## ` 降级警告）、按钮行与"更多"菜单、插入到 Word；新服务 `papers.reveal_paper`、`word.format_reference`；截图 `docs/screens/10c-seg3-*.png`。见「阶段 10c 第 3 段」。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 4 段（收件页）**。
+- **阶段 10c 第 4 段**（2026-12-11，架构档）：裁决第 3 段待决 6 条（规格 5.2 已写，第 3 条"任务结束即刷新"本段已做）；收件页 A——分类与计数、添加条（拖入 PDF / 选择文件走 `plan_ingest`，粘贴 DOI 进待下载、网址走网页入库，都先预览）、QListView 列表与 KindBadge、五类详情（新入库复用文献页详情与编辑、待审核按 kind 渲染并提交、查新、待下载与协助下载实时面板、入库失败重试/移到回收区）、查新三个对话框；新服务 `services/inbox_errors.py`；截图 `docs/screens/10c-seg4-*.png`。见「阶段 10c 第 4 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 5 段（写作页）**。
 
 ## 待用户决定
 
@@ -89,6 +90,39 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10c 第 4 段（架构档，2026-12-11）
+
+**第 3 段待决裁决**（规格 5.2 末尾"第 3 段留下的 6 条"）：1 复制引用仍用 `default_style`，第 5 段改为写作页所选样式（QSettings）；2 资源管理器只开文件夹，照准；3 任务从有到无时各页刷新——本段已做（`MainWindow._on_jobs` → `after_jobs`：收件计数、文献页 `refresh_after_jobs`（重读列表与当前详情、保持滚动）、收件页重读）；4–6 照准。规格 5.3 写了第 4 段的实现约定。
+
+**做了什么**（规格 5.3；09 第 6.4、6.7、8 节在新界面可用）：
+
+- 服务：`services/inbox_errors.py`——`plan_retry_error`（在收件夹里按 sha256 找源文件，找到就是一次 `plan_ingest`，找不到报 `source_missing`）、`plan_discard_error`/`apply_discard_error`（源文件 `Library.trash`，删去 ledger 那条）；`review.DECIDERS` 加 `user:gui`。单测 `tests/unit/test_inbox_errors.py` 6 项。
+- `pages/paper_actions.py`：文献页的编辑、按钮、更多菜单、移到回收区等抽成 `PaperDetailPage`，文献页与收件页（新入库）共用；钩子 `detail_is_open/tag_infos/tag_lookup/after_edits/locate/after_trash`。
+- `inbox_data.py`（无 Qt）：`load_inbox`、`relative_time`、`next_same_kind`、各类详情的读取（`load_review`/`load_hit`/`load_want`/`load_error`）与决定项文字。
+- `widgets/inbox_list.py`：`KindBadge`、`CategoryRows`（6 行自绘，"查新"悬停出"⋯"、右键也可）、`InboxModel`/`InboxDelegate`/`InboxListView`、`AddBar`（虚线框，拖入文件或文字、"选择文件"）。`widgets/buttons.py`：`BarButton`（操作条按钮，go/normal/danger，右侧快捷键提示）。`widgets/inbox_detail.py`：`KindPanel` 基类与 `OkBar`、`ReviewPanel`（重复左右对比与相似度条、DOI 待核实、SI 配对候选、元数据缺失表单；决定项来自 `review.ACTIONS`）、`HitPanel`、`WantPanel` + `AssistPanel`（任务桥 `JobRecord.live`：扩展连接灯、暂停条、逐条状态、已接住 X/N）、`ErrorPanel`。`DetailPanel(tools=False)` 与 `lead` 徽章；`FlowLayout` 增删时 `invalidate()`（复用面板时徽章叠在一起的缺陷）。
+- `dialogs/discover.py`：新查新（领域/模式/起始日期 → `plan_discover` 预览 → 提交任务）、运行历史（表格 + 导出 xlsx）。`PlanDialog(extra=)`。
+- `pages/inbox.py`：快捷键 Enter（本类主操作）、S 稍后、T 标签、↑↓、Ctrl+V 粘贴；写操作都在工作线程、先 plan 后 apply；处理完跳同类下一条，一类做完显示"X都处理完了"；首次打开/换分类自动选第一条；协助下载先 `plan_assist` 再确认（是否用扩展）后提交 `acquire_assist`。
+- 测试：`tests/gui/test_inbox_page.py` 22 项（三种状态、分类计数、通过跳下一条与 triage 落库、稍后、一类做完占位、重复审核提交（decided_by=user:gui）、元数据表单年份校验、服务错误就地显示、查新打开/忽略/加入待下载、协助下载走 plan 与提交参数、实时面板随任务出现消失、拖入 PDF 走 plan 且库外文件不动、取消不提交、粘贴 DOI 进待下载、无法识别的粘贴、源文件不在时重试变灰）。居中测试新增 32 项（色块 7、分类行 12、添加条 2、操作条按钮 7、决定项 4），共 94 项全过。
+- 截图：`tools/gui_screens.py --seg 4` → `docs/screens/10c-seg4-{new,review-dup,review-meta,hit,want,error,category}.png`；样例库 `add_inbox_sample` 放虚构的收件数据（监视目录写成虚构的 `D:/样例/下载`）。
+
+**设计稿/规格没写到、按最保守做法定的**（待架构档决定）：
+
+1. 粘贴 DOI 进**待下载**（`wanted_from_dois`，先查 Crossref），不直接入库：没有 PDF 的 DOI 只能先下载。设计稿只写"粘贴 DOI"。
+2. 查新"⋯"菜单：悬停"查新"行时出现，右键也弹；菜单项新查新 / 运行历史 / 导出最近一次 xlsx。
+3. 待下载操作条只放 协助下载（Enter）、不要了、稍后；"全部协助下载 / 试开放获取 / 重置为待下载（仅失败条）"放标题下的工具行，免得操作条挤不下。
+4. 入库失败的"重试"只认还在收件夹里的源文件；从库外拖入后失败的文件（原地入库、不复制）找不到，重试灰掉，只能移出记录（文件不动）或重新拖入。
+5. 查新"打开原文"直接 `webbrowser.open`（doi.org 或落地页），不弹确认：是用户自己点的外链、目标来自 OpenAlex/Crossref。
+6. 元数据缺失表单只放 标题、年份、期刊、期刊缩写、短标题；作者、DOI 不在表单里（要改走文献页或 CLI）。
+7. 待下载状态行里的"扩展已配对"读的是本机凭据库（`acquire_status`），截图随机器而变。
+8. 已有数据时再读收件失败：保留旧列表，只出红条；只有第一次就读失败时列表区显示"读取失败"。
+
+**踩的坑**：
+
+- 复用的详情面板里，`FlowLayout` 尺寸没变时不重排，第二个徽章叠在第一个上面：增删项时要 `invalidate()`。
+- `AddBar` 的提示框宽度取"选择文件"按钮的 x，窗口没 show 前布局没放，宽度为负——居中测试里要先离屏 show。
+- `ruff --fix` 会在补 import 之前先删掉"未用"的 import，改基类时要一次改完再跑。
+- 本段提交时 `ruff check .` 只剩 `refresh.py:125` 的 E501（另一对话未提交的文件，未碰）；工作区里另一对话的其他未提交修改未纳入本段提交。
 
 ### 阶段 10c 第 3 段（架构档，2026-12-11）
 
