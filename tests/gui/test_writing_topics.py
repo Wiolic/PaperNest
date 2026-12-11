@@ -69,6 +69,7 @@ def env(
     panel.notify = notices.append  # type: ignore[method-assign]
     # pytest-qt 先关窗再收尾 fixture：默认放弃未保存修改，免得关窗时弹模态框卡住
     panel.ask_unsaved = lambda: "discard"  # type: ignore[method-assign]
+    panel.ask_reveal = lambda folder: False  # type: ignore[method-assign]
     e = Env(win, panel, notices)
     qtbot.waitUntil(lambda: panel.session is not None, timeout=TIMEOUT)
     yield e
@@ -432,6 +433,17 @@ def test_export_docx_notifies_path(qtbot, env: Env) -> None:  # type: ignore[no-
     assert env.notices[0].startswith("已导出：")
     path = Path(env.notices[0].removeprefix("已导出："))
     assert path.name == "a-topic.docx" and path.is_file()
+
+
+def test_export_docx_offers_reveal(qtbot, env: Env) -> None:  # type: ignore[no-untyped-def]
+    p = env.panel
+    _opened(qtbot, env, "a-topic")
+    opened: list[Path] = []
+    env.ctx.opener = opened.append
+    p.ask_reveal = lambda folder: True  # type: ignore[method-assign]
+    p.export_docx()
+    qtbot.waitUntil(lambda: bool(opened), timeout=TIMEOUT)
+    assert (opened[0] / "a-topic.docx").is_file()
 
 
 def test_export_requires_saved_file(qtbot, env: Env) -> None:  # type: ignore[no-untyped-def]

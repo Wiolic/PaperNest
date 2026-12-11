@@ -610,3 +610,73 @@ def test_item_row(qtbot, part: str, danger: bool) -> None:  # type: ignore[no-un
 
     diff, top, bottom = gap_diff(r, box, clear)
     _check(f"条目行 {part}", diff, top, bottom)
+
+
+@pytest.mark.parametrize(
+    ("text", "tone"),
+    [
+        ("已设置（系统凭据库）", "ok"),
+        ("未设置", "off"),
+        ("已配对", "ok"),
+        ("当前", "ok"),
+        ("已不存在", "warn"),
+    ],
+)
+def test_status_pill(qtbot, text: str, tone: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.settings import StatusPill
+
+    pill = StatusPill(text, tone)
+    qtbot.addWidget(pill)
+    box = pill.label_rect()
+
+    def clear() -> None:
+        pill.label = ""
+
+    diff, top, bottom = gap_diff(pill, box, clear)
+    _check(f"状态色块 {text}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("active", [False, True])
+@pytest.mark.parametrize(
+    ("label", "icon"),
+    [
+        ("文献库", "db"),
+        ("LLM 密钥", "key"),
+        ("课题说明", "user"),
+        ("词表", "vocab"),
+        ("库配置", "cfg"),
+        ("浏览器扩展", "ext"),
+        ("维护", "tool"),
+        ("用量", "chart"),
+    ],
+)
+def test_settings_side_rows(qtbot, active: bool, label: str, icon: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.writing import SideItem, SideRows
+
+    rows = SideRows()
+    rows.resize(184, 40)
+    rows.set_items([SideItem("k", label, icon)])
+    rows.set_active("k" if active else "")
+    qtbot.addWidget(rows)
+    box = rows.label_rect(0)
+
+    def clear() -> None:
+        rows.items = [SideItem("k", "", icon)]
+
+    diff, top, bottom = gap_diff(rows, box, clear)
+    _check(f"设置侧栏行 {label}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("text", ["标签词表", "期刊与顶刊", "近 7 天", "全部"])
+def test_settings_card_title_and_label(qtbot, text: str) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtGui import QFont
+
+    line = TextLine(text, theme.font(14.5, weight=QFont.Weight.DemiBold), theme.INK, height=22)
+    line.resize(200, 22)
+    qtbot.addWidget(line)
+
+    def clear() -> None:
+        line.set_text("")
+
+    diff, top, bottom = gap_diff(line, QRectF(line.rect()), clear)
+    _check(f"卡片标题 {text}", diff, top, bottom)

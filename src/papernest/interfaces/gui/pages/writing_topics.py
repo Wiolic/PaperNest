@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
@@ -613,5 +614,19 @@ class TopicsPanel(WritingPanel):
 
         def done(res: Any) -> None:
             self.notify(f"已导出：{res.path}")
+            folder = Path(res.path).parent
+            if self.ask_reveal(folder):
+                self.run(lambda: ctx.opener(folder), lambda _r: None)
 
         self.run(lambda: topics.export_topic_docx(ctx, name), done)
+
+    def ask_reveal(self, folder: Path) -> bool:
+        """导出后问是否打开所在文件夹（第 5 段待决 8 的裁决）；测试里替换。"""
+        ans = QMessageBox.question(
+            self.window(),
+            "已导出",
+            f"已导出到 {folder}。打开所在文件夹？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return ans == QMessageBox.StandardButton.Yes

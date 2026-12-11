@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, QEvent, QSettings, QTimer
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QEvent, QSettings, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QStackedWidget, QVBoxLayout
 
 from papernest.core.errors import PaperNestError
 from papernest.interfaces.gui import theme
@@ -26,7 +29,7 @@ from papernest.interfaces.gui.widgets.common import (
 from papernest.interfaces.gui.widgets.icons import app_icon
 from papernest.interfaces.gui.widgets.sidebar import Sidebar
 from papernest.interfaces.gui.worker import run_in_thread
-from papernest.services import inbox_feed
+from papernest.services import inbox_feed, jobs
 
 DEFAULT_SIZE = (1240, 800)
 MIN_SIZE = (1024, 680)
@@ -34,6 +37,9 @@ INBOX_REFRESH_MS = 30_000
 
 
 class MainWindow(DottedBackground):
+    # 新库已打开（工作线程里建好的 GuiSession）：由 Launcher 用它重建主窗口
+    library_switched = Signal(object)
+
     def __init__(self, session: GuiSession, settings: QSettings | None = None) -> None:
         super().__init__()
         self.session: GuiSession | None = session
@@ -78,6 +84,11 @@ class MainWindow(DottedBackground):
         writing = self.pages["writing"]
         assert isinstance(writing, WritingPage)
         writing.open_paper.connect(self.open_paper)
+        settings_page = self.pages["settings"]
+        assert isinstance(settings_page, SettingsPage)
+        settings_page.switch_library.connect(self.switch_library)
+        settings_page.library_changed.connect(self.after_jobs)
+        self.switching = False
 
         self.sidebar.page_requested.connect(self.show_page)
         for i, (key, _label) in enumerate(PAGES):
@@ -172,6 +183,57 @@ class MainWindow(DottedBackground):
             self.sidebar.nav["inbox"].set_dot(counts.total > 0)
 
         run_in_thread(lambda: inbox_feed.inbox_counts(ctx), done, self.show_error)
+
+    # ---- 切换文献库（第 6 段约定） ----
+
+    def switch_library(self, path: object, force: bool = False) -> None:
+        """先问各页能否离开、有任务时问；新库在工作线程里打开，成功后发 library_switched。"""
+        assert isinstance(path, Path)
+        old = self.session
+        if old is None or self.switching:
+            return
+        if os.path.normcase(str(path.resolve())) == os.path.normcase(str(old.path.resolve())):
+            self.show_notice("已经是当前库")
+            return
+        if not all(p.can_leave() for p in self.pages.values()):
+            return
+        self.switching = True
+        adapters = old.adapters
+
+        def work() -> tuple[str, object]:
+            if not force:
+                active = jobs.active_jobs(old.ctx)
+                if active:
+                    return "busy", len(active)
+            return "ok", GuiSession.open(path, adapters=adapters)
+
+        def done(r: object) -> None:
+            self.switching = False
+            assert isinstance(r, tuple)
+            status, value = r
+            if status == "busy":
+                assert isinstance(value, int)
+                if self.ask_force_switch(value):
+                    self.switch_library(path, True)
+                return
+            self.library_switched.emit(value)
+
+        def fail(e: BaseException) -> None:
+            self.switching = False
+            self.show_error(e)
+
+        run_in_thread(work, done, fail)
+
+    def ask_force_switch(self, n: int) -> bool:
+        """有任务在运行：强制切换会中断它们。测试里替换。"""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("有任务在运行")
+        box.setText(f"有 {n} 个任务在运行，强制切换会中断它们（下次打开这个库时可续跑）。")
+        force = box.addButton("强制切换", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return box.clickedButton() is force
 
     # ---- 错误 ----
 

@@ -41,6 +41,21 @@ def _qt_setup(qapp: object) -> Iterator[None]:
     QThreadPool.globalInstance().waitForDone(5000)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    """界面测试不起真 Word（规格 10c 第 7 节）：没注入 ctx.word 的会话拿到一个没有文档的 FakeWord。
+
+    否则点到写作页时 Word 块会经 COM 读本机正开着的 Word，卡住线程池（第 6 段发现）。
+    """
+    from tests.fakes.word import FakeWord
+
+    try:
+        from papernest.services.word import com
+    except ImportError:
+        return
+    monkeypatch.setattr(com, "get_word_port", lambda: FakeWord([]))
+
+
 @pytest.fixture
 def gui_settings(tmp_path: Path) -> QSettings:
     return QSettings(str(tmp_path / "gui.ini"), QSettings.Format.IniFormat)

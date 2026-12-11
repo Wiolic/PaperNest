@@ -1,13 +1,15 @@
-"""开发者脚本：用虚构样例库打开界面并截图到 docs/screens/10c-seg{2,3,4,5}-*.png。
+"""开发者脚本：用虚构样例库打开界面并截图到 docs/screens/10c-seg{2,3,4,5,6}-*.png。
 
-    uv run --no-sync python tools/gui_screens.py [--out docs/screens] [--seg 2|3|4|5]
+    uv run --no-sync python tools/gui_screens.py [--out docs/screens] [--seg 2|3|4|5|6]
 
-只用 tests/gui/sample_library.py 生成的虚构数据，不碰真实库。界面状态写到临时目录。
+只用 tests/gui/sample_library.py 生成的虚构数据，不碰真实库。界面状态、用户级配置（最近的库）
+写到临时目录；凭据库换成内存后端（不读写真实密钥与扩展令牌）。
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -41,10 +43,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "screens")
     ap.add_argument("-n", type=int, default=412)
-    ap.add_argument("--seg", type=int, default=2, choices=(2, 3, 4, 5))
+    ap.add_argument("--seg", type=int, default=2, choices=(2, 3, 4, 5, 6))
     args = ap.parse_args()
     prepare_app([])
     tmp = Path(tempfile.mkdtemp(prefix="papernest-screens-"))
+    os.environ["PAPERNEST_CONFIG_DIR"] = str(tmp / "user-config")
+    os.environ.pop("PAPERNEST_LLM_API_KEY", None)
+    import keyring
+
+    from tests.conftest import _MemoryKeyring
+
+    keyring.set_keyring(_MemoryKeyring())
     lib = make_sample_library(tmp / "示例库", args.n)
     if args.seg == 4:
         add_inbox_sample(lib)
@@ -65,6 +74,12 @@ def main() -> int:
         wait(50)
     wait(400)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.seg == 6:
+        seg6(win, args.out, tmp)
+        win.close()
+        launcher.shutdown()
+        print("截图已存到", args.out)
+        return 0
     if args.seg == 5:
         seg5(win, args.out)
         win.close()
@@ -453,6 +468,87 @@ def seg5_topics(win: MainWindow, page: object, out: Path) -> None:
         editor.appendPlainText("\n补一句还没保存的修改。")
     wait(900)
     win.grab().save(str(out / "10c-seg5-topic.png"))
+
+
+def seg6(win: MainWindow, out: Path, tmp: Path) -> None:
+    """设置页各节、令牌对话框、首次无库对话框。"""
+    from datetime import datetime
+
+    from papernest.interfaces.gui.dialogs.first_run import FirstRunDialog
+    from papernest.interfaces.gui.dialogs.settings_dialogs import TokenDialog
+    from papernest.interfaces.gui.pages.settings import SettingsPage
+    from papernest.services.context import remember_library
+
+    assert win.session is not None
+    ctx = win.session.ctx
+    other = make_sample_library(tmp / "课题二", 5)
+    remember_library(other)
+    remember_library(tmp / "已删掉的库")
+    remember_library(ctx.library.root)
+    now = datetime.now()
+    for tier, model, p, c in (
+        ("extract", "deepseek-v4-flash", 18200, 2100),
+        ("extract", "deepseek-v4-flash", 20400, 2500),
+        ("summarize", "deepseek-v4-flash", 31000, 4200),
+    ):
+        ctx.state.usage_add(
+            at=now, job_id=None, tier=tier, model=model, prompt_tokens=p, completion_tokens=c
+        )
+    win.show_page("settings")
+    page = win.pages["settings"]
+    assert isinstance(page, SettingsPage)
+
+    def show(key: str, name: str, prep: object = None) -> None:
+        page.set_section(key)
+        wait(900)
+        if callable(prep):
+            prep()
+            wait(900)
+        win.grab().save(str(out / f"10c-seg6-{name}.png"))
+
+    show("library", "library")
+    cfg = page.panel("config")
+
+    def edit_config() -> None:
+        cfg.fields["llm.model_summarize"].set_value("deepseek-v4-flash")
+        cfg.fields["ingest.max_upload_mb"].set_value(30)
+
+    show("config", "config", edit_config)
+    cfg.discard()
+    show("key", "key")
+    show("profile", "profile")
+    vocab = page.panel("vocab")
+
+    def journals() -> None:
+        vocab.request_vocab("journals")
+
+    show("vocab", "vocab", journals)
+
+    def bad_yaml() -> None:
+        vocab.editor.setPlainText(vocab.editor.toPlainText() + "\n  - name: [未闭合\n")
+        from PySide6.QtGui import QTextCursor
+
+        vocab.editor.moveCursor(QTextCursor.MoveOperation.End)
+        vocab.editor.ensureCursorVisible()
+
+    show("vocab", "vocab-error", bad_yaml)
+    vocab.discard()
+    show("extension", "extension")
+    maint = page.panel("maintenance")
+    show("maintenance", "maintenance", maint.run_doctor)
+    show("usage", "usage")
+    dlg = TokenDialog("pn-示例令牌-并非真实-0000000000", 47615, win)
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    dlg.show()
+    wait(300)
+    dlg.grab().save(str(out / "10c-seg6-token.png"))
+    dlg.close()
+    first = FirstRunDialog("未指定文献库：请用 --library <路径>……")
+    first.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    first.show()
+    wait(300)
+    first.grab().save(str(out / "10c-seg6-first-run.png"))
+    first.close()
 
 
 if __name__ == "__main__":

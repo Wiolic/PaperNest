@@ -14,7 +14,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.gui import theme
@@ -30,7 +30,11 @@ from papernest.services.jobs import scrub_text
 _log = logging.getLogger("papernest.gui")
 
 # 打开库失败时进"选择库"对话框的错误码；其他错误直接报错退出
-_NO_LIBRARY = {ErrorCode.LIBRARY_NOT_FOUND}
+_NO_LIBRARY = {
+    ErrorCode.LIBRARY_NOT_FOUND,
+    ErrorCode.CONFIG_INVALID,
+    ErrorCode.LIBRARY_FORMAT_TOO_NEW,
+}
 
 
 # ---- 单实例 ----
@@ -162,6 +166,7 @@ class Launcher(QObject):
 
     ready = Signal(object)  # MainWindow
     failed = Signal(object)  # BaseException
+    switched = Signal(object)  # 换库后的新 MainWindow
 
     def __init__(
         self,
@@ -217,9 +222,38 @@ class Launcher(QObject):
         QTimer.singleShot(wait, lambda: self._show(window))
 
     def _show(self, window: QWidget) -> None:
+        self._wire(window)
         window.show()
         self.splash.close()
         self.ready.emit(window)
+
+    def _wire(self, window: QWidget) -> None:
+        from papernest.interfaces.gui.main_window import MainWindow
+
+        if isinstance(window, MainWindow):
+            window.library_switched.connect(self._on_switched)
+
+    def _on_switched(self, session: object) -> None:
+        """换库：用新会话重建主窗口（沿用旧窗口位置大小），关旧窗口与旧会话。"""
+        from papernest.interfaces.gui.main_window import MainWindow
+
+        assert isinstance(session, GuiSession)
+        old_window, old_session = self.window, self.session
+        window = MainWindow(session, self.settings)
+        window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, not self.on_screen)
+        if old_window is not None:
+            window.setGeometry(old_window.geometry())
+        self.window, self.session = window, session
+        self._wire(window)
+        window.show()
+        window.show_page("settings")
+        if old_window is not None:
+            # 不 deleteLater：放掉引用后由 Python 回收（测试夹具还拿着旧窗口时不会变成悬空对象）
+            old_window.close()
+        if old_session is not None:
+            old_session.close()
+        window.show_notice(f"已切换到 {session.library_name}")
+        self.switched.emit(window)
 
     def _on_failed(self, e: BaseException) -> None:
         if (
@@ -240,19 +274,15 @@ class Launcher(QObject):
         self.failed.emit(e)
 
     def _ask_library(self, reason: str) -> Path | None:
-        # 首次无库的完整对话框（新建库等）在第 6 段；这里先给"打开已有库"
+        """首次无库：打开已有 / 新建（plan → 确认 → 建）/ 最近的库。"""
+        from papernest.interfaces.gui.dialogs.first_run import FirstRunDialog
+
         self.splash.hide()
-        box = QMessageBox()
-        box.setWindowTitle(APP_NAME)
-        box.setText(f"没有找到文献库。\n{reason}")
-        pick = box.addButton("打开已有库…", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("退出", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() is not pick:
-            return None
-        folder = QFileDialog.getExistingDirectory(None, "选择文献库文件夹")
-        self.splash.show()
-        return Path(folder) if folder else None
+        dlg = FirstRunDialog(reason)
+        path = dlg.choose()
+        if path is not None:
+            self.splash.show()
+        return path
 
     def shutdown(self) -> None:
         if self.session is not None:
