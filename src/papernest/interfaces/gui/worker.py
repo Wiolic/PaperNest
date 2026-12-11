@@ -64,3 +64,10 @@ def run_in_thread(
     signals.done.connect(finished_ok)
     signals.error.connect(finished_err)
     (pool or QThreadPool.globalInstance()).start(_Task(fn, signals))
+
+
+def serial_pool(parent: QObject | None = None) -> QThreadPool:
+    """只有一个线程的池：排进去的活按提交顺序一件件做（单篇编辑、Word 的 COM 调用）。"""
+    pool = QThreadPool(parent)
+    pool.setMaxThreadCount(1)
+    return pool

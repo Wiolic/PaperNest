@@ -1,16 +1,19 @@
-"""文献详情（只读部分，规格 10c 第 5.2 节）：标签 → 标题 → 元数据 → 星级 → 结论块 →
-研究笔记块 → 事实四格 → 其余小节。编辑（打星、改标签、研究笔记、按钮行）在第 3 段。
+"""文献详情（规格 10c 第 5.2 节）：标签（可删、"+ 标签"）→ 标题 → 元数据 → 星级（可点）+
+按钮行 → 结论块 → 研究笔记块（可编辑）→ 事实四格 → 其余小节。
+
+本控件只管显示与发信号；写库（排队、plan → apply）由文献页做。
 """
 
 from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QEnterEvent,
     QFont,
+    QKeyEvent,
     QLinearGradient,
     QMouseEvent,
     QPainter,
@@ -24,6 +27,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLayoutItem,
+    QPlainTextEdit,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -32,12 +36,14 @@ from PySide6.QtWidgets import (
 
 from papernest.interfaces.gui import theme
 from papernest.interfaces.gui.library_data import DetailData
-from papernest.interfaces.gui.widgets.chips import StarsView, TagChip
-from papernest.interfaces.gui.widgets.common import TextLine
+from papernest.interfaces.gui.widgets.buttons import ActionButton
+from papernest.interfaces.gui.widgets.chips import AddTagChip, StarRating, TagChip
+from papernest.interfaces.gui.widgets.common import LinkLine, TextLine
 from papernest.interfaces.gui.widgets.markdown import MarkdownView
 from papernest.interfaces.gui.widgets.text import draw_centered_text, text_width
 
 RN_PLACEHOLDER = "写点自己的想法…"
+EDIT_HINT = "Ctrl+Enter 保存 · Esc 放弃"
 
 
 def paint_gradient(p: QPainter, rect: QRectF, radius: float, mid: float = 0.55) -> None:
@@ -146,37 +152,207 @@ class KeyBlock(QWidget):
         p.end()
 
 
-class NoteBlock(QWidget):
-    """研究笔记块：1.5px 虚线框、浅陶底；标题行右侧是修改日期。"""
+class NoteEditor(QPlainTextEdit):
+    """研究笔记编辑器：Ctrl+Enter 保存、Esc 放弃（抢在页面的 Esc 快捷键之前）。"""
+
+    save = Signal()
+    cancel = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setTabChangesFocus(True)
+        self.setStyleSheet(
+            f"QPlainTextEdit {{ background: {theme.CARD}; border: 1px solid {theme.NOTE_LINE};"
+            f" border-radius: 9px; padding: 6px 8px; {theme.qss_font(theme.font(14))} }}"
+            f"QPlainTextEdit:focus {{ border-color: {theme.NOTE_INK}; }}"
+        )
+        self.setMinimumHeight(120)
+
+    @staticmethod
+    def _is_save(e: QKeyEvent) -> bool:
+        return e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and bool(
+            e.modifiers() & Qt.KeyboardModifier.ControlModifier
+        )
+
+    def event(self, e: QEvent) -> bool:
+        if e.type() == QEvent.Type.ShortcutOverride:
+            assert isinstance(e, QKeyEvent)
+            if e.key() == Qt.Key.Key_Escape or self._is_save(e):
+                e.accept()
+                return True
+        return super().event(e)
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802
+        if self._is_save(e):
+            self.save.emit()
+            return
+        if e.key() == Qt.Key.Key_Escape:
+            self.cancel.emit()
+            return
+        super().keyPressEvent(e)
+
+
+class _ClickLine(TextLine):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, e: QMouseEvent) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+
+
+class NoteBlock(QWidget):
+    """研究笔记块：1.5px 虚线框、浅陶底；标题行右侧"日期 · 编辑"。点"编辑"或占位进入多行编辑。"""
+
+    save_requested = Signal(str)
+    editing_changed = Signal(bool)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._text = ""
+        self._editing = False
+        self._saving = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 13, 16, 10)
         lay.setSpacing(6)
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(4)
         self.heading = TextLine(
             "研究笔记", theme.font(12, weight=QFont.Weight.DemiBold), theme.NOTE_INK, height=18
         )
         self.date = TextLine(
             "", theme.font(12), theme.INK_2, height=18, align=Qt.AlignmentFlag.AlignRight
         )
+        self.edit_link = LinkLine("编辑")
+        self.edit_link.setToolTip("编辑研究笔记")
+        self.edit_link.clicked.connect(self.start_edit)
         head.addWidget(self.heading, 1)
         head.addWidget(self.date)
+        head.addWidget(self.edit_link)
         lay.addLayout(head)
         self.view = MarkdownView(size=14, line_height=170)
-        self.placeholder = TextLine(RN_PLACEHOLDER, theme.font(14), theme.INK_3, height=24)
+        self.placeholder = _ClickLine(RN_PLACEHOLDER, theme.font(14), theme.INK_3, height=24)
+        self.placeholder.setCursor(Qt.CursorShape.IBeamCursor)
+        self.placeholder.clicked.connect(self.start_edit)
         lay.addWidget(self.view)
         lay.addWidget(self.placeholder)
 
+        self.editor = NoteEditor()
+        self.editor.save.connect(self.request_save)
+        self.editor.cancel.connect(self.cancel_edit)
+        lay.addWidget(self.editor)
+        self.edit_bar = QWidget()
+        bar = QHBoxLayout(self.edit_bar)
+        bar.setContentsMargins(0, 2, 0, 2)
+        bar.setSpacing(6)
+        self.hint = TextLine(EDIT_HINT, theme.font(11.5), theme.INK_3, height=26)
+        self.cancel_btn = ActionButton("放弃")
+        self.save_btn = ActionButton("保存", primary=True)
+        self.cancel_btn.clicked.connect(self.cancel_edit)
+        self.save_btn.clicked.connect(self.request_save)
+        bar.addWidget(self.hint, 1)
+        bar.addWidget(self.cancel_btn)
+        bar.addWidget(self.save_btn)
+        lay.addWidget(self.edit_bar)
+        self.warning = QLabel()
+        self.warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.warning.setWordWrap(True)
+        self.warning.setStyleSheet(
+            f"color: {theme.NOTE_INK}; background: transparent; {theme.qss_font(theme.font(12))}"
+        )
+        lay.addWidget(self.warning)
+        self._sync()
+
+    # ---- 显示 ----
+
+    def text(self) -> str:
+        return self._text
+
     def set_note(self, text: str, date: str) -> None:
-        empty = not text.strip()
-        self.view.setVisible(not empty)
-        self.placeholder.setVisible(empty)
-        if not empty:
+        self._text = text
+        if not text.strip():
+            self.view.set_markdown("")
+        else:
             self.view.set_markdown(text)
-        self.date.set_text(date)
+        self.date.set_text(f"{date} ·" if date else "")
+        self._sync()
+
+    def show_warnings(self, warnings: list[str]) -> None:
+        self.warning.setText("\n".join(warnings))
+        self.warning.setVisible(bool(warnings))
+
+    def _sync(self) -> None:
+        editing = self._editing
+        empty = not self._text.strip()
+        self.view.setVisible(not editing and not empty)
+        self.placeholder.setVisible(not editing and empty)
+        self.editor.setVisible(editing)
+        self.edit_bar.setVisible(editing)
+        self.edit_link.setVisible(not editing)
+        self.date.setVisible(bool(self.date.text()) and not editing)
+        if not self.warning.text():
+            self.warning.setVisible(False)
+        self.save_btn.setEnabled(not self._saving)
+        self.cancel_btn.setEnabled(not self._saving)
+        self.editor.setReadOnly(self._saving)
+
+    # ---- 编辑 ----
+
+    def is_editing(self) -> bool:
+        return self._editing
+
+    def is_dirty(self) -> bool:
+        return self._editing and self.editor.toPlainText().strip() != self._text.strip()
+
+    def editor_text(self) -> str:
+        return self.editor.toPlainText()
+
+    def start_edit(self) -> None:
+        if self._editing:
+            self.editor.setFocus()
+            return
+        self._editing = True
+        self._saving = False
+        self.editor.setPlainText(self._text)
+        self.show_warnings([])
+        self._sync()
+        cur = self.editor.textCursor()
+        cur.movePosition(cur.MoveOperation.End)
+        self.editor.setTextCursor(cur)
+        self.editor.setFocus()
+        self.editing_changed.emit(True)
+
+    def cancel_edit(self) -> None:
+        if not self._editing or self._saving:
+            return
+        self._editing = False
+        self._sync()
+        self.editing_changed.emit(False)
+
+    def request_save(self) -> None:
+        if not self._editing or self._saving:
+            return
+        self._saving = True
+        self._sync()
+        self.save_requested.emit(self.editor.toPlainText())
+
+    def save_finished(self, ok: bool) -> None:
+        """页面写完后调：成功收起编辑器；失败留在编辑状态，内容不丢。"""
+        self._saving = False
+        if ok:
+            self._editing = False
+            self.editing_changed.emit(False)
+        self._sync()
+
+    def reset(self) -> None:
+        """换一篇时：丢掉编辑状态与警告（未保存的修改由页面先问过）。"""
+        was = self._editing
+        self._editing = False
+        self._saving = False
+        self.show_warnings([])
+        self._sync()
+        if was:
+            self.editing_changed.emit(False)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)
@@ -318,11 +494,18 @@ class DetailPanel(QWidget):
     close_requested = Signal()
     pin_toggled = Signal(bool)
     paper_link = Signal(str)
+    rating_changed = Signal(int)
+    tag_removed = Signal(str)
+    add_tag_clicked = Signal()
+    note_save = Signal(str)
+    action = Signal(str)  # pdf | si | copy | word | more
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.citekey: str | None = None
         self.data: DetailData | None = None
+        self._tags: list[str] = []
+        self._add_chip: AddTagChip | None = None
         self._styler: theme.TagStyleLookup = theme.tag_styler({})
         self.setMinimumWidth(360)
         outer = QVBoxLayout(self)
@@ -360,11 +543,21 @@ class DetailPanel(QWidget):
         ctl = QHBoxLayout()
         ctl.setContentsMargins(0, 0, 0, 0)
         ctl.setSpacing(6)
-        self.stars = StarsView(16)
+        self.stars = StarRating(16)
+        self.stars.rating_changed.connect(self.rating_changed)
         ctl.addWidget(self.stars)
-        # 第 3 段：打开 PDF、打开 SI、复制 citekey、插入到 Word、更多
+        ctl.addSpacing(4)
         self.action_row = QHBoxLayout()
         self.action_row.setSpacing(6)
+        self.btn_pdf = ActionButton("打开 PDF", primary=True)
+        self.btn_si = ActionButton("打开 SI")
+        self.btn_copy = ActionButton("复制 citekey")
+        self.btn_word = ActionButton("插入到 Word")
+        self.btn_more = ActionButton("更多", caret=True)
+        self.btn_word.setToolTip("在 Word 光标处插入引用（与光标前的引用合并）")
+        for key, b in self.buttons().items():
+            b.clicked.connect(lambda k=key: self.action.emit(k))
+            self.action_row.addWidget(b)
         ctl.addLayout(self.action_row)
         ctl.addStretch(1)
         band.addLayout(ctl)
@@ -379,6 +572,7 @@ class DetailPanel(QWidget):
         bl.addWidget(self.key)
         self.note = NoteBlock()
         self.note.view.paper_link.connect(self.paper_link)
+        self.note.save_requested.connect(self.note_save)
         bl.addWidget(self.note)
         facts = QGridLayout()
         facts.setHorizontalSpacing(8)
@@ -440,12 +634,53 @@ class DetailPanel(QWidget):
         if self.data is not None:
             self._fill_tags(self.data.tags)
 
+    def buttons(self) -> dict[str, ActionButton]:
+        return {
+            "pdf": self.btn_pdf,
+            "si": self.btn_si,
+            "copy": self.btn_copy,
+            "word": self.btn_word,
+            "more": self.btn_more,
+        }
+
+    def tags(self) -> list[str]:
+        return list(self._tags)
+
+    def set_tags(self, tags: list[str]) -> None:
+        """乐观更新：先改显示，写库由页面排队做。"""
+        self._tags = list(tags)
+        if self.data is not None:
+            self.data.tags = list(tags)
+        self._fill_tags(self._tags)
+
     def _fill_tags(self, tags: list[str]) -> None:
+        self._tags = list(tags)
+        on = self.add_chip.is_on() if self._add_chip is not None else False
         self.tag_flow.clear()
         for t in tags:
-            self.tag_flow.addWidget(TagChip(t, self._styler(t)))
-        self.tag_holder.setVisible(bool(tags))
+            chip = TagChip(t, self._styler(t), removable=True)
+            chip.removed.connect(self.tag_removed)
+            self.tag_flow.addWidget(chip)
+        self._add_chip = AddTagChip()
+        self._add_chip.set_on(on)
+        self._add_chip.clicked.connect(self.add_tag_clicked)
+        self.tag_flow.addWidget(self._add_chip)
+        self.tag_holder.setVisible(True)
         self.tag_holder.updateGeometry()
+
+    @property
+    def add_chip(self) -> AddTagChip:
+        assert self._add_chip is not None
+        return self._add_chip
+
+    def tag_chips(self) -> list[TagChip]:
+        out: list[TagChip] = []
+        for i in range(self.tag_flow.count()):
+            it = self.tag_flow.itemAt(i)
+            w = it.widget() if it is not None else None
+            if isinstance(w, TagChip):
+                out.append(w)
+        return out
 
     def show_loading(self, citekey: str) -> None:
         self.citekey = citekey
@@ -457,7 +692,10 @@ class DetailPanel(QWidget):
         self.message.set_text(f"读取失败：{text}")
         self.message.setVisible(True)
 
-    def set_data(self, d: DetailData) -> None:
+    def set_data(self, d: DetailData, *, keep_scroll: bool = False) -> None:
+        if d.citekey != self.citekey or not keep_scroll:
+            self.note.reset()
+        scroll = self.scroller.verticalScrollBar().value()
         self.citekey = d.citekey
         self.data = d
         self.message.setVisible(False)
@@ -473,6 +711,7 @@ class DetailPanel(QWidget):
         self.title.setText(d.title)
         self.meta.setText(d.meta)
         self.stars.set_rating(d.rating)
+        self._fill_buttons(d)
         self.key.setVisible(bool(d.key))
         if d.key:
             self.key.view.set_markdown(d.key)
@@ -480,7 +719,17 @@ class DetailPanel(QWidget):
         for cell, (_label, value) in zip(self.facts, d.facts, strict=True):
             cell.set_value(value)
         self._fill_sections(d)
-        self.scroller.verticalScrollBar().setValue(0)
+        self.scroller.verticalScrollBar().setValue(scroll if keep_scroll else 0)
+
+    def _fill_buttons(self, d: DetailData) -> None:
+        self.btn_pdf.set_text("打开 PDF" if d.main_kind in ("pdf", "") else "打开原文")
+        self.btn_pdf.setEnabled(d.has_main)
+        self.btn_pdf.setToolTip("" if d.has_main else "这篇没有主文件")
+        self.btn_si.set_text("打开 SI" if d.si_count <= 1 else f"打开 SI ({d.si_count})")
+        self.btn_si.caret = d.si_count > 1
+        self.btn_si.set_text(self.btn_si.text())
+        self.btn_si.setEnabled(d.si_count > 0)
+        self.btn_si.setToolTip("" if d.si_count else "这篇没有 SI")
 
     def _fill_sections(self, d: DetailData) -> None:
         while self.sections_box.count():

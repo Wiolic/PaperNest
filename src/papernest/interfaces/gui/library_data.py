@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+from papernest.core.errors import PaperNestError
 from papernest.core.index import PaperRow, SearchQuery
 from papernest.core.note_io import RESEARCH_NOTE_HEADING, research_note_text
 from papernest.interfaces.gui.text import flatten_scripts
@@ -306,6 +307,9 @@ class DetailData:
     has_main: bool
     si_count: int
     is_cjk_title: bool
+    main_kind: str = ""  # pdf | html | other | ""（没有主文件）
+    si_names: list[str] = field(default_factory=list)
+    related: list[str] = field(default_factory=list)  # 笔记 related 里仍在库中的 citekey
 
 
 TYPE_LABELS = {
@@ -390,4 +394,21 @@ def load_detail(ctx: ServiceContext, citekey: str) -> DetailData:
         has_main=d.main_file is not None,
         si_count=len(d.si_files),
         is_cjk_title=has_cjk(title),
+        main_kind=_main_kind(d.main_file),
+        si_names=[Path(str(f)).name for f in d.si_files],
+        related=[ck for ck in p.related if _in_library(ctx, ck)],
     )
+
+
+def _in_library(ctx: ServiceContext, citekey: str) -> bool:
+    try:
+        return ctx.library.note_path(citekey).is_file()
+    except PaperNestError:
+        return False
+
+
+def _main_kind(main: object) -> str:
+    if main is None:
+        return ""
+    suffix = Path(str(main)).suffix.lower()
+    return {".pdf": "pdf", ".html": "html", ".htm": "html"}.get(suffix, "other")

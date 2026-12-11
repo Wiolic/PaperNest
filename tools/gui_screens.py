@@ -1,6 +1,6 @@
-"""开发者脚本：用虚构样例库打开界面并截图到 docs/screens/10c-seg2-*.png。
+"""开发者脚本：用虚构样例库打开界面并截图到 docs/screens/10c-seg{2,3}-*.png。
 
-    uv run --no-sync python tools/gui_screens.py [--out docs/screens]
+    uv run --no-sync python tools/gui_screens.py [--out docs/screens] [--seg 2|3]
 
 只用 tests/gui/sample_library.py 生成的虚构数据，不碰真实库。界面状态写到临时目录。
 """
@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QPoint, QSettings, Qt, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtGui import QPainter, QPixmap  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from papernest.interfaces.gui.app import Launcher, prepare_app  # noqa: E402
 from papernest.interfaces.gui.main_window import MainWindow  # noqa: E402
@@ -40,6 +41,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "screens")
     ap.add_argument("-n", type=int, default=412)
+    ap.add_argument("--seg", type=int, default=2, choices=(2, 3))
     args = ap.parse_args()
     prepare_app([])
     tmp = Path(tempfile.mkdtemp(prefix="papernest-screens-"))
@@ -61,6 +63,12 @@ def main() -> int:
         wait(50)
     wait(400)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.seg == 3:
+        seg3(win, page, args.out)
+        win.close()
+        launcher.shutdown()
+        print("截图已存到", args.out)
+        return 0
 
     # 1 全宽列表，悬停第 3 行与"年份"列头
     page.table.hover_row = 2
@@ -100,8 +108,6 @@ def main() -> int:
     menu.popup(win.mapToGlobal(pos))
     wait(300)
     shot = win.grab()
-    from PySide6.QtGui import QPainter
-
     p = QPainter(shot)
     p.drawPixmap(pos, menu.grab())
     p.end()
@@ -112,6 +118,62 @@ def main() -> int:
     launcher.shutdown()
     print("截图已存到", args.out)
     return 0
+
+
+def _overlay(win: MainWindow, popup: QWidget, global_pos: QPoint) -> QPixmap:
+    """不上屏的弹窗单独抓图，再贴到窗口截图上。"""
+    shot = win.grab()
+    p = QPainter(shot)
+    p.drawPixmap(win.mapFromGlobal(global_pos), popup.grab())
+    p.end()
+    return shot
+
+
+def seg3(win: MainWindow, page: LibraryPage, out: Path) -> None:
+    """第 3 段：标签候选弹窗、研究笔记编辑、"更多"菜单、保存后（打星 + 降级警告）。"""
+    page.detail.set_pinned(True)
+    ck = page.model.rows()[0].citekey
+    page.open_paper(ck)
+    wait(900)
+
+    # 1 "+ 标签"候选弹窗，输入"配位"
+    page.open_tag_picker()
+    picker = page.picker
+    assert picker is not None
+    picker.edit.setText("配位")
+    wait(200)
+    _overlay(win, picker, picker.pos()).save(str(out / "10c-seg3-picker.png"))
+    picker.edit.clear()
+    wait(100)
+    _overlay(win, picker, picker.pos()).save(str(out / "10c-seg3-picker-common.png"))
+    picker.close()
+    wait(200)
+
+    # 2 研究笔记编辑中
+    note = page.detail.note
+    note.start_edit()
+    note.editor.setPlainText(
+        note.text() + "\n\n## 待核实\n对照样品的 Ni 载量要去 SI 表 S2 查原始数据。"
+    )
+    wait(200)
+    win.grab().save(str(out / "10c-seg3-note-edit.png"))
+
+    # 3 保存（## 降级出警告）+ 打 5 星
+    note.request_save()
+    page.detail.stars.click_star(5)
+    while not page.edits_idle():
+        wait(50)
+    wait(900)
+    win.grab().save(str(out / "10c-seg3-saved.png"))
+
+    # 4 "更多"菜单
+    menu = page.build_more_menu(ck)
+    pos = page.more_menu_pos(menu)
+    menu.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    menu.popup(pos)
+    wait(300)
+    _overlay(win, menu, pos).save(str(out / "10c-seg3-more.png"))
+    menu.close()
 
 
 if __name__ == "__main__":

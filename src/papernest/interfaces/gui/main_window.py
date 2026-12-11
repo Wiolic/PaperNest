@@ -138,6 +138,10 @@ class MainWindow(DottedBackground):
 
     # ---- 错误 ----
 
+    def show_notice(self, text: str) -> None:
+        """一般提示（不是错误）：浅蓝提示条。"""
+        self.message_bar.show_message(text, info=True)
+
     def show_error(self, e: BaseException) -> None:
         if isinstance(e, PaperNestError):
             self.message_bar.show_message(e.message)

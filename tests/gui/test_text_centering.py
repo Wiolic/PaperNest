@@ -268,3 +268,110 @@ def test_inline_row_tags(qtbot) -> None:  # type: ignore[no-untyped-def]
 
     diff, top, bottom = gap_diff(r, QRectF(8, 33, 60, TAG_H), clear)
     _check("行内标签", diff, top, bottom)
+
+
+# ---- 第 3 段：文献页编辑的自绘控件 ----
+
+
+@pytest.mark.parametrize("text", ["析氧", "CO2RR", "原位表征"])
+def test_removable_tag_chip(qtbot, text: str) -> None:  # type: ignore[no-untyped-def]
+    """可删标签：字按墨迹居中；× 不算进字的框。"""
+    from papernest.interfaces.gui.widgets.chips import TagChip
+
+    c = TagChip(text, theme.tag_style(text, None), removable=True)
+    qtbot.addWidget(c)
+    assert c.label_rect().right() <= c.x_rect().left() + 1
+
+    def clear() -> None:
+        c.label = ""
+
+    diff, top, bottom = gap_diff(c, c.label_rect(), clear)
+    _check(f"可删标签 {text}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_add_tag_chip(qtbot, on: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.chips import AddTagChip
+
+    c = AddTagChip()
+    c.set_on(on)
+    qtbot.addWidget(c)
+
+    def clear() -> None:
+        c.label = ""
+
+    # 只量字：左右各让出虚线框
+    box = QRectF(c.rect()).adjusted(4, 0, -4, 0)
+    diff, top, bottom = gap_diff(c, box, clear)
+    _check("+ 标签", diff, top, bottom)
+
+
+@pytest.mark.parametrize(
+    ("text", "primary", "caret", "enabled"),
+    [
+        ("打开 PDF", True, False, True),
+        ("打开 SI", False, False, False),
+        ("复制 citekey", False, False, True),
+        ("插入到 Word", False, False, True),
+        ("更多", False, True, True),
+        ("已复制", False, False, True),
+        ("保存", True, False, True),
+        ("放弃", False, False, True),
+    ],
+)
+def test_action_button(qtbot, text: str, primary: bool, caret: bool, enabled: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.buttons import BUTTON_H, ActionButton
+
+    b = ActionButton(text, primary=primary, caret=caret)
+    b.setEnabled(enabled)
+    qtbot.addWidget(b)
+    assert b.height() == BUTTON_H
+
+    def clear() -> None:
+        b.label = ""
+
+    diff, top, bottom = gap_diff(b, b.label_rect(), clear)
+    _check(f"按钮 {text}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("kind", ["head", "tag", "new"])
+def test_tag_picker_rows(qtbot, kind: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.dialogs.tag_picker import Option, TagPicker
+    from papernest.interfaces.gui.library_data import TagInfo
+
+    picker = TagPicker([TagInfo("配位化学", 9, None)], theme.tag_styler({}), [])
+    qtbot.addWidget(picker)
+    picker.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    row = {"head": Option("head", "常用"), "tag": Option("tag", "配位化学", 9)}.get(
+        kind, Option("new", "配位")
+    )
+    lst = picker.list
+    lst.resize(236, 40)
+    lst.set_options([row])
+    lst.current = -1  # 不画选中底，只量字
+    box = lst.label_rect(0)
+
+    def clear() -> None:
+        lst.options = [Option(row.kind, "", row.count)] if kind != "new" else []
+        lst.update()
+
+    if kind == "new":
+        # "新建标签"行：前缀与引号里的名字整体量
+        def clear_new() -> None:
+            lst.options = []
+            lst.update()
+
+        diff, top, bottom = gap_diff(lst, box, clear_new)
+    else:
+        diff, top, bottom = gap_diff(lst, box, clear)
+    _check(f"候选行 {kind}", diff, top, bottom)
+
+
+def test_note_edit_hint(qtbot) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.detail import EDIT_HINT
+
+    t = TextLine(EDIT_HINT, theme.font(11.5), height=26)
+    t.resize(220, 26)
+    qtbot.addWidget(t)
+    diff, top, bottom = gap_diff(t, QRectF(t.rect()), lambda: t.set_text(""))
+    _check("编辑提示", diff, top, bottom)

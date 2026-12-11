@@ -202,6 +202,11 @@ class TextLine(QWidget):
     def set_text(self, text: str) -> None:
         self._text = text
         self.setAccessibleName(text)
+        self.updateGeometry()
+        self.update()
+
+    def set_color(self, color: str) -> None:
+        self._color = color
         self.update()
 
     def sizeHint(self) -> QSize:
@@ -299,6 +304,7 @@ class MessageBar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedHeight(36)
+        self._info = False
         self._text = TextLine("", theme.font(13), theme.DANGER, height=36)
         close = QPushButton("关闭")
         close.setFixedHeight(26)
@@ -309,9 +315,16 @@ class MessageBar(QWidget):
         lay.addWidget(close)
         self.setVisible(False)
 
-    def show_message(self, text: str) -> None:
+    def show_message(self, text: str, *, info: bool = False) -> None:
+        """info=True 是一般提示（浅蓝底深蓝字），否则是错误（浅红底红字）。"""
+        self._info = info
+        self._text.set_color(theme.DEEP_BLUE if info else theme.DANGER)
         self._text.set_text(text)
         self.setVisible(True)
+        self.update()
+
+    def is_info(self) -> bool:
+        return self._info
 
     def message(self) -> str:
         return self._text.text()
@@ -324,6 +337,6 @@ class MessageBar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.DANGER_BG))
+        p.setBrush(QColor(theme.SEL_BG if self._info else theme.DANGER_BG))
         p.drawRoundedRect(QRectF(self.rect()), theme.R_CTRL, theme.R_CTRL)
         p.end()
