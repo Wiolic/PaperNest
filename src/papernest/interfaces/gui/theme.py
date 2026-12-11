@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,6 +100,22 @@ def tag_style(name: str, stored: str | None) -> TagStyle:
     return TagStyle(bg, fg, dot)
 
 
+TagStyleLookup = Callable[[str], TagStyle]
+
+
+def tag_styler(colors: dict[str, str]) -> TagStyleLookup:
+    """按一份颜色表（state 的 tag_colors）查标签样式，结果缓存；颜色表变了就换一个新的。"""
+    cache: dict[str, TagStyle] = {}
+
+    def lookup(name: str) -> TagStyle:
+        s = cache.get(name)
+        if s is None:
+            s = cache[name] = tag_style(name, colors.get(name))
+        return s
+
+    return lookup
+
+
 # ---- 字体 ----
 
 # 用户定（2026-12-11，看过字体比较页）：拉丁一律 Inter（打开等宽数字），Unbounded 只用于
@@ -154,6 +171,13 @@ def font(
     f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     f.setFeature(QFont.Tag("tnum"), 1)
     return f
+
+
+def qss_font(f: QFont) -> str:
+    """把 QFont 写成 QSS 片段：全局 QSS 的 font-size 会盖过 setFont，带样式表的控件要用它。"""
+    fams = ", ".join(f'"{x}"' for x in f.families())
+    px = f.pointSizeF() / 0.75
+    return f"font-family: {fams}; font-size: {px:.2f}px; font-weight: {int(f.weight())};"
 
 
 def app_stylesheet() -> str:

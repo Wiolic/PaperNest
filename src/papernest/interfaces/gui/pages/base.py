@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -73,6 +73,9 @@ class Page(QWidget):
 
     def side_widget(self) -> QWidget:
         return self._side
+
+    def set_settings(self, settings: QSettings | None) -> None:
+        """界面状态（列宽、分隔条…）存在这里；默认不用。"""
 
     def set_session(self, session: GuiSession | None) -> None:
         self.session = session

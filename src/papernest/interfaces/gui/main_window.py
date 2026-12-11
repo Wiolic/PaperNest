@@ -17,7 +17,12 @@ from papernest.interfaces.gui.pages.settings import SettingsPage
 from papernest.interfaces.gui.pages.writing import WritingPage
 from papernest.interfaces.gui.session import GuiSession
 from papernest.interfaces.gui.text import APP_NAME, PAGES
-from papernest.interfaces.gui.widgets.common import DottedBackground, MessageBar, RoundedCard
+from papernest.interfaces.gui.widgets.common import (
+    CornerMask,
+    DottedBackground,
+    MessageBar,
+    RoundedCard,
+)
 from papernest.interfaces.gui.widgets.icons import app_icon
 from papernest.interfaces.gui.widgets.sidebar import Sidebar
 from papernest.interfaces.gui.worker import run_in_thread
@@ -58,7 +63,14 @@ class MainWindow(DottedBackground):
             self.pages[page.key] = page
             self.stack.addWidget(page)
             self.sidebar.add_category(page.side_widget())
-            page.set_session(session)
+            page.set_settings(settings)
+        self.corners = CornerMask(self.board, radius=theme.R_BIG)
+        library = self.pages["library"]
+        assert isinstance(library, LibraryPage)
+        library.navigate.connect(self.show_page)
+        library.library_count.connect(
+            lambda n: self.sidebar.brand.set_library(session.library_name, n)
+        )
 
         self.sidebar.page_requested.connect(self.show_page)
         for i, (key, _label) in enumerate(PAGES):
@@ -76,6 +88,8 @@ class MainWindow(DottedBackground):
         self._inbox_timer.start(INBOX_REFRESH_MS)
 
         self.sidebar.brand.set_library(session.library_name, session.paper_count)
+        for page in self.pages.values():
+            page.set_session(session)
         self.show_page(PAGES[0][0])
         self._restore_geometry()
         self.bridge.start()

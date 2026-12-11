@@ -47,7 +47,8 @@
 - **阶段 10c 规格**（2026-12-11，架构档）：`docs/specs/10c-frontend-redo.md` 定稿；ARCHITECTURE（入口层加 `interfaces/gui`、PySide6 只许出现在其中、Web 标为验收后退役、技术选型）、DATA_MODEL（第 3.1 节研究笔记保留小节；第 8 节 state 新表 `triage`、`tag_colors`、`research_note_meta`，纯增量）、PLAN（界面行与 10c 行）已同步。
 - **阶段 10c 第 0 段**（2026-12-11，执行档）：后端补口完成——`services/paper_edit`（打星、改标签、研究笔记）、`tag_manage`（改名/合并/删除/换色）、`triage`、`inbox_feed`；"有 PDF"口径改为主文件是 PDF；索引 `has_research_note` 与 `min_rating` 筛选；state 新三表（schema 7）、index schema 5；CLI `paper edit`、`tag …`、`triage …`；第 2.6 节全部测试。待架构档决定见"阶段 10c 第 0 段"。
 - **阶段 10c 第 1 段**（2026-12-11，架构档）：裁决第 0 段待决 7 条（规格第 2、3.1 节已改）；骨架完成——依赖组 `gui`、`papernest-gui`/`papernest gui`、单实例、启动画面、logo 与图标、主题、侧栏与四页空壳、任务桥与任务对话框、按墨迹居中工具与测量测试、`test_gui_static` 与分层规则。完成标准达到，见「阶段 10c 第 1 段」。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 2 段（文献页只读部分）**。
+- **阶段 10c 第 2 段**（2026-12-11，架构档）：文献页只读部分——侧栏标签列表与"⋯"管理菜单（改名/合并/删除走预览，7 色换色，改名半途失败给"补完"）、搜索（含粘贴 DOI 定位）与筛选胶囊、全宽自绘表格（列宽可拖、点列头排序、记忆）、紧凑列表、详情弹出/固定/分隔条记忆/↑↓/Esc；千篇样例库滚动测试通过；截图 `docs/screens/10c-seg2-*.png`。见「阶段 10c 第 2 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 3 段（文献页编辑）**。
 
 ## 待用户决定
 
@@ -87,6 +88,42 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10c 第 2 段（架构档，2026-12-11）
+
+**做了什么**（规格第 5.1、5.2 节只读部分）：
+
+- `interfaces/gui/library_data.py`（不 import PySide6）：`ListFilter` → `SearchQuery`；`load_rows` 取全部命中行（排序在内存里做，含"研究笔记最近修改"联表 `ctx.state.research_meta()`）；粘贴 DOI（含 doi.org 链接）走 `find_by_doi` 直接定位；研究笔记摘要按 mtime 缓存；`load_tags`、`load_detail`；`sort_rows`（空值不论正反都排最后，同值新入库在前）、`added_label`（今天/昨天/MM-DD/YY-MM-DD）。
+- `widgets/chips.py`（`TagChip`、`FilterChip`、`paint_tag(s)`、自绘五角星 `paint_stars`/`StarsView`）、`widgets/paper_list.py`（模型、`PaperHeader`、`PaperTable` + `FullRowDelegate`、`CompactList` + `CompactDelegate`、`CompactHeader`、骨架与空状态）、`widgets/tag_list.py`、`widgets/markdown.py`（第 3.4 节）、`widgets/detail.py`、`dialogs/tags.py`（`TagMenu`、`NameDialog`、`PlanDialog`）、`pages/library.py`。
+- `theme.tag_styler`（一份颜色表 → 带缓存的查样式函数，颜色一律经 `tag_style`）、`theme.qss_font`；`common.CornerMask`（卡片四角的抗锯齿遮罩）、`common.LinkLine`；`Page.set_settings`；主窗口把库篇数同步到品牌行、"管理"跳设置页。
+- 测试：`tests/gui/test_library_page.py` 30 项（三种状态、标签筛选与取消、筛选胶囊、搜索与研究笔记检索、DOI 定位、排序与反向、列宽/排序/固定/两份详情宽度记忆、详情内容、Esc/×/固定、↑↓、wiki 链接定位、合并/改名/删除走预览、改名失败"补完"走合并、换色、千篇滚动每帧 < 30ms）；`test_markdown.py`；`tests/unit/test_gui_library_data.py`；居中测试新增 24 项（标签胶囊、筛选胶囊、详情按钮、"管理"、全宽列头、紧凑列头、侧栏标签行、行内标签），共 45 项全过。
+- 样例库 `tests/gui/sample_library.py`（前 10 篇照设计稿，其余按种子生成，全部虚构）；截图脚本 `tools/gui_screens.py` → `docs/screens/10c-seg2-{list,tag,detail,tagmenu}.png`。
+
+**设计稿/规格没写到、按最保守做法定的**（待架构档决定）：
+
+1. "研究笔记最近修改"排序没有对应的列：放在列头右键菜单里；选中后文献列列头显示"研究笔记最近修改 ↓"。
+2. 窄列初始宽度用设计稿 `.th` 网格的 100/52/76/60，规格写的 92/38/64/48 里 38px 放不下"年份"四位数。
+3. 列表的期刊列：ISO 缩写（`iso_abbr`）优先；没有时 ≤14 字符的全名原样，更长的退到词表缩写（citekey 中段）。详情元数据行用 ISO 缩写或全名。
+4. 结论块取 `summary`（三句话总结）小节，合成一段；其余小节按笔记顺序，跳过空小节与研究笔记。
+5. 详情的按钮行（打开 PDF、打开 SI、复制 citekey、插入到 Word、更多）与标签 ×、"+ 标签"属第 3 段编辑，本段只显示星级；按钮行位置（`DetailPanel.action_row`）已留好。
+6. 笔记里的 http/https 链接确认后用 `webbrowser.open`：静态检查只许 `openUrl(QUrl.fromLocalFile(...))`。
+7. 计数行：有标签时"标签：X · N / M 篇"；无标签有筛选时"N / M 篇"；都没有时"共 M 篇"。
+8. "年份▾"给预设菜单（不限、今年、近 3/5/10 年、更早），不是任意起止；需要任意范围再加。
+9. 侧栏标签列表也列出词表里 0 篇的标签（排在最后），便于管理。
+10. 空库"库里还没有文献 / 到收件页添加 PDF、DOI 或网址"；无结果"没有符合条件的文献"；DOI 不在库"库里没有这个 DOI"；出错"读取失败"红字 + 顶部提示条；加载是静态骨架条。都是最简版。
+11. 侧栏"管理"跳到设置页（词表一节在第 6 段做）。
+
+**踩的坑**：
+
+- 全局 QSS 的 `font-size` 会盖过 `setFont`：带样式表的 `QLabel`、`QTextBrowser` 一律用 `theme.qss_font(font)` 写进样式表（否则详情标题只有 14px）。
+- Qt 的比例行高乘的是字体行距（雅黑约 1.32×字号），不是字号：`MarkdownView` 按 CSS 的意思换算，否则 185% 实际成了约 2.4 倍。
+- Inter 没有"⋯"字形（回退成一道横线）：侧栏三个点自己画。
+- 文献列设成 Stretch 后它右边的分隔线拖不动：全部列 Interactive，文献列由代码填满剩余宽度，拖它右边的线等于移动它与期刊列的边界。
+- 卡片里贴边的方形子控件盖住圆角：加 `CornerMask` 透明层只补四个角（不碰角的重绘直接返回）。
+- 测试里点"⋯"会触发 `QMenu.exec` 阻塞整个测试进程：只验信号时先断开页面的槽。
+- `Path.write_text` 在 Windows 上写 CRLF：样例库改写字节；研究笔记摘要的正则也兼容 CRLF。
+- 静态检查的密钥词正则会命中 `_width_key` 这类方法名：改名。
+- 本段提交时 `ruff check .` 只剩 `refresh.py:125` 的 E501（另一对话的未提交文件，未碰）。
 
 ### 阶段 10c 第 1 段（架构档，2026-12-11）
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
 from papernest.interfaces.gui import theme
@@ -61,6 +61,114 @@ class RoundedCard(QWidget):
             QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self._radius, self._radius
         )
         p.end()
+
+
+class CornerMask(QWidget):
+    """盖在圆角卡片上的透明层，只画四个角外侧（点阵底 + 卡片边线）。
+
+    卡片里的子控件（详情的渐变头、白底滚动区）是方的，会盖住圆角；这一层把角补回来，
+    抗锯齿，不拦鼠标。
+    """
+
+    def __init__(self, card: QWidget, *, radius: int, border: str = theme.LINE_2) -> None:
+        super().__init__(card)
+        self._card = card
+        self._radius = radius
+        self._border = border
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        card.installEventFilter(self)
+        self.setGeometry(card.rect())
+        self.raise_()
+
+    def eventFilter(self, obj: QObject, e: QEvent) -> bool:  # noqa: N802
+        if obj is self._card and e.type() in (QEvent.Type.Resize, QEvent.Type.ChildAdded):
+            self.setGeometry(self._card.rect())
+            self.raise_()
+        return False
+
+    def _corner_rects(self) -> list[QRectF]:
+        r = QRectF(self.rect())
+        k = self._radius + 1
+        return [
+            QRectF(x, y, k, k)
+            for x, y in (
+                (r.left(), r.top()),
+                (r.right() + 1 - k, r.top()),
+                (r.left(), r.bottom() + 1 - k),
+                (r.right() + 1 - k, r.bottom() + 1 - k),
+            )
+        ]
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        squares = self._corner_rects()
+        dirty = event.rect()
+        if not any(dirty.intersects(q.toAlignedRect()) for q in squares):
+            return  # 子控件更新时这一层也会被叫到；不碰角就什么也不画
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        inner = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        rounded = QPainterPath()
+        rounded.addRoundedRect(inner, self._radius, self._radius)
+        corners = QPainterPath()
+        for q in squares:
+            corners.addRect(q)
+        p.setClipPath(corners.subtracted(rounded))
+        p.fillRect(QRectF(self.rect()), QColor(theme.WINDOW_BG))
+        # 点阵与窗口底对齐（窗口坐标里点在 9 + 18n）
+        origin = self.mapTo(self.window(), self.rect().topLeft())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.WINDOW_DOT))
+        for q in squares:
+            wx0, wy0 = q.left() + origin.x(), q.top() + origin.y()
+            n0 = int((wx0 - DOT_STEP / 2) // DOT_STEP)
+            m0 = int((wy0 - DOT_STEP / 2) // DOT_STEP)
+            for n in range(n0, n0 + 3):
+                for m in range(m0, m0 + 3):
+                    cx = DOT_STEP / 2 + n * DOT_STEP - origin.x()
+                    cy = DOT_STEP / 2 + m * DOT_STEP - origin.y()
+                    p.drawEllipse(QPointF(cx, cy), 1.0, 1.0)
+        p.setClipping(False)
+        p.setPen(QPen(QColor(self._border), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(rounded)
+        p.end()
+
+
+class LinkLine(QWidget):
+    """一小段可点的蓝字（侧栏"管理"）。"""
+
+    clicked = Signal()
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.label = text
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(round(text_width(self.link_font(), text)) + 2, 18)
+        self.setAccessibleName(text)
+
+    def link_font(self) -> QFont:
+        return theme.font(12)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_centered_text(
+            p,
+            QRectF(self.rect()),
+            self.label,
+            self.link_font(),
+            LINK_INK,
+            align=Qt.AlignmentFlag.AlignRight,
+        )
+        p.end()
+
+    def mouseReleaseEvent(self, e: QMouseEvent) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+
+LINK_INK = "#4F7FAE"
 
 
 class TextLine(QWidget):

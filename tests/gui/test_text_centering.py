@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
 
 from papernest.interfaces.gui import theme
@@ -118,3 +118,153 @@ def test_mixed_text_uses_cjk_basis() -> None:
     rect = QRectF(0, 0, 120, 26)
     f = theme.font(12)
     assert baseline_for(rect, f, "复制 citekey") == baseline_for(rect, f, "复制")
+
+
+# ---- 第 2 段：文献页的自绘控件 ----
+
+
+@pytest.mark.parametrize("text", ["析氧", "水电解", "CO2RR", "原位表征"])
+def test_tag_chip(qtbot, text: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.chips import TagChip
+
+    c = TagChip(text, theme.tag_style(text, None))
+    qtbot.addWidget(c)
+
+    def clear() -> None:
+        c.label = ""
+
+    diff, top, bottom = gap_diff(c, c.label_rect(), clear)
+    _check(f"标签 {text}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("text", ["全部", "★4 以上", "有研究笔记", "仅顶刊", "有 PDF", "年份 ▾"])
+@pytest.mark.parametrize("checked", [False, True])
+def test_filter_chip(qtbot, text: str, checked: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.chips import FilterChip
+
+    c = FilterChip(text, checked=checked)
+    qtbot.addWidget(c)
+
+    def clear() -> None:
+        c.label = ""
+
+    diff, top, bottom = gap_diff(c, c.label_rect(), clear)
+    _check(f"筛选 {text}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("text", ["固定", "已固定"])
+def test_detail_tool_chip(qtbot, text: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.detail import ToolChip
+
+    c = ToolChip(text)
+    c.set_on(text == "已固定")
+    qtbot.addWidget(c)
+
+    def clear() -> None:
+        c.label = ""
+
+    diff, top, bottom = gap_diff(c, c.label_rect(), clear)
+    _check(f"详情按钮 {text}", diff, top, bottom)
+
+
+def test_link_line(qtbot) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.common import LinkLine
+
+    w = LinkLine("管理")
+    qtbot.addWidget(w)
+
+    def clear() -> None:
+        w.label = ""
+
+    diff, top, bottom = gap_diff(w, QRectF(w.rect()), clear)
+    _check("管理链接", diff, top, bottom)
+
+
+def test_table_header_cells(qtbot) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.paper_list import COLUMNS, PaperListModel, PaperTable
+
+    model = PaperListModel()
+    t = PaperTable(model)
+    t.resize(900, 300)
+    qtbot.addWidget(t)
+    t.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    t.show()
+    h = t.header_view
+    for i in range(len(COLUMNS)):
+        for hover in (-1, i):
+            h.hover = hover
+            saved = list(h.labels)
+            box = h.label_rect(i)
+
+            def clear(i: int = i) -> None:
+                h.labels[i] = ""
+                h.viewport().update()
+
+            diff, top, bottom = gap_diff(h, box, clear)
+            h.labels[:] = saved
+            _check(f"列头 {COLUMNS[i][1]}", diff, top, bottom)
+
+
+def test_compact_header_cells(qtbot) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.paper_list import CompactHeader, PaperListModel
+
+    h = CompactHeader(PaperListModel())
+    h.resize(420, 28)
+    qtbot.addWidget(h)
+    for i in range(len(h.KEYS)):
+        saved = list(h.labels)
+
+        def clear(i: int = i) -> None:
+            h.labels[i] = ""
+
+        diff, top, bottom = gap_diff(h, h.label_rect(i), clear)
+        h.labels[:] = saved
+        _check(f"紧凑列头 {h.KEYS[i][1]}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_sidebar_tag_row(qtbot, active: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.library_data import TagInfo
+    from papernest.interfaces.gui.widgets.tag_list import NAME_LEFT, ROW_H, TagListView
+
+    v = TagListView()
+    v.resize(184, 80)
+    qtbot.addWidget(v)
+    v.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    v.show()
+    v.tag_model.set_tags([TagInfo("原位表征", 39, None)])
+    v.set_active("原位表征" if active else None)
+    box = QRectF(NAME_LEFT, 0, 90, ROW_H)
+
+    def clear() -> None:
+        v.tag_model.set_tags([TagInfo("", 39, None)])
+
+    diff, top, bottom = gap_diff(v.viewport(), box, clear)
+    _check("侧栏标签行", diff, top, bottom)
+
+
+def test_inline_row_tags(qtbot) -> None:  # type: ignore[no-untyped-def]
+    """列表行里委托画的标签：与 TagChip 同一画法，按行内的整像素位置量。"""
+    from PySide6.QtGui import QPainter
+
+    from papernest.interfaces.gui.widgets.chips import TAG_H, paint_tag, tag_width
+
+    class Row(QWidget):
+        name = "膜电极"
+
+        def paintEvent(self, event: object) -> None:  # noqa: N802
+            p = QPainter(self)
+            p.fillRect(self.rect(), theme.CARD)
+            w = tag_width("膜电极")
+            paint_tag(p, QRectF(8, 33, w, TAG_H), self.name, theme.tag_style("膜电极", None))
+            p.end()
+
+    r = Row()
+    r.resize(200, 62)
+    qtbot.addWidget(r)
+
+    def clear() -> None:
+        r.name = ""
+
+    diff, top, bottom = gap_diff(r, QRectF(8, 33, 60, TAG_H), clear)
+    _check("行内标签", diff, top, bottom)
