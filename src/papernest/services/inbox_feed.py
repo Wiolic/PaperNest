@@ -4,7 +4,7 @@
 |---|---|
 | new | `triage` 未清除的 |
 | review | 审核队列里 open 的 |
-| hit | 最近一次查新运行里状态为 new 的候选 |
+| hit | 最近一次查新运行里状态为 new、且 DOI 现在不在库里的候选 |
 | want | 待下载清单里还没完成的（wanted / downloading / failed） |
 | error | 入库台账里 outcome=error 的文件 |
 """
@@ -41,6 +41,9 @@ class InboxEntry(BaseModel):
     when: str  # ISO 时间，供排序与显示相对时间
     tags: list[str] = Field(default_factory=list)
     sub_kind: str | None = None
+    # subtitle 里期刊与年份的原值（new/hit/want 有）：界面按词表换成简称再拼
+    journal: str | None = None
+    year: int | None = None
 
 
 class InboxCounts(BaseModel):
@@ -68,7 +71,14 @@ def _entries_new(ctx: ServiceContext) -> list[InboxEntry]:
         sub = " · ".join(x for x in (t.journal, str(t.year) if t.year else None) if x)
         out.append(
             InboxEntry(
-                kind="new", key=t.citekey, title=t.title, subtitle=sub, when=t.added_at, tags=t.tags
+                kind="new",
+                key=t.citekey,
+                title=t.title,
+                subtitle=sub,
+                when=t.added_at,
+                tags=t.tags,
+                journal=t.journal,
+                year=t.year,
             )
         )
     return out
@@ -98,6 +108,9 @@ def _entries_hit(ctx: ServiceContext) -> list[InboxEntry]:
     run = runs[0]
     out = []
     for h in ctx.state.discovery_hits_list(run.id, status="new"):
+        # 查新时比对过库，但之后才入库的文献（如从待下载入库）状态仍是 new：按 DOI 再比一次
+        if h.doi and ctx.index.find_by_doi(h.doi):
+            continue
         sub = " · ".join(x for x in (h.journal, str(h.year) if h.year else None) if x)
         out.append(
             InboxEntry(
@@ -105,6 +118,8 @@ def _entries_hit(ctx: ServiceContext) -> list[InboxEntry]:
                 key=f"{run.id}|{h.key}",
                 title=h.title or h.doi or h.key,
                 subtitle=sub,
+                journal=h.journal,
+                year=h.year,
                 when=h.publication_date or run.started_at,
                 sub_kind=h.category,
             )
@@ -122,6 +137,8 @@ def _entries_want(ctx: ServiceContext) -> list[InboxEntry]:
                 key=w.id,
                 title=w.title or w.doi or w.id,
                 subtitle=sub,
+                journal=w.journal,
+                year=w.year,
                 when=w.updated_at,
                 sub_kind="下载失败" if w.status == "failed" else None,
             )

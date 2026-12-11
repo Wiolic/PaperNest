@@ -190,3 +190,28 @@ def test_list_inbox_empty_and_hits_use_latest_run_only(small_lib_path: Path) -> 
     keys = [e.key for e in inbox_feed.list_inbox(ctx, {"hit"})]
     assert keys == [f"{new.id}|doi:10.1/n"]
     ctx.close()
+
+
+def test_list_inbox_hides_hits_ingested_after_the_run(small_lib_path: Path) -> None:
+    # 查新时还不在库、之后才入库的候选，状态仍是 new；收件里不再列出（10c 第 7 段验收发现）
+    ctx = ServiceContext.open(small_lib_path)
+    ctx.index.sync()
+    run = ctx.state.discovery_run_create("电催化", "incremental", None, None, {})
+    ctx.state.discovery_hits_put(
+        run.id,
+        [
+            DiscoveryHit(
+                run_id=run.id,
+                key="doi:10.1000/fix.0012",
+                doi="10.1000/FIX.0012",
+                title="已入库",
+                status="new",
+            ),
+            DiscoveryHit(
+                run_id=run.id, key="doi:10.1/new", doi="10.1/new", title="新的", status="new"
+            ),
+        ],
+    )
+    assert [e.title for e in inbox_feed.list_inbox(ctx, {"hit"})] == ["新的"]
+    assert inbox_feed.inbox_counts(ctx).by_kind["hit"] == 1
+    ctx.close()
