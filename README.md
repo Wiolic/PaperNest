@@ -15,22 +15,22 @@
 | 主题综述 | 按标签或关键词圈定篇目，LLM 起草；编辑时实时校验 `[[citekey]]`；导出 docx |
 | 查新与下载 | 按领域用 OpenAlex 扫期刊 × 时间窗 × 检索式；开放获取自动下载；订阅文献由你的浏览器（可配合 PaperNest 浏览器扩展）协助下载后自动接住入库 |
 | 导出 | BibTeX、RIS（EndNote 可导入）、xlsx、PDF 文件夹 |
-| 三个入口 | 网页界面（`papernest serve`）、命令行、MCP 服务（`papernest mcp`，供 Claude Code 等 agent 使用） |
+| 入口 | 桌面程序（`papernest gui`）、命令行、MCP 服务（`papernest mcp`，供 Claude Code 等 agent 使用）；REST API（`papernest serve`）供脚本与浏览器扩展 |
 
 PaperNest 不代管出版商账号密码，不规避人机验证；机构订阅文献只在你自己已登录的浏览器里下载。
 
 ## 安装与运行（开发版）
 
-需要 Python ≥ 3.11、[uv](https://docs.astral.sh/uv/)、Node.js（构建前端）。
+需要 Python ≥ 3.11、[uv](https://docs.astral.sh/uv/)。
 
 ```
 uv sync --all-extras --dev
-cd web && npm ci && npm run build && cd ..
-uv run papernest library init D:\path\to\my-library --name "我的文献库"
-uv run papernest --library D:\path\to\my-library serve
+uv run papernest gui
 ```
 
-`serve` 只监听本机 `127.0.0.1`，启动后自动打开浏览器；界面里"设置 → LLM 密钥"填入密钥（存系统凭据库，不写文件）。也可以设环境变量 `PAPERNEST_LIBRARY` 省去 `--library`。
+第一次打开没有库时，桌面程序会让你新建或打开一个文献库，并自动弹出"使用说明 → 快速上手"；之后启动直接打开上次用的库。在"设置 → LLM 密钥"填入密钥（存系统凭据库，不写文件）。任何页面按 `F1` 打开使用说明。
+
+命令行要指定库时用 `--library <路径>`，或设环境变量 `PAPERNEST_LIBRARY`，或 `papernest config set-library <路径>`。
 
 常用命令（每个子命令都有 `--help`；改库的命令先预览，加 `--apply` 才执行）：
 
@@ -47,7 +47,14 @@ uv run papernest mcp                       启动 MCP 服务（stdio）
 
 ## 界面
 
-左侧导航：总览、文献库、入库与审核、引文献、综述、查新与下载、Word（下一版本）、任务、设置。长任务都有进度条、可取消，可在"任务"页看日志。截图见 [`docs/screens/`](docs/screens/)（虚构样例库）。
+桌面程序（PySide6）：左侧栏是四个入口——文献、收件、写作、设置（`Ctrl+1`…`Ctrl+4`），下面是本页分类、任务卡与"使用说明"。
+
+- **文献**：搜索与筛选、标签管理、打星、研究笔记、插入到 Word。
+- **收件**：入库、待审核、查新、待下载、入库失败集中处理，可多选批量处理。
+- **写作**：在 Word 里插入并自动编号引用、引文献、主题综述。
+- **设置**：文献库（切换、新建）、密钥、课题说明、词表、库配置、浏览器扩展、维护、用量。
+
+长任务在后台跑，侧栏任务卡显示进度，点开可看日志、取消或续跑。截图见 [`docs/screens/`](docs/screens/)（虚构样例库）。旧的网页界面（`web/`）已被桌面程序取代，正在退役。
 
 ## 浏览器扩展（可选）
 
@@ -75,8 +82,7 @@ my-library/
 uv run pytest                      测试（全量同一时刻只跑一份）
 uv run ruff check . && uv run ruff format --check . && uv run pyright
 node --test extension/test
-cd web && npm run typecheck && npm test && npm run build
-cd web && npm run dev              前端开发服务器
+uv run python scripts/make_help_shots.py   重新生成使用说明配图（虚构样例库）
 ```
 
 开发约定见 [`CLAUDE.md`](CLAUDE.md)，各阶段规格在 [`docs/specs/`](docs/specs/)。
