@@ -18,7 +18,15 @@ from papernest.core.note_io import read_note
 from papernest.services.context import ServiceContext
 from papernest.services.word._lock import word_lock
 from papernest.services.word.csl import paper_to_csl
-from papernest.services.word.port import BIB_TAG, CITE_PREFIX, DocInfo, DocPort, WordPort
+from papernest.services.word.port import (
+    BIB_TAG,
+    CITE_PREFIX,
+    ControlRef,
+    DocInfo,
+    DocPort,
+    ParagraphText,
+    WordPort,
+)
 from papernest.services.word.refresh import (
     LibItem,
     LibraryView,
@@ -174,6 +182,14 @@ def _load_store(d: DocPort) -> tuple[DocStore, list[str]]:
 # ---- 刷新的执行 ----
 
 
+def _paragraphs_for(d: DocPort, controls: list[ControlRef]) -> list[ParagraphText]:
+    """刷新只看引用所在的段落：只取这几段，其余占空位，序号不变。
+
+    逐段读整篇在四千段的论文上要一分钟（10c 第 7 段验收实测），而状态与刷新都要走这里。"""
+    picked = d.paragraphs_at({c.para_index for c in controls if c.para_index >= 0})
+    return [picked.get(i) or ParagraphText(index=i, text="") for i in range(d.paragraph_count())]
+
+
 def _plan(
     ctx: ServiceContext,
     d: DocPort,
@@ -181,9 +197,10 @@ def _plan(
     style: str,
     make_cite_id: Callable[[], str] = new_cite_id,
 ) -> RefreshPlan:
+    controls = d.controls()
     return compute_refresh(
-        d.controls(),
-        d.paragraphs(),
+        controls,
+        _paragraphs_for(d, controls),
         store,
         _lib_view(ctx),
         style=style,

@@ -14,10 +14,9 @@
 
 from __future__ import annotations
 
-import bisect
 import gc
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any, TypeVar
 
@@ -242,6 +241,16 @@ def _items(coll: Any) -> list[Any]:
     return [coll.Item(i) for i in range(1, int(coll.Count) + 1)]
 
 
+def _paras(coll: Any) -> Iterator[Any]:
+    """整篇文档逐段走 First/Next（只用于 Document.Paragraphs：Range 上 Next 会走出范围）。
+    Paragraphs.Item(i) 在 Word 里每次从头数，长文档上是平方级
+    （10c 第 7 段验收时在一篇长论文上卡了几分钟），所以段落集合不用 _items。"""
+    p = coll.First
+    while p is not None:
+        yield p
+        p = p.Next()
+
+
 # ---- 线程 ----
 
 
@@ -354,13 +363,14 @@ class ComDoc:
                 return cc
         raise PaperNestError(ErrorCode.NOT_FOUND, f"没有控件 {handle}", {"handle": handle})
 
-    def _para_starts(self) -> list[int]:
-        # 段落序号一律由本枚举定义，paragraphs()/controls()/selection() 共用，保证一致
-        return [int(p.Range.Start) for p in _items(self._doc.Paragraphs)]
+    def _index_of(self, pos: int) -> int:
+        """主文位置所在段落的序号（与 paragraphs() 的枚举一致）。
 
-    @staticmethod
-    def _index_in(starts: list[int], pos: int) -> int:
-        return max(0, bisect.bisect_right(starts, pos) - 1)
+        取 [0, pos+1) 这段范围里的段落数：一次 COM 调用，Word 内部数得很快。逐段取起点
+        要每段三次往返，四千段的论文要十几秒（10c 第 7 段验收实测）。"""
+        end = int(self._doc.Content.End)
+        rng = self._doc.Range(0, max(1, min(pos + 1, end)))
+        return max(0, int(rng.Paragraphs.Count) - 1)
 
     def _paragraph(self, index: int) -> Any:
         if not 0 <= index < int(self._doc.Paragraphs.Count):
@@ -469,7 +479,6 @@ class ComDoc:
 
     def controls(self) -> list[ControlRef]:
         # 只列 Tag 以 papernest: 开头的控件（用户自己的控件与本软件无关）
-        starts = self._para_starts()
         main: list[tuple[int, ControlRef]] = []
         other: list[ControlRef] = []
         for cc, is_main in self._all_controls():
@@ -485,7 +494,7 @@ class ComDoc:
                     handle=handle,
                     tag=tag,
                     text=text,
-                    para_index=self._index_in(starts, start),
+                    para_index=self._index_of(start),
                     runs=runs,
                 )
                 main.append((start, ref))
@@ -499,56 +508,61 @@ class ComDoc:
         return [c for _, c in main] + other
 
     def paragraphs(self) -> list[ParagraphText]:
-        out: list[ParagraphText] = []
-        for i, p in enumerate(_items(self._doc.Paragraphs)):
-            rng = p.Range
-            p_start, p_end = int(rng.Start), int(rng.End)
-            ccs: list[tuple[int, int, Any]] = []
-            if int(rng.ContentControls.Count) > 0:
-                for cc in _items(rng.ContentControls):
-                    tag = str(cc.Tag or "")
-                    cs, ce = int(cc.Range.Start), int(cc.Range.End)
-                    # 控件起止标记各占一个位置；跨段落的控件（参考文献表）不算段内控件
-                    if (
-                        tag.startswith("papernest:")
-                        and tag != BIB_TAG
-                        and cs - 1 >= p_start
-                        and ce < p_end
-                    ):
-                        ccs.append((cs, ce, cc))
-            ccs.sort(key=lambda t: t[0])
-            handles: list[str] = []
-            if not ccs:
-                text = normalize_text(str(rng.Text))
-            else:
-                # 用 Range 把段落切成「控件外文字」与「控件」交替的片段，不做字符串偏移换算
-                parts: list[str] = []
-                pos = p_start
-                for cs, ce, cc in ccs:
-                    seg = rng.Duplicate
-                    seg.SetRange(pos, max(pos, cs - 1))
-                    parts.append(str(seg.Text))
-                    parts.append(OBJECT_MARK)
-                    handles.append(str(cc.ID))
-                    pos = ce + 1
+        return [self._para_text(i, p) for i, p in enumerate(_paras(self._doc.Paragraphs))]
+
+    def paragraph_count(self) -> int:
+        return int(self._doc.Paragraphs.Count)
+
+    def paragraphs_at(self, indices: Iterable[int]) -> dict[int, ParagraphText]:
+        # 只取有引用的那几段（刷新、状态用）；长文档逐段全读太慢
+        return {i: self._para_text(i, self._paragraph(i)) for i in sorted(set(indices))}
+
+    def _para_text(self, i: int, p: Any) -> ParagraphText:
+        rng = p.Range
+        p_start, p_end = int(rng.Start), int(rng.End)
+        ccs: list[tuple[int, int, Any]] = []
+        if int(rng.ContentControls.Count) > 0:
+            for cc in _items(rng.ContentControls):
+                tag = str(cc.Tag or "")
+                cs, ce = int(cc.Range.Start), int(cc.Range.End)
+                # 控件起止标记各占一个位置；跨段落的控件（参考文献表）不算段内控件
+                if (
+                    tag.startswith("papernest:")
+                    and tag != BIB_TAG
+                    and cs - 1 >= p_start
+                    and ce < p_end
+                ):
+                    ccs.append((cs, ce, cc))
+        ccs.sort(key=lambda t: t[0])
+        handles: list[str] = []
+        if not ccs:
+            text = normalize_text(str(rng.Text))
+        else:
+            # 用 Range 把段落切成「控件外文字」与「控件」交替的片段，不做字符串偏移换算
+            parts: list[str] = []
+            pos = p_start
+            for cs, ce, cc in ccs:
                 seg = rng.Duplicate
-                seg.SetRange(min(pos, p_end), p_end)
+                seg.SetRange(pos, max(pos, cs - 1))
                 parts.append(str(seg.Text))
-                text = normalize_text("".join(parts))
-            try:
-                style = str(p.Style.NameLocal)
-            except PaperNestError:
-                style = ""
-            out.append(
-                ParagraphText(
-                    index=i,
-                    text=text,
-                    controls=handles,
-                    style_name=style,
-                    in_table=bool(rng.Information(_WD_WITHIN_TABLE)),
-                )
-            )
-        return out
+                parts.append(OBJECT_MARK)
+                handles.append(str(cc.ID))
+                pos = ce + 1
+            seg = rng.Duplicate
+            seg.SetRange(min(pos, p_end), p_end)
+            parts.append(str(seg.Text))
+            text = normalize_text("".join(parts))
+        try:
+            style = str(p.Style.NameLocal)
+        except PaperNestError:
+            style = ""
+        return ParagraphText(
+            index=i,
+            text=text,
+            controls=handles,
+            style_name=style,
+            in_table=bool(rng.Information(_WD_WITHIN_TABLE)),
+        )
 
     def _selection(self) -> Any:
         # 必须取本文档窗口的 Selection：Application.Selection 是当前活动窗口的光标，
@@ -563,7 +577,7 @@ class ComDoc:
         pos = int(caret.Start)
         para_index = -1  # 光标在页眉、脚注等非主文流里时为 -1
         if int(caret.StoryType) == _WD_MAIN_STORY:
-            para_index = self._index_in(self._para_starts(), pos)
+            para_index = self._index_of(pos)
         in_control: str | None = None
         parent = caret.ParentContentControl
         if parent is not None and str(parent.Tag or "").startswith("papernest:"):
@@ -677,9 +691,12 @@ class ComDoc:
             cc.Range.Style = self._doc.Styles.Item(
                 _WD_STYLE_BIBLIOGRAPHY
             )  # 先段落样式，再逐段字符格式
+            # 第一段的段首是控件的起始标记，正文从 cc.Range.Start 开始；按段首算会整条左移一位
+            # （10c 第 7 段验收：第一条的斜体、粗体各少一个字）
+            body = int(cc.Range.Start)
             for entry, p in zip(clean, _items(cc.Range.Paragraphs), strict=False):
                 pr = p.Range
-                self._format(pr, int(pr.Start), entry)
+                self._format(pr, max(int(pr.Start), body), entry)
 
     # -- DocPort：数据部件 --
 

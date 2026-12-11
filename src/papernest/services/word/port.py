@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import AbstractContextManager
 from typing import Literal, Protocol
 
@@ -60,6 +61,8 @@ class DocPort(Protocol):
 
     def controls(self) -> list[ControlRef]: ...  # 文档顺序，含主文与其他文字流（含参考文献表控件）
     def paragraphs(self) -> list[ParagraphText]: ...  # 只主文
+    def paragraph_count(self) -> int: ...  # 主文段落数
+    def paragraphs_at(self, indices: Iterable[int]) -> dict[int, ParagraphText]: ...  # 只取这几段
     def selection(self) -> SelectionInfo: ...
     def insert_control_at_selection(self, tag: str, runs: Runs) -> str: ...  # 选区末尾
     def replace_control(self, handle: str, tag: str, runs: Runs) -> str: ...  # 增：原位换成新控件

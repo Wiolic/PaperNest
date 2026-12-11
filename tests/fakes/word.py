@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -317,6 +317,13 @@ class FakeDoc:
                     )
                 )
         return out
+
+    def paragraph_count(self) -> int:
+        return len(self.paragraphs())
+
+    def paragraphs_at(self, indices: Iterable[int]) -> dict[int, ParagraphText]:
+        paras = self.paragraphs()
+        return {i: paras[i] for i in set(indices) if 0 <= i < len(paras)}
 
     def _cursor_end(self) -> int:
         assert self._cur is not None
