@@ -50,10 +50,12 @@
 - **阶段 10c 第 2 段**（2026-12-11，架构档）：文献页只读部分——侧栏标签列表与"⋯"管理菜单（改名/合并/删除走预览，7 色换色，改名半途失败给"补完"）、搜索（含粘贴 DOI 定位）与筛选胶囊、全宽自绘表格（列宽可拖、点列头排序、记忆）、紧凑列表、详情弹出/固定/分隔条记忆/↑↓/Esc；千篇样例库滚动测试通过；截图 `docs/screens/10c-seg2-*.png`。见「阶段 10c 第 2 段」。
 - **阶段 10c 第 3 段**（2026-12-11，架构档）：裁决第 2 段待决 11 条（全部照准，规格 5.2 已写）；文献页编辑——可点击打星、标签 ×/"+ 标签"候选弹窗（快捷键 T）、研究笔记编辑（Ctrl+Enter/Esc、`## ` 降级警告）、按钮行与"更多"菜单、插入到 Word；新服务 `papers.reveal_paper`、`word.format_reference`；截图 `docs/screens/10c-seg3-*.png`。见「阶段 10c 第 3 段」。
 - **阶段 10c 第 4 段**（2026-12-11，架构档）：裁决第 3 段待决 6 条（规格 5.2 已写，第 3 条"任务结束即刷新"本段已做）；收件页 A——分类与计数、添加条（拖入 PDF / 选择文件走 `plan_ingest`，粘贴 DOI 进待下载、网址走网页入库，都先预览）、QListView 列表与 KindBadge、五类详情（新入库复用文献页详情与编辑、待审核按 kind 渲染并提交、查新、待下载与协助下载实时面板、入库失败重试/移到回收区）、查新三个对话框；新服务 `services/inbox_errors.py`；截图 `docs/screens/10c-seg4-*.png`。见「阶段 10c 第 4 段」。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 5 段（写作页）**。
+- **阶段 10c 第 5 段**（2026-12-11，架构档指挥执行子代理）：裁决第 4 段待决 8 条（均照准，规格 5.3 已写），写规格 5.4"第 5 段的实现约定"；写作页三块——Word（连接状态与文档切换、状态四格与提醒、本文参考文献与定位、检索插入、换样式存 QSettings、刷新、移表、自动建议对话框、纯文本副本、旧文档升级）、引文献（论点卡与候选、复制 Markdown、插入所选）、综述（主题列表、编辑与预览、citekey 高亮与缺失、保存看 diff、新建与 LLM 起草、导出 docx）；文献页"复制引用"改用写作页所选样式；新服务 `word.document_references`、`word.select_citation`（端口 `select_control`）；截图 `docs/screens/10c-seg5-*.png`。见「阶段 10c 第 5 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 6 段（设置页）**。
 
 ## 待用户决定
 
+- **综述"让 LLM 重写这一节"**（设计稿有、规格 09/10c 未定服务）：第 5 段没做，只做了"LLM 起草"整篇。要不要做、按哪一节为单位、改写结果怎么并回（覆盖/对比后采纳），待用户定。
 - ~~**阶段 10c 前端重做的方向**~~：**已定（2026-12-11）**。与用户过了 10 轮设计稿：改用 PySide6 原生桌面界面（不用网页套壳、不选 UI 组件库），文献页定稿 B、收件页 A、写作页与设置页、logo 与启动画面、署名"Developed by Eggy"。规格 `docs/specs/10c-frontend-redo.md`，设计稿 `docs/screens/10c-*.html`。10b 第 3 段裁决第 7 条（"有 PDF"口径）一并定：网页条目不算有 PDF（规格第 2.5 节）。
 - ~~**界面字体**~~：**已定（2026-12-11）**，看过字体比较页后选方案 B：拉丁全用 Inter（等宽数字），Unbounded 只用于 "PaperNest" 字标，中文用系统雅黑；研究笔记换霞鹜文楷暂不做。另定**界面不画上下标**（RuO2 平排，免得行距不齐）。字体已从 google/fonts 下载并切成静态字重，规格 3.1 已改。
 - ~~新文献库放在哪~~：已在 `D:\Dev\papernest-library`（阶段 3 执行时定）。
@@ -91,6 +93,45 @@
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
 
+### 阶段 10c 第 5 段（架构档指挥执行子代理，2026-12-11）
+
+**第 4 段待决裁决**（规格 5.3 末尾"第 4 段留下的 8 条"）：8 条均照准。规格 5.4 末尾写了"第 5 段的实现约定"（结构、样式记忆、Word 块、自动建议、纯文本副本/升级、引文献、综述、写操作、测试）。
+
+**做了什么**（规格 5.4；09 第 6.5、6.6 节与 10 第 11 节在新界面可用）：
+
+- 服务：`services/word` 加 `DocReference`、`document_references(ctx, doc)`（按主文首次出现排序、出现次数、numeric 样式给编号，库里已删的取文档快照并标 `in_library=False`）、`select_citation(ctx, doc, citekey)`（选中首次出现的引用并滚到可见）；`DocPort.select_control`、`ComDoc.select_control`、`FakeDoc.select_control`。单测 `tests/unit/test_word_doc_refs.py` 4 项。
+- `writing_data.py`（无 Qt）：离线原因文字、`load_word` 快照、状态提醒、检索（DOI/文本/精确 citekey 置顶）、最近引文献、`default_picks`、`cite_markdown`。
+- `widgets/writing.py`：`SideRows`、`StatCell`、`VerdictBadge`、`SelectButton`（文档点灰/绿表示连接）、`ItemRow`；图标 `word`/`cite`/`topic`。
+- `pages/writing.py`：`WritingPage` 侧栏三分类 + 各块侧栏附加区，记住所在块；`WritingPanel` 基类（工作线程、错误、提示、钩子）；`Page.can_leave`，主窗口换页与关窗前问综述未保存。窗口重新激活时 Word 块重读。
+- `pages/writing_word.py`：Word 块（Word COM 只走单线程 `word_pool`，10 秒定时重读、进行中跳过）；`dialogs/autocite.py`：自动建议（估算→确认→任务；轮询；默认勾选；未定位/已有引用/不需引用灰显；插入后列未定位句子）。
+- `pages/writing_cite.py`：引文献（拆成论点/整段当一个论点、顶刊、候选上限、标签、关键词；超阈值先确认；侧栏"最近"重开结果；标题点开文献页；插入所选合成一处引用，>20 篇提示）。
+- `pages/writing_topics.py` + `dialogs/topic_dialogs.py`（执行子代理）：综述（侧栏主题与"新建"；左编辑右预览；500ms 校验、`[[citekey]]` 蓝底/缺失红底；状态条缺失链接跳到首次出现；保存 `plan_save_topic`→看 diff→`apply_save_topic`；新建/LLM 起草先看命中预览；起草任务结束载入；导出 docx）。
+- `pages/paper_actions.py`：复制引用用 QSettings `writing/style`，不在可用样式里时回退库默认。
+- 测试：`test_writing_word.py` 14、`test_writing_cite.py` 8、`test_writing_topics.py` 19；居中测试新增 29 项（侧栏行、状态格、判断色块、下拉、条目行），全过。Word 一律 FakeWord。
+- 截图：`tools/gui_screens.py --seg 5` → `docs/screens/10c-seg5-{word,word-offline,autocite,cite,topic}.png`。
+
+**按最保守做法定的**（待架构档决定）：
+
+1. 判断 `unclear` 显示"不确定"（黄），`contradict` 显示"相反"（红）。
+2. 引文献"复制为 Markdown"用界面自己的 `cite_markdown`（论点 + 勾选的 citekey 与理由），没有复用 `format_cite_text`。
+3. 引文献"插入所选到 Word"把所有论点勾选的文献合成**一处**引用插在光标处，不按论点分处。
+4. 引文献默认"拆成论点"。
+5. `select_citation` 的 COM 实现（`Range.Select` + `ScrollIntoView` + 激活 Word）只在替身上测过，需本机 Word 补验。
+6. `document_references` 不做 DOI 修复，库里没有的只读文档快照。
+7. 综述 `can_leave` 选"保存"时启动保存并留在原页（保存要先看 diff，不能同步返回），保存完不自动离开；切主题时选"保存"会在保存后打开目标主题。
+8. 综述导出 docx：未保存过的主题只提示先保存；有未保存修改时导出的是已保存版本；导出后只提示路径。
+9. 综述状态条缺失 citekey 最多列 8 个。
+10. 设计稿"让 LLM 重写这一节"未做，记"待用户决定"。
+
+**踩的坑**：
+
+- 子行控件 `setParent(None)` 会让还在排队的信号打到已删对象：改 `removeWidget` + `hide` + `deleteLater`，异步回调里先 `shiboken6.isValid`。
+- 引文献默认勾选曾按候选全局下标算，跨论点串号：改按论点下标。
+- `state.job_update` 不能 queued 直接到 succeeded，测试造任务要先 running。
+- `test_gui_static.test_no_secrets_in_qsettings` 按 `setValue` 第一个参数的**源码文字**查 key/token 等字样，常量名叫 `STYLE_KEY` 也会误报：QSettings 键常量一律叫 `*_PREF`。
+- pytest-qt 收尾关窗会走 `can_leave`，综述 dirty 时真对话框会卡死测试：夹具默认把 `ask_unsaved` 换成 "discard"。
+- 本段提交时 pytest 全过（GUI+集成 1369、单元 2030，1 跳过），pyright 无报错；`ruff check .` 只剩 `refresh.py:125` 的 E501（另一对话未提交的文件，未碰）；另一对话的未提交修改未纳入本段提交。
+
 ### 阶段 10c 第 4 段（架构档，2026-12-11）
 
 **第 3 段待决裁决**（规格 5.2 末尾"第 3 段留下的 6 条"）：1 复制引用仍用 `default_style`，第 5 段改为写作页所选样式（QSettings）；2 资源管理器只开文件夹，照准；3 任务从有到无时各页刷新——本段已做（`MainWindow._on_jobs` → `after_jobs`：收件计数、文献页 `refresh_after_jobs`（重读列表与当前详情、保持滚动）、收件页重读）；4–6 照准。规格 5.3 写了第 4 段的实现约定。
@@ -106,7 +147,7 @@
 - 测试：`tests/gui/test_inbox_page.py` 22 项（三种状态、分类计数、通过跳下一条与 triage 落库、稍后、一类做完占位、重复审核提交（decided_by=user:gui）、元数据表单年份校验、服务错误就地显示、查新打开/忽略/加入待下载、协助下载走 plan 与提交参数、实时面板随任务出现消失、拖入 PDF 走 plan 且库外文件不动、取消不提交、粘贴 DOI 进待下载、无法识别的粘贴、源文件不在时重试变灰）。居中测试新增 32 项（色块 7、分类行 12、添加条 2、操作条按钮 7、决定项 4），共 94 项全过。
 - 截图：`tools/gui_screens.py --seg 4` → `docs/screens/10c-seg4-{new,review-dup,review-meta,hit,want,error,category}.png`；样例库 `add_inbox_sample` 放虚构的收件数据（监视目录写成虚构的 `D:/样例/下载`）。
 
-**设计稿/规格没写到、按最保守做法定的**（待架构档决定）：
+**设计稿/规格没写到、按最保守做法定的**（第 5 段已裁决，均照准）：
 
 1. 粘贴 DOI 进**待下载**（`wanted_from_dois`，先查 Crossref），不直接入库：没有 PDF 的 DOI 只能先下载。设计稿只写"粘贴 DOI"。
 2. 查新"⋯"菜单：悬停"查新"行时出现，右键也弹；菜单项新查新 / 运行历史 / 导出最近一次 xlsx。
