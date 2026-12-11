@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -72,6 +73,7 @@ class FlowLayout(QLayout):
 
     def addItem(self, item: QLayoutItem) -> None:  # noqa: N802
         self._items.append(item)
+        self.invalidate()  # 尺寸没变时 Qt 不会重排，新加的控件会叠在 (0,0)
 
     def count(self) -> int:
         return len(self._items)
@@ -125,6 +127,7 @@ class FlowLayout(QLayout):
             w = it.widget()
             if w is not None:
                 w.deleteLater()
+        self.invalidate()
 
 
 class _Band(QWidget):
@@ -500,10 +503,12 @@ class DetailPanel(QWidget):
     note_save = Signal(str)
     action = Signal(str)  # pdf | si | copy | word | more
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, tools: bool = True) -> None:
         super().__init__(parent)
         self.citekey: str | None = None
         self.data: DetailData | None = None
+        # 标签行最前面的色块（收件页放"新入库"）：每次重排标签时调用，返回新控件
+        self.lead: Callable[[], list[QWidget]] | None = None
         self._tags: list[str] = []
         self._add_chip: AddTagChip | None = None
         self._styler: theme.TagStyleLookup = theme.tag_styler({})
@@ -532,7 +537,7 @@ class DetailPanel(QWidget):
         self.tag_holder = QWidget()
         self.tag_holder.setStyleSheet("background: transparent;")
         self.tag_flow = FlowLayout(self.tag_holder)
-        self.tag_flow.setContentsMargins(0, 0, 96, 0)  # 右上角是固定与 ×
+        self.tag_flow.setContentsMargins(0, 0, 96 if tools else 0, 0)  # 右上角是固定与 ×
         band.addWidget(self.tag_holder)
         self.title = _wrap_label(
             theme.font(theme.FS_DETAIL_TITLE, weight=QFont.Weight.DemiBold), theme.INK
@@ -599,6 +604,8 @@ class DetailPanel(QWidget):
         self.close_btn = ToolChip("×", square=True, parent=self)
         self.close_btn.setToolTip("收起（Esc）")
         self.close_btn.clicked.connect(self.close_requested)
+        self.pin.setVisible(tools)
+        self.close_btn.setVisible(tools)
         self._place_tools()
 
     # ---- 右上角 ----
@@ -657,6 +664,8 @@ class DetailPanel(QWidget):
         self._tags = list(tags)
         on = self.add_chip.is_on() if self._add_chip is not None else False
         self.tag_flow.clear()
+        for w in self.lead() if self.lead is not None else []:
+            self.tag_flow.addWidget(w)
         for t in tags:
             chip = TagChip(t, self._styler(t), removable=True)
             chip.removed.connect(self.tag_removed)

@@ -27,7 +27,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPaintEvent, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QApplication,
     QHBoxLayout,
     QLineEdit,
     QMenu,
@@ -41,7 +40,6 @@ from PySide6.QtWidgets import (
 
 from papernest.core.errors import PaperNestError
 from papernest.interfaces.gui import theme
-from papernest.interfaces.gui.dialogs.tag_picker import TagPicker
 from papernest.interfaces.gui.dialogs.tags import NameDialog, PlanDialog, TagMenu, menu_stylesheet
 from papernest.interfaces.gui.library_data import (
     DetailData,
@@ -53,7 +51,7 @@ from papernest.interfaces.gui.library_data import (
     load_rows,
     load_tags,
 )
-from papernest.interfaces.gui.pages.base import Page
+from papernest.interfaces.gui.pages.paper_actions import PaperDetailPage
 from papernest.interfaces.gui.widgets.chips import FilterChip
 from papernest.interfaces.gui.widgets.common import LinkLine, TextLine
 from papernest.interfaces.gui.widgets.detail import DetailPanel
@@ -66,18 +64,8 @@ from papernest.interfaces.gui.widgets.paper_list import (
     SkeletonRows,
 )
 from papernest.interfaces.gui.widgets.tag_list import TagListView
-from papernest.interfaces.gui.worker import run_in_thread, serial_pool
-from papernest.services import maintenance, papers, tag_manage, word
-from papernest.services.knowledge_ops import RegenPreview, preview_regenerate
-from papernest.services.maintenance import DeletePlan, DeleteResult
-from papernest.services.paper_edit import (
-    PaperEdit,
-    PaperEditResult,
-    apply_edit_paper,
-    plan_edit_paper,
-)
-from papernest.services.papers import PaperSelection
-from papernest.services.regenerate import RegenParams
+from papernest.services import tag_manage
+from papernest.services.maintenance import DeleteResult
 from papernest.services.tag_manage import TagPlan, TagResult
 
 SLIDE_MS = 150
@@ -144,7 +132,7 @@ def _year_range(offset: int | None, today: date | None = None) -> tuple[int | No
     return y - offset, None
 
 
-class LibraryPage(Page):
+class LibraryPage(PaperDetailPage):
     key = "library"
     title = "文献"
     side_heading = "标签"
@@ -164,12 +152,6 @@ class LibraryPage(Page):
         self._restoring = False
         self.loading = False
         self.error: str | None = None
-        self._edit_pool = serial_pool(self)  # 单篇编辑按点击顺序落盘
-        self._word_pool = serial_pool(self)  # Word 的 COM 调用只在这一条线程上
-        self.pending_edits = 0
-        self._refresh_after_edit = False
-        self._tags_dirty = False
-        self.picker: TagPicker | None = None
 
         # 不用基类的标题行：标题与搜索框在同一行，详情要贴着卡片右边
         self.title_line.setVisible(False)
@@ -270,12 +252,7 @@ class LibraryPage(Page):
         sel.currentChanged.connect(self._compact_current)
         self.detail.close_requested.connect(self.close_detail)
         self.detail.pin_toggled.connect(self._pin_toggled)
-        self.detail.paper_link.connect(self.locate)
-        self.detail.rating_changed.connect(self.set_rating)
-        self.detail.tag_removed.connect(self.remove_tag)
-        self.detail.add_tag_clicked.connect(self.open_tag_picker)
-        self.detail.note_save.connect(self.save_note)
-        self.detail.action.connect(self.do_action)
+        self.connect_detail()
         self.splitter.splitterMoved.connect(lambda *_: self._save_detail_width())
 
         esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
@@ -354,19 +331,36 @@ class LibraryPage(Page):
         if session is not None:
             self.reload()
 
-    def report_error(self, e: BaseException) -> None:
-        w = self.window()
-        show = getattr(w, "show_error", None)
-        if callable(show):
-            show(e)
+    # ---- 共用详情的钩子 ----
 
-    def _run(
-        self,
-        fn: Callable[[], Any],
-        done: Callable[[Any], None],
-        error: Callable[[BaseException], None] | None = None,
-    ) -> None:
-        run_in_thread(fn, done, error or self.report_error)
+    def detail_is_open(self) -> bool:
+        return self.detail_open
+
+    def tag_infos(self) -> list[TagInfo]:
+        return self.tag_list.tag_model.tags()
+
+    def tag_lookup(self) -> theme.TagStyleLookup:
+        return self.tag_list.tag_model.styler
+
+    def after_edits(self, citekey: str, tags_dirty: bool) -> None:
+        if tags_dirty:
+            self.reload_tags()
+        self.reload_list()
+        if self.detail_open and self.detail.citekey == citekey:
+            self.load_detail(citekey, keep_scroll=True)
+
+    def after_trash(self, res: DeleteResult) -> None:
+        self.detail.set_pinned(False)
+        self.close_detail()
+        self.reload()
+
+    def refresh_after_jobs(self) -> None:
+        """任务刚结束（重新生成、入库…）：重读列表与当前详情，保持滚动位置。"""
+        if self.session is None:
+            return
+        self.reload()
+        if self.detail_open and self.detail.citekey:
+            self.load_detail(self.detail.citekey, keep_scroll=True)
 
     # ---- 读库 ----
 
@@ -719,345 +713,6 @@ class LibraryPage(Page):
             return
         if self.detail_open and not self.detail.is_pinned():
             self.close_detail()
-
-    # ---- 编辑：打星、标签、研究笔记（第 3 段） ----
-
-    def edit_paper(
-        self,
-        citekey: str,
-        edit: PaperEdit,
-        *,
-        on_done: Callable[[PaperEditResult], None] | None = None,
-        on_fail: Callable[[BaseException], None] | None = None,
-    ) -> None:
-        """排进串行队列：先 plan，有改动才 apply。队列空了再统一刷新列表、侧栏与详情。"""
-        if self.session is None:
-            return
-        ctx = self.session.ctx
-
-        def work() -> PaperEditResult:
-            plan = plan_edit_paper(ctx, citekey, edit)
-            if not plan.changed:
-                return PaperEditResult(
-                    citekey=citekey, changed=[], new_tags=[], warnings=plan.warnings
-                )
-            return apply_edit_paper(ctx, citekey, edit)
-
-        def done(res: object) -> None:
-            assert isinstance(res, PaperEditResult)
-            self.pending_edits -= 1
-            if res.changed:
-                self._refresh_after_edit = True
-                if "tags" in res.changed:
-                    self._tags_dirty = True
-            if on_done is not None:
-                on_done(res)
-            self._maybe_refresh(citekey)
-
-        def fail(e: BaseException) -> None:
-            self.pending_edits -= 1
-            self._refresh_after_edit = True  # 重读，撤掉乐观更新
-            self.report_error(e)
-            if on_fail is not None:
-                on_fail(e)
-            self._maybe_refresh(citekey)
-
-        self.pending_edits += 1
-        run_in_thread(work, done, fail, pool=self._edit_pool)
-
-    def _maybe_refresh(self, citekey: str) -> None:
-        if self.pending_edits > 0 or not self._refresh_after_edit:
-            return
-        self._refresh_after_edit = False
-        if self._tags_dirty:
-            self._tags_dirty = False
-            self.reload_tags()
-        self.reload_list()
-        if self.detail_open and self.detail.citekey == citekey:
-            self.load_detail(citekey, keep_scroll=True)
-
-    def edits_idle(self) -> bool:
-        return self.pending_edits == 0
-
-    def set_rating(self, n: int) -> None:
-        ck = self.detail.citekey
-        if ck:
-            self.edit_paper(ck, PaperEdit(rating=n))
-
-    def set_tags(self, tags: list[str]) -> None:
-        ck = self.detail.citekey
-        if not ck:
-            return
-        self.detail.set_tags(tags)
-        self.edit_paper(ck, PaperEdit(tags=list(tags)))
-
-    def add_tag(self, name: str) -> None:
-        name = name.strip()
-        cur = self.detail.tags()
-        if name and name.casefold() not in {t.casefold() for t in cur}:
-            self.set_tags([*cur, name])
-
-    def remove_tag(self, name: str) -> None:
-        cur = self.detail.tags()
-        if name in cur:
-            self.set_tags([t for t in cur if t != name])
-
-    def remove_last_tag(self) -> None:
-        cur = self.detail.tags()
-        if cur:
-            self.set_tags(cur[:-1])
-
-    def open_tag_picker(self) -> None:
-        if not self.detail_open or self.detail.data is None or self.detail.note.is_editing():
-            return
-        if self.picker is not None:
-            self.picker.edit.setFocus()
-            return
-        styler = self.tag_list.tag_model.styler
-        picker = TagPicker(self.tag_list.tag_model.tags(), styler, self.detail.tags(), self)
-        picker.add.connect(self.add_tag)
-        picker.remove_last.connect(self.remove_last_tag)
-        picker.closed.connect(self._picker_closed)
-        self.picker = picker
-        chip = self.detail.add_chip
-        chip.set_on(True)
-        picker.popup_at(chip.mapToGlobal(QPoint(0, chip.height() + 4)))
-
-    def _picker_closed(self) -> None:
-        self.picker = None
-        if self.detail._add_chip is not None:
-            self.detail.add_chip.set_on(False)
-
-    def save_note(self, text: str) -> None:
-        ck = self.detail.citekey
-        if not ck:
-            return
-        note = self.detail.note
-
-        def ok(res: PaperEditResult) -> None:
-            if self.detail.citekey == ck:
-                note.save_finished(True)
-                note.show_warnings(res.warnings)
-
-        def bad(_e: BaseException) -> None:
-            if self.detail.citekey == ck:
-                note.save_finished(False)
-
-        self.edit_paper(ck, PaperEdit(research_note=text), on_done=ok, on_fail=bad)
-
-    def _leave_note(self) -> None:
-        """离开正在编辑的研究笔记：有改动先问"保存 / 放弃"。"""
-        note = self.detail.note
-        if not note.is_editing():
-            return
-        ck = self.detail.citekey
-        if note.is_dirty() and ck and self.ask_save_note():
-            self.edit_paper(ck, PaperEdit(research_note=note.editor_text()))
-        note.reset()
-
-    def ask_save_note(self) -> bool:
-        """研究笔记有未保存的修改：返回 True 保存、False 放弃。测试里替换。"""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("研究笔记")
-        box.setText("研究笔记有未保存的修改。")
-        save = box.addButton("保存", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("放弃", QMessageBox.ButtonRole.DestructiveRole)
-        box.setDefaultButton(save)
-        box.exec()
-        return box.clickedButton() is save
-
-    # ---- 按钮行与"更多" ----
-
-    def notify(self, text: str) -> None:
-        w = self.window()
-        show = getattr(w, "show_notice", None)
-        if callable(show):
-            show(text)
-
-    def do_action(self, key: str) -> None:
-        ck = self.detail.citekey
-        if not ck or self.session is None:
-            return
-        ctx = self.session.ctx
-        d = self.detail.data
-        if key == "pdf":
-            self._run(lambda: papers.open_file(ctx, ck, "pdf"), lambda _r: None)
-        elif key == "si":
-            if d is not None and d.si_count > 1:
-                self._si_menu(ck, d.si_names)
-            else:
-                self.open_si(ck, 1)
-        elif key == "copy":
-            self.copy_text(ck)
-            self.detail.btn_copy.flash("已复制")
-        elif key == "word":
-            self.insert_to_word(ck)
-        elif key == "more":
-            menu = self.build_more_menu(ck)
-            menu.exec(self.more_menu_pos(menu))
-
-    def more_menu_pos(self, menu: QMenu) -> QPoint:
-        """"更多"在详情右上方：菜单右边与按钮右边对齐，免得伸出窗口。"""
-        b = self.detail.btn_more
-        return b.mapToGlobal(QPoint(b.width() - menu.sizeHint().width(), b.height() + 4))
-
-    def open_si(self, citekey: str, n: int) -> None:
-        if self.session is None:
-            return
-        ctx = self.session.ctx
-        self._run(lambda: papers.open_file(ctx, citekey, "si", n), lambda _r: None)
-
-    def _si_menu(self, citekey: str, names: list[str]) -> None:
-        menu = QMenu(self)
-        menu.setStyleSheet(menu_stylesheet())
-        for i, name in enumerate(names, 1):
-            menu.addAction(name).triggered.connect(lambda _c=False, n=i: self.open_si(citekey, n))
-        b = self.detail.btn_si
-        menu.exec(b.mapToGlobal(QPoint(0, b.height() + 4)))
-
-    def copy_text(self, text: str) -> None:
-        QApplication.clipboard().setText(text)
-
-    def insert_to_word(self, citekey: str) -> None:
-        if self.session is None:
-            return
-        ctx = self.session.ctx
-
-        def done(res: object) -> None:
-            assert isinstance(res, word.InsertResult)
-            self.detail.btn_word.flash("已插入")
-            if res.refresh.warnings:
-                self.notify("；".join(res.refresh.warnings))
-
-        run_in_thread(
-            lambda: word.insert_citation(ctx, None, [citekey], merge_adjacent=True),
-            done,
-            self.report_error,
-            pool=self._word_pool,
-        )
-
-    def build_more_menu(self, citekey: str) -> QMenu:
-        menu = QMenu(self)
-        menu.setStyleSheet(menu_stylesheet())
-        menu.addAction("在资源管理器中显示").triggered.connect(lambda: self.reveal(citekey))
-        menu.addAction("复制引用").triggered.connect(lambda: self.copy_reference(citekey))
-        menu.addAction("重新生成笔记…").triggered.connect(lambda: self.regenerate(citekey))
-        related = self.detail.data.related if self.detail.data is not None else []
-        sub = menu.addMenu("相关文献")
-        sub.setStyleSheet(menu_stylesheet())
-        for ck in related:
-            sub.addAction(ck).triggered.connect(lambda _c=False, k=ck: self.locate(k))
-        sub.setEnabled(bool(related))
-        if not related:
-            sub.setTitle("相关文献（无）")
-        menu.addSeparator()
-        menu.addAction("移到回收区…").triggered.connect(lambda: self.trash(citekey))
-        return menu
-
-    def reveal(self, citekey: str) -> None:
-        if self.session is None:
-            return
-        ctx = self.session.ctx
-        self._run(lambda: papers.reveal_paper(ctx, citekey), lambda _r: None)
-
-    def copy_reference(self, citekey: str) -> None:
-        if self.session is None:
-            return
-        ctx = self.session.ctx
-
-        def done(text: object) -> None:
-            assert isinstance(text, str)
-            self.copy_text(text)
-            self.detail.btn_more.flash("已复制引用")
-
-        self._run(lambda: word.format_reference(ctx, citekey), done)
-
-    def regenerate(self, citekey: str) -> None:
-        if self.session is None:
-            return
-        session = self.session
-        ctx = session.ctx
-        params = RegenParams(
-            selection=PaperSelection(citekeys=[citekey]), include_read=True, force=True, limit=1
-        )
-
-        def planned(prev: object) -> None:
-            assert isinstance(prev, RegenPreview)
-            if not prev.plan.targets:
-                why = "；".join(s.detail or s.reason for s in prev.plan.skipped) or "没有可用的正文"
-                self.notify(f"不能重新生成：{why}")
-                return
-            if not self.confirm_regenerate(citekey, prev):
-                return
-            payload = params.model_dump(mode="json")
-            self._run(
-                lambda: session.runner.submit("regenerate", payload),
-                lambda _id: self.notify("已开始重新生成笔记，进度见左下角任务卡"),
-            )
-
-        self._run(lambda: preview_regenerate(ctx, params), planned)
-
-    def confirm_regenerate(self, citekey: str, prev: RegenPreview) -> bool:
-        """预览后确认；测试里替换。"""
-        t = prev.plan.targets[0]
-        src = "已有的正文缓存" if t.text_source == "text" else "从 PDF 重新抽正文"
-        notes = [
-            f"预计调用 LLM {prev.estimated_calls} 次；正文来源：{src}。",
-            "研究笔记、星级与标签会保留；其余小节按新结果覆盖。",
-        ]
-        if prev.notice:
-            notes.append(prev.notice)
-        dlg = PlanDialog(
-            "重新生成笔记",
-            f"重新生成「{citekey}」的笔记？",
-            [],
-            1,
-            ok_text="开始",
-            notes=notes,
-            parent=self,
-        )
-        return dlg.exec() == PlanDialog.DialogCode.Accepted
-
-    def trash(self, citekey: str) -> None:
-        if self.session is None:
-            return
-        ctx = self.session.ctx
-
-        def planned(plan: object) -> None:
-            assert isinstance(plan, DeletePlan)
-            if not self.confirm_trash(plan):
-                return
-            self._run(lambda: maintenance.apply_delete(ctx, plan, confirm=True), self._trashed)
-
-        self._run(lambda: maintenance.plan_delete(ctx, [citekey]), planned)
-
-    def confirm_trash(self, plan: DeletePlan) -> bool:
-        """预览后确认；测试里替换。"""
-        files = [f for it in plan.items for f in it.files]
-        notes = ["移到库里的回收区，可在设置 → 维护里恢复。"]
-        if plan.related_edits:
-            notes.append(f"另有 {len(plan.related_edits)} 篇笔记的相关文献里会去掉它。")
-        for ck, refs in plan.topic_refs.items():
-            notes.append(f"{ck} 仍被 {len(refs)} 个综述文件引用（不改动）。")
-        dlg = PlanDialog(
-            "移到回收区",
-            f"把「{plan.citekeys[0]}」移到回收区，共 {len(files)} 个文件。",
-            files,
-            len(files),
-            ok_text="移到回收区",
-            danger=True,
-            notes=notes,
-            parent=self,
-        )
-        return dlg.exec() == PlanDialog.DialogCode.Accepted
-
-    def _trashed(self, res: object) -> None:
-        assert isinstance(res, DeleteResult)
-        self.detail.set_pinned(False)
-        self.close_detail()
-        self.reload()
-        self.notify(f"已移到回收区：{'、'.join(res.deleted)}")
 
     # ---- 标签管理 ----
 

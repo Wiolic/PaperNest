@@ -344,3 +344,187 @@ def _write(lib: Path, note: Note, pdf: bool) -> None:
     (lib / "notes" / f"{ck}.md").write_bytes(dump_note(note).encode("utf-8"))
     if pdf:
         (lib / "papers" / f"{ck}.pdf").write_bytes(b"%PDF-1.4\n% sample\n")
+
+
+# ---- 收件（第 4 段）：五种 kind 各几条，全部虚构 ----
+
+DUP_FILE = "ruox_strain_final.pdf"
+SCAN_FILE = "scan_0347.pdf"
+SI_FILE = "si_appendix_unknown.pdf"
+ERROR_FILE = "poster_abstract_2024.pdf"
+
+
+def _resolved(title: str, journal: str | None, year: int | None, doi: str | None) -> dict:  # type: ignore[type-arg]
+    return {
+        "title": title,
+        "authors": ["Park J.", "Meier L."],
+        "year": year,
+        "journal": journal,
+        "doi": doi,
+        "source": "llm",
+        "doi_status": "none",
+    }
+
+
+def _payload(
+    lib: Path, name: str, data: bytes, message: str, resolved: dict | None, **extra: object
+) -> dict:  # type: ignore[type-arg]
+    from papernest.core.library import sha256_file
+
+    p = lib / "inbox" / name
+    p.parent.mkdir(exist_ok=True)
+    p.write_bytes(data)
+    out: dict = {  # type: ignore[type-arg]
+        "source": {"path": str(p), "sha256": sha256_file(p), "original_name": name},
+        "job_id": None,
+        "extract_ref": None,
+        "resolved": resolved,
+        "si": [],
+        "message": message,
+    }
+    out.update(extra)
+    return out
+
+
+def add_inbox_sample(lib: Path) -> dict[str, str]:
+    """往样例库里放收件数据：新入库 3、待审核 3、查新 2、待下载 2、入库失败 1。
+
+    返回几个键（审核 id、待下载 id、失败 sha256）供测试用。
+    """
+    from papernest.core.library import sha256_file
+    from papernest.core.state import DiscoveryHit
+    from papernest.services.context import ServiceContext
+
+    toml = lib / "papernest.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace(
+            "[acquire]\n", '[acquire]\nwatch_dir = "D:/样例/下载"\n', 1
+        ),
+        encoding="utf-8",
+    )
+    ctx = ServiceContext.open(lib, adapters="none")
+    try:
+        st = ctx.state
+        keys: dict[str, str] = {}
+        # 待审核（较早）
+        dup = st.review_add(
+            "duplicate",
+            _payload(
+                lib,
+                DUP_FILE,
+                b"%PDF-1.4 dup (fictional)",
+                "DOI 相同、标题相似，请确认是否重复。",
+                _resolved(
+                    FEATURED[3][1], FEATURED[3][2], FEATURED[3][3], "10.0000/fict.2025.01844"
+                ),
+                match=FEATURED[3][0],
+                similarity=0.94,
+                layer="title",
+            ),
+        )
+        meta = st.review_add(
+            "metadata_missing",
+            _payload(
+                lib,
+                SCAN_FILE,
+                b"%PDF-1.4 scan (fictional)",
+                "元数据缺失（期刊），请补充或接受 unknown。",
+                _resolved("Ionic liquid modifiers for copper CO2 electrolysis", None, 2025, None),
+                reason="journal",
+                current={"year": 2025, "journal": None},
+            ),
+        )
+        si = st.review_add(
+            "si_pairing",
+            _payload(
+                lib,
+                SI_FILE,
+                b"%PDF-1.4 si (fictional)",
+                "像是某篇的 SI，但没有足够把握自动挂上。",
+                None,
+                reason="low_score",
+                candidates=[[FEATURED[1][0], 0.82], [FEATURED[2][0], 0.41]],
+            ),
+        )
+        keys.update(dup=dup.id, meta=meta.id, si=si.id)
+        # 查新
+        run = st.discovery_run_create("析氧", "incremental", "2025-01-01", None, {})
+        st.discovery_run_update(run.id, status="succeeded")
+        hits = [
+            DiscoveryHit(
+                run_id=run.id,
+                key="doi:10.0000/fict.hit.1",
+                doi="10.0000/fict.hit.1",
+                title="Operando X-ray absorption of copper single atoms under CO2 reduction",
+                authors=["Lindqvist A.", "Okafor C."],
+                journal="Nature Communications",
+                year=2025,
+                publication_date="2025-03-02",
+                category="CO2RR",
+                abstract="虚构摘要：原位 XAS 跟踪铜单原子在 CO2 还原中的价态变化。",
+            ),
+            DiscoveryHit(
+                run_id=run.id,
+                key="doi:10.0000/fict.hit.2",
+                doi="10.0000/fict.hit.2",
+                title="Iridium-free anodes for proton-exchange membrane electrolysis",
+                journal="Joule",
+                year=2025,
+                publication_date="2025-03-01",
+                category="水电解",
+            ),
+        ]
+        st.discovery_hits_put(run.id, hits)
+        keys["run"] = run.id
+        # 待下载
+        w1 = st.wanted_add(
+            doi="10.0000/fict.want.1",
+            title="Durable bipolar membranes at industrial current densities",
+            journal="Science",
+            year=2025,
+            source_field="析氧",
+        )
+        w2 = st.wanted_add(
+            doi="10.0000/fict.want.2",
+            title="Proton conduction in sulfonated polyphenylene ionomers",
+            journal="Journal of Membrane Science",
+            year=2024,
+        )
+        st.wanted_update(w2.id, status="failed", failure_reason="challenge", attempts=2)
+        keys.update(want=w1.id, want_failed=w2.id)
+        # 入库失败
+        err = lib / "inbox" / ERROR_FILE
+        err.write_bytes(b"%PDF-1.4 poster (fictional)")
+        sha = sha256_file(err)
+        st.ledger_put(sha, ERROR_FILE, "error", None, "不是论文全文（非期刊材料）")
+        keys["error"] = sha
+        # 新入库（最新）
+        for ck in (FEATURED[2][0], FEATURED[1][0], FEATURED[0][0]):
+            st.triage_add(ck)
+        _age(st, keys)
+        return keys
+    finally:
+        ctx.close()
+
+
+def _age(st: object, keys: dict[str, str]) -> None:
+    """把各条的时间错开，像设计稿那样：新入库 10 分钟前、审核 12 分钟前、待下载与失败昨天。"""
+    now = datetime.now().replace(microsecond=0)
+
+    def ago(**kw: float) -> str:
+        return (now - timedelta(**kw)).isoformat()
+
+    with st._tx() as conn:  # type: ignore[attr-defined]  # 测试样例直接改时间戳
+        for i, ck in enumerate((FEATURED[0][0], FEATURED[1][0], FEATURED[2][0])):
+            conn.execute("UPDATE triage SET added_at=? WHERE citekey=?", (ago(minutes=10 + i), ck))
+        for i, k in enumerate(("dup", "meta", "si")):
+            conn.execute(
+                "UPDATE review_items SET created_at=? WHERE id=?", (ago(minutes=12 + i), keys[k])
+            )
+        for i, k in enumerate(("want", "want_failed")):
+            conn.execute(
+                "UPDATE wanted SET updated_at=? WHERE id=?", (ago(days=1, hours=i), keys[k])
+            )
+        conn.execute(
+            "UPDATE ingest_ledger SET at=? WHERE sha256=?", (ago(days=1, hours=3), keys["error"])
+        )

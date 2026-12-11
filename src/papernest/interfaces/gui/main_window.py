@@ -71,6 +71,10 @@ class MainWindow(DottedBackground):
         library.library_count.connect(
             lambda n: self.sidebar.brand.set_library(session.library_name, n)
         )
+        inbox = self.pages["inbox"]
+        assert isinstance(inbox, InboxPage)
+        inbox.counts_changed.connect(self._on_inbox_counts)
+        inbox.open_in_library.connect(self.open_paper)
 
         self.sidebar.page_requested.connect(self.show_page)
         for i, (key, _label) in enumerate(PAGES):
@@ -112,9 +116,33 @@ class MainWindow(DottedBackground):
     def _on_jobs(self, snap: object) -> None:
         assert isinstance(snap, JobsSnapshot)
         self.sidebar.job_card.set_jobs(snap.active)
+        inbox = self.pages["inbox"]
+        assert isinstance(inbox, InboxPage)
+        inbox.on_jobs(snap.active)
         if self._had_active and not snap.active:
-            self.refresh_inbox_counts()  # 任务刚结束：收件里可能多了新入库或失败
+            self.after_jobs()
         self._had_active = bool(snap.active)
+
+    def after_jobs(self) -> None:
+        """任务从有到无（入库、重新生成、查新…刚结束）：各页重读（第 3 段待决 3 的裁决）。"""
+        self.refresh_inbox_counts()
+        library = self.pages["library"]
+        assert isinstance(library, LibraryPage)
+        library.refresh_after_jobs()
+        inbox = self.pages["inbox"]
+        assert isinstance(inbox, InboxPage)
+        inbox.reload()
+
+    def open_paper(self, citekey: str) -> None:
+        """收件里点了 [[citekey]] 或"相关文献"：切到文献页打开那篇。"""
+        self.show_page("library")
+        library = self.pages["library"]
+        assert isinstance(library, LibraryPage)
+        library.locate(citekey)
+
+    def _on_inbox_counts(self, counts: object) -> None:
+        assert isinstance(counts, inbox_feed.InboxCounts)
+        self.sidebar.nav["inbox"].set_dot(counts.total > 0)
 
     def open_jobs_dialog(self) -> None:
         if self.session is None:

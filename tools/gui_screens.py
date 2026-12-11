@@ -1,6 +1,6 @@
-"""开发者脚本：用虚构样例库打开界面并截图到 docs/screens/10c-seg{2,3}-*.png。
+"""开发者脚本：用虚构样例库打开界面并截图到 docs/screens/10c-seg{2,3,4}-*.png。
 
-    uv run --no-sync python tools/gui_screens.py [--out docs/screens] [--seg 2|3]
+    uv run --no-sync python tools/gui_screens.py [--out docs/screens] [--seg 2|3|4]
 
 只用 tests/gui/sample_library.py 生成的虚构数据，不碰真实库。界面状态写到临时目录。
 """
@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from papernest.interfaces.gui.app import Launcher, prepare_app  # noqa: E402
 from papernest.interfaces.gui.main_window import MainWindow  # noqa: E402
 from papernest.interfaces.gui.pages.library import LibraryPage  # noqa: E402
-from tests.gui.sample_library import make_sample_library  # noqa: E402
+from tests.gui.sample_library import add_inbox_sample, make_sample_library  # noqa: E402
 
 
 def wait(ms: int) -> None:
@@ -41,11 +41,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "screens")
     ap.add_argument("-n", type=int, default=412)
-    ap.add_argument("--seg", type=int, default=2, choices=(2, 3))
+    ap.add_argument("--seg", type=int, default=2, choices=(2, 3, 4))
     args = ap.parse_args()
     prepare_app([])
     tmp = Path(tempfile.mkdtemp(prefix="papernest-screens-"))
     lib = make_sample_library(tmp / "示例库", args.n)
+    if args.seg == 4:
+        add_inbox_sample(lib)
     settings = QSettings(str(tmp / "gui.ini"), QSettings.Format.IniFormat)
     launcher = Launcher(
         lib, adapters="none", settings=settings, interactive=False, min_show_ms=0, on_screen=False
@@ -63,6 +65,12 @@ def main() -> int:
         wait(50)
     wait(400)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.seg == 4:
+        seg4(win, args.out)
+        win.close()
+        launcher.shutdown()
+        print("截图已存到", args.out)
+        return 0
     if args.seg == 3:
         seg3(win, page, args.out)
         win.close()
@@ -174,6 +182,51 @@ def seg3(win: MainWindow, page: LibraryPage, out: Path) -> None:
     wait(300)
     _overlay(win, menu, pos).save(str(out / "10c-seg3-more.png"))
     menu.close()
+
+
+def seg4(win: MainWindow, out: Path) -> None:
+    """收件页：新入库（全部）、疑似重复、元数据缺失、查新、待下载、入库失败、空状态。"""
+    from papernest.interfaces.gui.pages.inbox import InboxPage
+
+    win.show_page("inbox")
+    page = win.pages["inbox"]
+    assert isinstance(page, InboxPage)
+    while page.snapshot is None or page.loading:
+        wait(50)
+
+    def shot(ident_kind: str, name: str, index: int = 0) -> None:
+        assert page.snapshot is not None
+        rows = [r for r in page.rows() if r.kind == ident_kind]
+        page.select(rows[index].ident)
+        for _ in range(100):
+            wait(30)
+            if (
+                page.current == rows[index].ident
+                and page.detail_stack.currentWidget() is not page.placeholder
+            ):
+                break
+        wait(300)
+        win.grab().save(str(out / f"10c-seg4-{name}.png"))
+
+    shot("new", "new")
+    review = [r for r in page.rows() if r.kind == "review"]
+    dup = next(i for i, r in enumerate(review) if r.sub_kind == "疑似重复")
+    meta = next(i for i, r in enumerate(review) if r.sub_kind == "元数据缺失")
+    page.set_category("review")
+    wait(200)
+    shot("review", "review-dup", dup)
+    shot("review", "review-meta", meta)
+    page.set_category("all")
+    wait(200)
+    shot("hit", "hit")
+    shot("want", "want", 1)
+    shot("error", "error")
+    page.set_category("want")
+    wait(100)
+    page.categories.hover = 3
+    page.categories.update()
+    wait(100)
+    win.grab().save(str(out / "10c-seg4-category.png"))
 
 
 if __name__ == "__main__":

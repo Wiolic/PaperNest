@@ -1,0 +1,463 @@
+"""收件页（规格 10c 第 5.3 节、第 7 节）：空库、有数据、出错三种状态；分类与计数；
+"通过"跳同类下一条；审核提交；查新加入待下载/忽略；入库失败移到回收区；
+拖入 PDF 与粘贴 DOI 走 plan 再执行；协助下载的确认与实时状态。
+
+数据全部来自 tests/gui/sample_library.py 的虚构样例库，不触网（adapters="none"）。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PySide6.QtCore import QSettings
+
+from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.state import JobRecord
+from papernest.interfaces.gui import inbox_data
+from papernest.interfaces.gui.main_window import MainWindow
+from papernest.interfaces.gui.pages import inbox as inbox_page
+from papernest.interfaces.gui.pages.inbox import InboxPage, split_paste
+from tests.gui.sample_library import (
+    ERROR_FILE,
+    FEATURED,
+    add_inbox_sample,
+    make_sample_library,
+)
+from tests.gui.test_library_page import TIMEOUT, _open
+
+
+def _page(win: MainWindow) -> InboxPage:
+    page = win.pages["inbox"]
+    assert isinstance(page, InboxPage)
+    return page
+
+
+def _wait(qtbot, page: InboxPage) -> None:  # type: ignore[no-untyped-def]
+    qtbot.waitUntil(lambda: page.snapshot is not None and not page.loading, timeout=TIMEOUT)
+
+
+def _wait_detail(qtbot, page: InboxPage, ident: tuple[str, str]) -> None:  # type: ignore[no-untyped-def]
+    qtbot.waitUntil(lambda: page.current == ident and not page.busy, timeout=TIMEOUT)
+    qtbot.waitUntil(
+        lambda: page.detail_stack.currentWidget() is not page.placeholder, timeout=TIMEOUT
+    )
+
+
+@pytest.fixture
+def inbox_lib(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, str]]:
+    lib = make_sample_library(tmp_path_factory.mktemp("s") / "lib", 30)
+    keys = add_inbox_sample(lib)
+    return lib, keys
+
+
+@pytest.fixture
+def opened(
+    qtbot, inbox_lib: tuple[Path, dict[str, str]], gui_settings: QSettings
+) -> Iterator[tuple[MainWindow, InboxPage, dict[str, str], list[str]]]:  # type: ignore[no-untyped-def]
+    lib, keys = inbox_lib
+    win, launcher = _open(qtbot, lib, gui_settings)
+    win.show_page("inbox")
+    page = _page(win)
+    _wait(qtbot, page)
+    notices: list[str] = []
+    page.notify = notices.append  # type: ignore[method-assign]
+    yield win, page, keys, notices
+    win.close()
+    launcher.shutdown()
+
+
+def _confirm_all(page: InboxPage, seen: list[tuple[str, list[str]]]) -> None:
+    def confirm(title: str, summary: str, items: list[str], **_kw: Any) -> bool:
+        seen.append((title, list(items)))
+        return True
+
+    page.confirm_plan = confirm  # type: ignore[method-assign]
+
+
+# ---- 纯函数 ----
+
+
+def test_split_paste() -> None:
+    dois, urls = split_paste(
+        "10.1000/abc.1 https://doi.org/10.1000/ABC.2\nhttps://example.org/post  垃圾"
+    )
+    assert [d.lower() for d in dois] == ["10.1000/abc.1", "10.1000/abc.2"]
+    assert urls == ["https://example.org/post"]
+
+
+def test_relative_time() -> None:
+    from datetime import datetime, timedelta
+
+    now = datetime(2026, 3, 10, 12, 0, 0)
+    assert inbox_data.relative_time((now - timedelta(seconds=20)).isoformat(), now) == "刚刚"
+    assert inbox_data.relative_time((now - timedelta(minutes=12)).isoformat(), now) == "12 分钟前"
+    assert "昨天" in inbox_data.relative_time((now - timedelta(days=1)).isoformat(), now)
+
+
+# ---- 三种状态 ----
+
+
+def test_skeleton_before_session(qtbot) -> None:  # type: ignore[no-untyped-def]
+    page = InboxPage()
+    qtbot.addWidget(page)
+    assert page.list_stack.currentWidget() is page.skeleton
+
+
+def test_empty_library(qtbot, tmp_path: Path, gui_settings: QSettings) -> None:  # type: ignore[no-untyped-def]
+    lib = make_sample_library(tmp_path / "lib", 5)
+    win, launcher = _open(qtbot, lib, gui_settings)
+    try:
+        win.show_page("inbox")
+        page = _page(win)
+        _wait(qtbot, page)
+        assert page.list_stack.currentWidget() is page.empty
+        assert "空" in page.empty.title
+        assert page.detail_stack.currentWidget() is page.placeholder
+    finally:
+        win.close()
+        launcher.shutdown()
+
+
+def test_load_error_state(qtbot, opened, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+
+    def boom(_ctx: object) -> object:
+        raise PaperNestError(ErrorCode.CONFIG_INVALID, "状态库读不出来")
+
+    monkeypatch.setattr(inbox_page, "load_inbox", boom)
+    # 已有数据时再读失败：保留旧列表，只报错
+    page.reload()
+    qtbot.waitUntil(lambda: page.error is not None and not page.loading, timeout=TIMEOUT)
+    assert page.list_stack.currentWidget() is page.list
+    # 第一次就读失败：列表区显示"读取失败"
+    page.snapshot = None
+    page.error = None
+    page.reload()
+    qtbot.waitUntil(lambda: page.error is not None and not page.loading, timeout=TIMEOUT)
+    assert page.list_stack.currentWidget() is page.empty
+    assert "读取失败" in page.empty.title
+
+
+def test_with_data_counts_and_categories(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    win, page, _keys, _n = opened
+    snap = page.snapshot
+    assert snap is not None
+    by = snap.counts.by_kind
+    assert (by.get("new"), by.get("review"), by.get("hit"), by.get("want"), by.get("error")) == (
+        3,
+        3,
+        2,
+        2,
+        1,
+    )
+    assert page.list.model().rowCount() == 11
+    qtbot.waitUntil(lambda: page.current == page.rows()[0].ident, timeout=TIMEOUT)  # 自动选第一条
+    page.set_category("review")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    assert {r.kind for r in page.rows()} == {"review"}
+    qtbot.waitUntil(lambda: page.current == page.rows()[0].ident, timeout=TIMEOUT)
+    page.set_category("error")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 1, timeout=TIMEOUT)
+    assert page.rows()[0].title == ERROR_FILE
+
+
+# ---- 新入库 ----
+
+
+def test_new_approve_jumps_to_next_same_kind(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    win, page, _keys, _n = opened
+    page.set_category("new")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    first = page.rows()[0]
+    second = page.rows()[1]
+    assert page.select(first.ident)
+    _wait_detail(qtbot, page, first.ident)
+    assert page.detail_stack.currentWidget() is page.new_view
+    assert page.detail.citekey == first.key
+    page.act("enter")
+    qtbot.waitUntil(lambda: page.current == second.ident and not page.loading, timeout=TIMEOUT)
+    assert first.key not in {r.key for r in page.rows()}
+    assert page.list.model().rowCount() == 2
+    assert page.session is not None
+    assert first.key not in {t.citekey for t in page.session.ctx.state.triage_list()}
+
+
+def test_later_moves_without_writing(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.set_category("new")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    rows = page.rows()
+    page.select(rows[0].ident)
+    _wait_detail(qtbot, page, rows[0].ident)
+    page.act("later")
+    _wait_detail(qtbot, page, rows[1].ident)
+    assert page.list.model().rowCount() == 3
+
+
+def test_finish_kind_shows_done_placeholder(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.set_category("error")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 1, timeout=TIMEOUT)
+    seen: list[tuple[str, list[str]]] = []
+    _confirm_all(page, seen)
+    row = page.rows()[0]
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    page.act("discard")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 0 and not page.loading, timeout=TIMEOUT)
+    assert seen and seen[0][0] == "移到回收区"
+    assert page.detail_stack.currentWidget() is page.placeholder
+    assert "都处理完了" in page.placeholder.title
+    assert page.session is not None
+    lib = page.session.ctx.library
+    assert not (lib.root / "inbox" / ERROR_FILE).exists()
+    assert page.session.ctx.state.ledger_get(row.key) is None
+
+
+# ---- 待审核 ----
+
+
+def _review_row(page: InboxPage, review_id: str) -> inbox_data.InboxRow:
+    return next(r for r in page.rows() if r.kind == "review" and r.key == review_id)
+
+
+def test_review_duplicate_skip_submits_and_jumps(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, notices = opened
+    page.set_category("review")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    row = _review_row(page, keys["dup"])
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    panel = page.review_panel
+    assert page.detail_stack.currentWidget() is panel
+    assert list(panel.choices) == ["skip", "ingest", "exclude"]
+    assert panel.chosen == "skip"
+    page.act("enter")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2 and not page.loading, timeout=TIMEOUT)
+    assert page.current is not None and page.current[0] == "review"
+    assert page.session is not None
+    item = page.session.ctx.state.review_get(keys["dup"])
+    assert item is not None and item.status != "pending"
+    assert item.decided_by == "user:gui"
+    assert notices
+
+
+def test_review_metadata_form_validates_year(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, _n = opened
+    page.set_category("review")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    row = _review_row(page, keys["meta"])
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    panel = page.review_panel
+    panel.pick("ingest")
+    panel.inputs["journal"].setText("虚构催化学报")
+    panel.inputs["year"].setText("二〇二五")
+    page.act("enter")
+    assert panel.error_line.isVisibleTo(panel)
+    assert "年份" in panel.error_line.text()
+    panel.inputs["year"].setText("2025")
+    d = panel.decision()
+    assert d == {"action": "ingest", "year": 2025, "journal": "虚构催化学报"}
+
+
+def test_review_service_error_shown_inline(qtbot, opened, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, _n = opened
+    page.set_category("review")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    row = _review_row(page, keys["si"])
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+
+    def bad(*_a: object, **_k: object) -> None:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "条目已被别处处理")
+
+    monkeypatch.setattr(inbox_page, "preview_resolve", bad)
+    page.act("enter")
+    qtbot.waitUntil(lambda: "别处" in page.review_panel.error_line.text(), timeout=TIMEOUT)
+    assert not page.busy
+    assert page.list.model().rowCount() == 3
+
+
+# ---- 查新 ----
+
+
+def test_hit_dismiss_and_open(qtbot, opened, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    opened_urls: list[str] = []
+    page.open_url = opened_urls.append  # type: ignore[method-assign]
+    page.set_category("hit")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    row = page.rows()[0]
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    assert page.detail_stack.currentWidget() is page.hit_panel
+    page.act("open")
+    assert opened_urls and opened_urls[0].startswith("https://doi.org/10.0000/fict.hit.")
+    page.act("dismiss")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 1 and not page.loading, timeout=TIMEOUT)
+    assert page.current is not None and page.current[0] == "hit"
+
+
+def test_hit_want_adds_wanted(qtbot, opened, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.set_category("hit")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    row = page.rows()[0]
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    page.act("enter")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 1 and not page.loading, timeout=TIMEOUT)
+    assert page.session is not None
+    dois = {w.doi for w in page.session.ctx.state.wanted_list()}
+    assert any(d and d.startswith("10.0000/fict.hit.") for d in dois)
+
+
+# ---- 待下载 ----
+
+
+def test_want_assist_goes_through_plan(qtbot, opened, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, _n = opened
+    page.set_category("want")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    row = next(r for r in page.rows() if r.key == keys["want"])
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    assert page.detail_stack.currentWidget() is page.want_panel
+    plans: list[Any] = []
+
+    def confirm(plan: Any) -> tuple[bool, bool]:
+        plans.append(plan)
+        return True, False
+
+    page.confirm_assist = confirm  # type: ignore[method-assign]
+    submitted: list[tuple[str, dict[str, Any]]] = []
+    assert page.session is not None
+    monkeypatch.setattr(
+        page.session.runner, "submit", lambda kind, p: submitted.append((kind, p)) or "job-1"
+    )
+    page.act("enter")
+    qtbot.waitUntil(lambda: bool(submitted), timeout=TIMEOUT)
+    assert plans and [it.wanted_id for it in plans[0].items] == [keys["want"]]
+    kind, params = submitted[0]
+    assert kind == "acquire_assist"
+    assert params["wanted_ids"] == [keys["want"]] and params["extension"] is False
+
+
+def test_want_live_panel_from_jobs(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, _n = opened
+    page.set_category("want")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    row = next(r for r in page.rows() if r.key == keys["want"])
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    live = {
+        "phase": "waiting",
+        "total": 2,
+        "done": 1,
+        "caught": 1,
+        "paused": False,
+        "items": [],
+    }
+    job = JobRecord.model_construct(id="j1", kind="acquire_assist", status="running", live=live)
+    page.on_jobs([job])
+    assert page.assist_job == "j1"
+    assert page.want_panel.assist.isVisibleTo(page.want_panel)
+    page.on_jobs([])
+    assert page.assist_job is None
+    assert not page.want_panel.assist.isVisibleTo(page.want_panel)
+
+
+# ---- 添加文献 ----
+
+
+def test_dropped_pdf_goes_through_plan(
+    qtbot, opened, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    pdf = tmp_path / "外部" / "fresh_paper.pdf"
+    pdf.parent.mkdir()
+    pdf.write_bytes(b"%PDF-1.4 fresh (fictional)")
+    seen: list[tuple[str, list[str]]] = []
+    _confirm_all(page, seen)
+    submitted: list[tuple[str, dict[str, Any]]] = []
+    assert page.session is not None
+    monkeypatch.setattr(
+        page.session.runner, "submit", lambda kind, p: submitted.append((kind, p)) or "job-2"
+    )
+    page.add_bar.files_dropped.emit([pdf])
+    qtbot.waitUntil(lambda: bool(submitted), timeout=TIMEOUT)
+    assert seen[0] == ("入库", ["fresh_paper.pdf"])
+    kind, params = submitted[0]
+    assert kind == "ingest"
+    assert [Path(s).name for s in params["sources"]] == ["fresh_paper.pdf"]
+    assert pdf.exists()  # 库外文件原地不动
+
+
+def test_dropped_pdf_cancel_submits_nothing(
+    qtbot, opened, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF-1.4 x (fictional)")
+    asked: list[str] = []
+
+    def no(title: str, *_a: Any, **_k: Any) -> bool:
+        asked.append(title)
+        return False
+
+    page.confirm_plan = no  # type: ignore[method-assign]
+    submitted: list[str] = []
+    assert page.session is not None
+    monkeypatch.setattr(page.session.runner, "submit", lambda kind, p: submitted.append(kind))
+    page.add_files([pdf])
+    qtbot.waitUntil(lambda: bool(asked), timeout=TIMEOUT)
+    qtbot.wait(100)
+    assert submitted == []
+
+
+def test_paste_doi_adds_wanted_after_confirm(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, notices = opened
+    seen: list[tuple[str, list[str]]] = []
+    _confirm_all(page, seen)
+    page.add_text("看这篇 10.0000/fict.paste.1 ")
+    qtbot.waitUntil(lambda: any("待下载" in n for n in notices), timeout=TIMEOUT)
+    assert seen[0][0] == "添加文献"
+    assert seen[0][1] == ["DOI 10.0000/fict.paste.1 → 加入待下载"]
+    assert page.session is not None
+    assert "10.0000/fict.paste.1" in {w.doi for w in page.session.ctx.state.wanted_list()}
+
+
+def test_paste_garbage_notifies(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, notices = opened
+    page.add_text("没有链接的一段话")
+    assert notices == ["没认出 DOI 或网址"]
+
+
+# ---- 入库失败 ----
+
+
+def test_error_retry_needs_source(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, _n = opened
+    page.set_category("error")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 1, timeout=TIMEOUT)
+    row = page.rows()[0]
+    assert row.key == keys["error"]
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    assert page.error_panel.ok.buttons["retry"].isEnabled()
+    assert page.session is not None
+    (page.session.ctx.library.root / "inbox" / ERROR_FILE).unlink()
+    page.show_row(row)
+    _wait_detail(qtbot, page, row.ident)
+    qtbot.waitUntil(lambda: not page.error_panel.ok.buttons["retry"].isEnabled(), timeout=TIMEOUT)
+
+
+def test_new_detail_has_featured_title(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.set_category("new")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    assert {r.key for r in page.rows()} == {FEATURED[i][0] for i in range(3)}

@@ -198,6 +198,7 @@ class PlanDialog(QDialog):
         ok_text: str,
         danger: bool = False,
         notes: list[str] | None = None,
+        extra: QWidget | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -230,6 +231,8 @@ class PlanDialog(QDialog):
             )
             box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             lay.addWidget(box)
+        if extra is not None:
+            lay.addWidget(extra)
         row, self.ok, cancel = _dialog_buttons(ok_text, danger=danger)
         lay.addLayout(row)
         cancel.clicked.connect(self.reject)

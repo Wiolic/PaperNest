@@ -1,12 +1,1031 @@
-"""收件页（本段为空壳，见规格 10c 第 5 节）。"""
+"""收件页 A（规格 10c 第 5.3 节，第 4 段约定）：一个收件箱。
+
+左：添加文献条、计数行、收件列表（五种 kind 混排，按时间倒序）；右：按 kind 的详情。
+侧栏：全部 / 新入库 / 待审核 / 查新 / 待下载 / 入库失败（带计数），"查新"的"⋯"菜单。
+
+读库与所有写操作都在工作线程里做，写操作先 plan 再 apply（预览对话框确认后才执行）；
+长任务（入库、网页入库、查新、协助下载、开放获取下载）交给会话的 JobRunner。
+新入库的详情与编辑复用文献页的那一套（`PaperDetailPage`）。
+"""
 
 from __future__ import annotations
 
-from papernest.interfaces.gui.pages.base import Page
+import re
+import webbrowser
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QPoint, QSettings, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFont, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QFileDialog,
+    QHBoxLayout,
+    QMenu,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from papernest.core.errors import PaperNestError
+from papernest.core.state import DiscoveryHit, JobRecord
+from papernest.interfaces.gui import theme
+from papernest.interfaces.gui.dialogs.discover import DiscoverDialog, RunsDialog
+from papernest.interfaces.gui.dialogs.tags import PlanDialog, menu_stylesheet
+from papernest.interfaces.gui.inbox_data import (
+    KIND_LABEL,
+    ErrorView,
+    InboxRow,
+    InboxSnapshot,
+    ReviewView,
+    WantView,
+    hit_url,
+    load_error,
+    load_hit,
+    load_inbox,
+    load_new,
+    load_review,
+    load_want,
+    next_same_kind,
+)
+from papernest.interfaces.gui.library_data import DetailData, TagInfo, doi_in
+from papernest.interfaces.gui.pages.paper_actions import PaperDetailPage
+from papernest.interfaces.gui.widgets.common import TextLine
+from papernest.interfaces.gui.widgets.detail import DetailPanel
+from papernest.interfaces.gui.widgets.inbox_detail import (
+    ErrorPanel,
+    HitPanel,
+    KindPanel,
+    OkBar,
+    ReviewPanel,
+    WantPanel,
+)
+from papernest.interfaces.gui.widgets.inbox_list import (
+    AddBar,
+    CategoryRows,
+    InboxListView,
+    KindBadge,
+)
+from papernest.interfaces.gui.widgets.paper_list import EmptyState, SkeletonRows
+from papernest.interfaces.gui.worker import run_in_thread
+from papernest.services import acquire, acquire_wanted, discovery, inbox_errors, review, triage
+from papernest.services.acquire import AcquireParams, AcquirePlan
+from papernest.services.acquire_assist import AssistParams, AssistPlan, plan_assist
+from papernest.services.discovery import DiscoverParams
+from papernest.services.ingest_plan import IngestParams, IngestPlan, plan_ingest
+from papernest.services.ingest_web import UrlIngestPlan, apply_ingest_urls, plan_ingest_urls
+from papernest.services.maintenance import DeleteResult
+from papernest.services.review_preview import preview_resolve
+
+LIST_W = 420
+FILE_FILTER = "文献（*.pdf *.docx *.doc *.html *.htm *.md *.txt）;;所有文件（*）"
+URL_ROUTE = {
+    "pdf": "PDF，入库",
+    "webpage": "网页，入库",
+    "paper_landing": "论文落地页，加入待下载",
+    "too_short": "正文太短，不入库",
+    "failed": "抓取失败",
+    "invalid": "网址无效",
+    "duplicate": "已在库里",
+}
+_URL = re.compile(r"^https?://\S+$", re.I)
+JOB_TEXT = "进度见左下角任务卡"
 
 
-class InboxPage(Page):
+def split_paste(text: str) -> tuple[list[str], list[str]]:
+    """粘贴的文字 → (DOI 列表, 网址列表)。doi.org 链接算 DOI；去重、保序。"""
+    dois: list[str] = []
+    urls: list[str] = []
+    for tok in text.split():
+        tok = tok.strip().strip("<>\"'，。；;,")
+        if not tok:
+            continue
+        doi = doi_in(tok)
+        if doi:
+            if doi not in dois:
+                dois.append(doi)
+        elif _URL.match(tok) and tok not in urls:
+            urls.append(tok)
+    return dois, urls
+
+
+class InboxPage(PaperDetailPage):
     key = "inbox"
     title = "收件"
-    side_heading = "分类"
-    placeholder = "收件箱在第 4 段实现。"
+    side_heading = "收件"
+    counts_changed = Signal(object)  # InboxCounts
+    open_in_library = Signal(str)  # citekey
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.settings: QSettings | None = None
+        self.snapshot: InboxSnapshot | None = None
+        self.category = "all"
+        self.current: tuple[str, str] | None = None
+        self._pending_select: tuple[str, str] | None = None
+        self._finished_kind: str | None = None  # 刚处理完、这一类没有下一条了
+        self.loading = False
+        self.error: str | None = None
+        self.busy = False
+        self._gen = 0
+        self._detail_gen = 0
+        self.assist_live: dict[str, Any] | None = None
+        self.assist_job: str | None = None
+        self.review_view: ReviewView | None = None
+        self.hit: DiscoveryHit | None = None
+        self.want_view: WantView | None = None
+        self.error_view: ErrorView | None = None
+
+        self.title_line.setVisible(False)
+        outer = self.layout()
+        assert outer is not None
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.body_layout.addLayout(row)
+
+        # ---- 左：添加条 + 计数 + 列表 ----
+        self.list_col = QWidget()
+        self.list_col.setFixedWidth(LIST_W)
+        lc = QVBoxLayout(self.list_col)
+        lc.setContentsMargins(14, 18, 14, 0)
+        lc.setSpacing(10)
+        self.add_bar = AddBar()
+        lc.addWidget(self.add_bar)
+        cnt = QHBoxLayout()
+        cnt.setContentsMargins(2, 0, 2, 0)
+        self.count_line = TextLine("", theme.font(12), theme.INK_2, height=18)
+        cnt.addWidget(self.count_line, 1)
+        self.order_line = TextLine(
+            "按时间，新的在上",
+            theme.font(12),
+            theme.INK_2,
+            height=18,
+            align=Qt.AlignmentFlag.AlignRight,
+        )
+        cnt.addWidget(self.order_line)
+        lc.addLayout(cnt)
+        self.list_stack = QStackedWidget()
+        self.list = InboxListView()
+        self.skeleton = SkeletonRows()
+        self.empty = EmptyState()
+        for w in (self.list, self.skeleton, self.empty):
+            self.list_stack.addWidget(w)
+        lc.addWidget(self.list_stack, 1)
+        row.addWidget(self.list_col)
+        rule = QWidget()
+        rule.setFixedWidth(1)
+        rule.setStyleSheet(f"background: {theme.LINE_2};")
+        row.addWidget(rule)
+
+        # ---- 右：详情 ----
+        self.detail_stack = QStackedWidget()
+        self.placeholder = EmptyState()
+        self.placeholder.set_text("从左边选一条")
+        self.new_view = QWidget()
+        nv = QVBoxLayout(self.new_view)
+        nv.setContentsMargins(0, 0, 0, 0)
+        nv.setSpacing(0)
+        self.detail = DetailPanel(tools=False)
+        self.detail.lead = lambda: [KindBadge.for_kind("new")]
+        nv.addWidget(self.detail, 1)
+        self.new_ok = OkBar()
+        self.new_ok.set_buttons(
+            [
+                ("approve", "通过", "Enter", "go"),
+                ("later", "稍后", "S", "normal"),
+                ("delete", "删掉", "", "normal"),
+            ]
+        )
+        for k, b in self.new_ok.buttons.items():
+            b.clicked.connect(lambda k=k: self.act(k))
+        nv.addWidget(self.new_ok)
+        self.review_panel = ReviewPanel()
+        self.hit_panel = HitPanel()
+        self.want_panel = WantPanel()
+        self.error_panel = ErrorPanel()
+        self.panels: dict[str, KindPanel] = {
+            "review": self.review_panel,
+            "hit": self.hit_panel,
+            "want": self.want_panel,
+            "error": self.error_panel,
+        }
+        for w in (self.placeholder, self.new_view, *self.panels.values()):
+            self.detail_stack.addWidget(w)
+        for p in self.panels.values():
+            p.action.connect(self.act)
+        self.want_panel.assist.stop_requested.connect(self.stop_assist)
+        row.addWidget(self.detail_stack, 1)
+        self.connect_detail()
+
+        # ---- 信号与快捷键 ----
+        self.list.current_row_changed.connect(self._row_changed)
+        self.add_bar.files_dropped.connect(self.add_files)
+        self.add_bar.text_dropped.connect(self.add_text)
+        self.add_bar.choose_clicked.connect(self.choose_and_add)
+        self._shortcut(Qt.Key.Key_Return, lambda: self.act("enter"))
+        self._shortcut(Qt.Key.Key_Enter, lambda: self.act("enter"))
+        self._shortcut(Qt.Key.Key_S, lambda: self.act("later"))
+        self._shortcut(Qt.Key.Key_T, self.open_tag_picker)
+        self._shortcut(QKeySequence.StandardKey.Paste, self.paste)
+        for key, step in ((Qt.Key.Key_Up, -1), (Qt.Key.Key_Down, 1)):
+            sc = QShortcut(QKeySequence(key), self.detail_stack)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(lambda s=step: self.step(s))
+        self._show_state()
+
+    def _shortcut(self, key: Any, fn: Callable[[], None]) -> QShortcut:
+        sc = QShortcut(QKeySequence(key), self)
+        sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        sc.activated.connect(fn)
+        return sc
+
+    # ---- 侧栏 ----
+
+    def build_side(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 12, 0, 6)
+        lay.setSpacing(6)
+        lay.addWidget(
+            TextLine("收件", theme.font(12, weight=QFont.Weight.DemiBold), theme.INK_3, height=22)
+        )
+        self.categories = CategoryRows()
+        self.categories.category_clicked.connect(self.set_category)
+        self.categories.menu_requested.connect(self._category_menu)
+        lay.addWidget(self.categories)
+        lay.addStretch(1)
+        return w
+
+    def _category_menu(self, _key: str, pos: QPoint) -> None:
+        self.discover_menu().exec(pos)
+
+    def discover_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setStyleSheet(menu_stylesheet())
+        menu.addAction("新查新…").triggered.connect(self.new_discover)
+        menu.addAction("运行历史…").triggered.connect(self.show_runs)
+        menu.addAction("导出最近一次（xlsx）…").triggered.connect(self.export_latest)
+        return menu
+
+    def set_category(self, key: str) -> None:
+        self.category = key
+        self.categories.set_active(key)
+        self._apply_rows()
+
+    # ---- 会话 ----
+
+    def set_settings(self, settings: QSettings | None) -> None:
+        self.settings = settings
+
+    def set_session(self, session: Any) -> None:
+        super().set_session(session)
+        if session is not None:
+            self.reload()
+
+    def showEvent(self, e: Any) -> None:  # noqa: N802
+        super().showEvent(e)
+        if self.session is not None and not self.loading:
+            self.reload()
+
+    # ---- 读库 ----
+
+    def reload(self) -> None:
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+        self._gen += 1
+        gen = self._gen
+        self.loading = True
+        if self.snapshot is None:
+            self._show_state()
+
+        def done(snap: object) -> None:
+            if gen != self._gen:
+                return
+            assert isinstance(snap, InboxSnapshot)
+            self.loading = False
+            self.error = None
+            self.snapshot = snap
+            self.list.inbox_model.styler = theme.tag_styler(
+                {t.name: t.color for t in snap.tags if t.color}
+            )
+            self.categories.set_counts({"all": snap.counts.total, **snap.counts.by_kind})
+            self.counts_changed.emit(snap.counts)
+            self._apply_rows()
+
+        def fail(e: BaseException) -> None:
+            if gen != self._gen:
+                return
+            self.loading = False
+            self.error = e.message if isinstance(e, PaperNestError) else str(e)
+            self._show_state()
+            self.report_error(e)
+
+        run_in_thread(lambda: load_inbox(ctx), done, fail)
+
+    def rows(self) -> list[InboxRow]:
+        """当前分类下的行（列表里显示的）。"""
+        if self.snapshot is None:
+            return []
+        return [r for r in self.snapshot.rows if self.category in ("all", r.kind)]
+
+    def _apply_rows(self) -> None:
+        rows = self.rows()
+        want = self._pending_select or self.current
+        self._pending_select = None
+        self.list.blockSignals(True)
+        self.list.inbox_model.set_rows(rows)
+        found = self.list.select_ident(want)
+        self.list.blockSignals(False)
+        self._show_state()
+        if not found and rows and self._finished_kind is None:
+            # 没有要保持的选中（首次打开、换分类、原条目已不在）：选第一条，右边不空着
+            self.list.blockSignals(True)
+            found = self.list.select_ident(rows[0].ident)
+            self.list.blockSignals(False)
+        row = self.list.current_row()
+        if found and row is not None:
+            self.show_row(row, keep_scroll=want == self.current)
+        elif self._finished_kind is not None:
+            self.current = None
+            label = KIND_LABEL.get(self._finished_kind, "")
+            self.placeholder.set_text(f"{label}都处理完了", "收件里的其他条目在左边列表")
+            self.detail_stack.setCurrentWidget(self.placeholder)
+        else:
+            self.current = None
+            self.placeholder.set_text("从左边选一条")
+            self.detail_stack.setCurrentWidget(self.placeholder)
+        self._finished_kind = None
+
+    def _show_state(self) -> None:
+        n = len(self.rows())
+        self.count_line.set_text(f"{n} 项待处理" if self.snapshot is not None else "")
+        if self.error is not None and self.snapshot is None:
+            self.empty.set_text("读取失败", self.error, danger=True)
+            self.list_stack.setCurrentWidget(self.empty)
+        elif self.snapshot is None:
+            self.list_stack.setCurrentWidget(self.skeleton)
+        elif n == 0:
+            if self.category == "all":
+                self.empty.set_text("收件箱是空的", "把 PDF 拖到上面的添加条，或粘贴 DOI、网址")
+            else:
+                self.empty.set_text(f"没有{KIND_LABEL.get(self.category, '')}的条目")
+            self.list_stack.setCurrentWidget(self.empty)
+        else:
+            self.list_stack.setCurrentWidget(self.list)
+
+    # ---- 选中与详情 ----
+
+    def _row_changed(self, row: object) -> None:
+        if isinstance(row, InboxRow):
+            self.show_row(row)
+
+    def select(self, ident: tuple[str, str]) -> bool:
+        return self.list.select_ident(ident)
+
+    def step(self, delta: int) -> None:
+        n = self.list.inbox_model.rowCount()
+        if n == 0:
+            return
+        cur = self.list.currentIndex().row()
+        row = max(0, min(n - 1, (cur if cur >= 0 else -1) + delta))
+        self.list.setCurrentIndex(self.list.inbox_model.index(row, 0))
+
+    def position_text(self, row: InboxRow, tail: str = "") -> str:
+        same = [r for r in (self.snapshot.rows if self.snapshot else []) if r.kind == row.kind]
+        i = next((k for k, r in enumerate(same) if r.ident == row.ident), 0) + 1
+        text = f"{KIND_LABEL.get(row.kind, '')} {i} / {len(same)}"
+        return f"{text} · {tail}" if tail else text
+
+    def show_row(self, row: InboxRow, *, keep_scroll: bool = False) -> None:
+        if self.session is None:
+            return
+        if row.ident != self.current:
+            self._leave_note()
+            if self.picker is not None:
+                self.picker.close()
+        same = row.ident == self.current
+        self.current = row.ident
+        ctx = self.session.ctx
+        self._detail_gen += 1
+        gen = self._detail_gen
+        loaders: dict[str, Callable[[], Any]] = {
+            "new": lambda: load_new(ctx, row.key),
+            "review": lambda: load_review(ctx, row.key, row.when),
+            "hit": lambda: load_hit(ctx, row.key),
+            "want": lambda: load_want(ctx, row.key),
+            "error": lambda: load_error(ctx, row.key),
+        }
+        if not same:
+            self.placeholder.set_text("正在读取…")
+            self.detail_stack.setCurrentWidget(self.placeholder)
+
+        def done(data: object) -> None:
+            if gen != self._detail_gen:
+                return
+            self._fill(row, data, keep_scroll=keep_scroll and same)
+
+        def fail(e: BaseException) -> None:
+            if gen != self._detail_gen:
+                return
+            text = e.message if isinstance(e, PaperNestError) else str(e)
+            self.placeholder.set_text("读取失败", text, danger=True)
+            self.detail_stack.setCurrentWidget(self.placeholder)
+
+        run_in_thread(loaders[row.kind], done, fail)
+
+    def _fill(self, row: InboxRow, data: object, *, keep_scroll: bool) -> None:
+        self.busy = False
+        if row.kind == "new":
+            assert isinstance(data, DetailData)
+            self.detail.set_tag_colors({t.name: t.color for t in self.tag_infos() if t.color})
+            self.detail.set_data(data, keep_scroll=keep_scroll)
+            self.new_ok.set_status(self.position_text(row, "通过后跳到下一篇"))
+            self.new_ok.set_busy(False)
+            self.detail_stack.setCurrentWidget(self.new_view)
+            return
+        pos = self.position_text(row)
+        if row.kind == "review":
+            assert isinstance(data, ReviewView)
+            self.review_view = data
+            self.review_panel.fill(data, pos)
+        elif row.kind == "hit":
+            assert isinstance(data, DiscoveryHit)
+            self.hit = data
+            self.hit_panel.fill(data, pos)
+            self.hit_panel.ok.allow("open", hit_url(data) is not None)
+        elif row.kind == "want":
+            assert isinstance(data, WantView)
+            self.want_view = data
+            self.want_panel.fill(data, pos)
+            self.want_panel.set_live(self.assist_live)
+        elif row.kind == "error":
+            assert isinstance(data, ErrorView)
+            self.error_view = data
+            self.error_panel.fill(data, pos)
+        self.detail_stack.setCurrentWidget(self.panels[row.kind])
+
+    def current_row(self) -> InboxRow | None:
+        if self.current is None or self.snapshot is None:
+            return None
+        return next((r for r in self.snapshot.rows if r.ident == self.current), None)
+
+    # ---- 共用详情的钩子（新入库） ----
+
+    def detail_is_open(self) -> bool:
+        return self.current is not None and self.current[0] == "new"
+
+    def tag_infos(self) -> list[TagInfo]:
+        return self.snapshot.tags if self.snapshot is not None else []
+
+    def tag_lookup(self) -> theme.TagStyleLookup:
+        return self.list.inbox_model.styler
+
+    def after_edits(self, citekey: str, tags_dirty: bool) -> None:
+        self.reload()  # 列表行的标签、侧栏计数；详情由 _apply_rows 按原位重读
+
+    def locate(self, citekey: str) -> None:
+        self.open_in_library.emit(citekey)
+
+    def after_trash(self, res: DeleteResult) -> None:
+        self.done_and_next()
+
+    # ---- 操作 ----
+
+    def act(self, key: str) -> None:
+        """操作条按钮与快捷键。Enter 是本类的主操作。"""
+        row = self.current_row()
+        if row is None or self.busy:
+            return
+        if key == "later":
+            self.later()
+            return
+        if key == "enter":
+            key = {
+                "new": "approve",
+                "review": "submit",
+                "hit": "want",
+                "want": "assist",
+                "error": "retry",
+            }[row.kind]
+            panel_ok = self.new_ok if row.kind == "new" else self.panels[row.kind].ok
+            b = panel_ok.buttons.get(key)
+            if b is None or not b.isEnabled():
+                return
+        handler = getattr(self, f"_{row.kind}_{key}", None)
+        if handler is not None:
+            handler(row)
+
+    def later(self) -> None:
+        row = self.current_row()
+        if row is None or self.snapshot is None:
+            return
+        nxt = next_same_kind(self.rows(), row.ident)
+        if nxt is not None and nxt.ident != row.ident:
+            self.select(nxt.ident)
+
+    def done_and_next(self, notice: str = "") -> None:
+        """当前条处理完：跳到同类的下一条，重读列表。"""
+        self.busy = False
+        row = self.current_row()
+        if row is not None:
+            nxt = next_same_kind(self.rows(), row.ident)
+            self._pending_select = nxt.ident if nxt is not None else None
+            if nxt is None:
+                self._finished_kind = row.kind
+                self.current = None
+        if notice:
+            self.notify(notice)
+        self.reload()
+
+    def _set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        row = self.current_row()
+        if row is None:
+            return
+        (self.new_ok if row.kind == "new" else self.panels[row.kind].ok).set_busy(busy)
+
+    def _work(
+        self,
+        fn: Callable[[], Any],
+        done: Callable[[Any], None],
+        fail: Callable[[BaseException], None] | None = None,
+    ) -> None:
+        """写操作：标记忙（按钮灰），在工作线程里做；出错时提示并恢复。"""
+        self._set_busy(True)
+
+        def err(e: BaseException) -> None:
+            self._set_busy(False)
+            if fail is not None:
+                fail(e)
+            else:
+                self.report_error(e)
+
+        run_in_thread(fn, done, err)
+
+    # 新入库
+
+    def _new_approve(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+        if self.detail.note.is_editing():
+            self._leave_note()
+        self._work(lambda: triage.clear_triage(ctx, row.key), lambda _r: self.done_and_next())
+
+    def _new_delete(self, row: InboxRow) -> None:
+        self.trash(row.key)
+
+    # 待审核
+
+    def _review_submit(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+        try:
+            decision = self.review_panel.decision()
+        except ValueError as e:
+            self.review_panel.show_error(str(e))
+            return
+        self.review_panel.show_error("")
+
+        def work() -> review.ResolveResult:
+            preview_resolve(ctx, row.key, decision)  # plan：校验决定与条目状态
+            return review.resolve(ctx, row.key, decision, "user:gui")
+
+        def done(res: object) -> None:
+            assert isinstance(res, review.ResolveResult)
+            notes = [f"已入库：{res.citekey}"] if res.citekey else ["已处理"]
+            notes += res.warnings
+            self.done_and_next("；".join(notes))
+
+        def fail(e: BaseException) -> None:
+            self.review_panel.show_error(e.message if isinstance(e, PaperNestError) else str(e))
+
+        self._work(work, done, fail)
+
+    # 查新
+
+    def _hit_ids(self, row: InboxRow) -> tuple[str, str]:
+        run_id, key = row.key.split("|", 1)
+        return run_id, key
+
+    def _hit_want(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+        run_id, key = self._hit_ids(row)
+
+        def done(res: object) -> None:
+            assert isinstance(res, acquire_wanted.WantedAddResult)
+            if res.added:
+                self.done_and_next("已加入待下载")
+            else:
+                why = "；".join(s.detail or s.reason for s in res.skipped) or "没有加入"
+                self.done_and_next(f"没有加入待下载：{why}")
+
+        self._work(lambda: acquire_wanted.wanted_from_hits(ctx, run_id, [key]), done)
+
+    def _hit_dismiss(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+        run_id, key = self._hit_ids(row)
+        self._work(
+            lambda: acquire_wanted.dismiss_hits(ctx, run_id, [key]),
+            lambda _r: self.done_and_next("已忽略"),
+        )
+
+    def _hit_open(self, _row: InboxRow) -> None:
+        url = hit_url(self.hit) if self.hit is not None else None
+        if url:
+            self.open_url(url)
+
+    def open_url(self, url: str) -> None:
+        """按 DOI 拼的地址，不再确认（第 4 段约定）。测试里替换。"""
+        webbrowser.open(url)
+
+    # 待下载
+
+    def _want_assist(self, row: InboxRow) -> None:
+        self.start_assist([row.key])
+
+    def _want_assist_all(self, _row: InboxRow) -> None:
+        self.start_assist([])
+
+    def start_assist(self, ids: list[str]) -> None:
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+        params = AssistParams(wanted_ids=ids)
+
+        def planned(plan: object) -> None:
+            self._set_busy(False)
+            assert isinstance(plan, AssistPlan)
+            if not plan.items:
+                why = "；".join(plan.warnings + plan.skipped) or "没有可下载的条目"
+                self.notify(f"不能协助下载：{why}")
+                return
+            ok, use_ext = self.confirm_assist(plan)
+            if not ok:
+                return
+            payload = params.model_copy(update={"extension": use_ext}).model_dump(mode="json")
+            run_in_thread(
+                lambda: session.runner.submit("acquire_assist", payload),
+                lambda _id: self.notify(f"已开始协助下载 {len(plan.items)} 篇，{JOB_TEXT}"),
+                self.report_error,
+            )
+
+        self._work(lambda: plan_assist(ctx, params), planned)
+
+    def confirm_assist(self, plan: AssistPlan) -> tuple[bool, bool]:
+        """协助下载的预览与确认；返回 (确认, 使用扩展)。测试里替换。"""
+        ext = {
+            "ready": "扩展已配对，将自动取 PDF。",
+            "unpaired": "扩展未配对：需要你在每个页面上手动点下载（设置 → 浏览器扩展 可配对）。",
+            "disabled": "扩展未启用：需要你在每个页面上手动点下载。",
+        }[plan.extension]
+        minutes = len(plan.items) * plan.min_interval_seconds / 60
+        notes = [
+            ext,
+            f"批上限 {plan.batch_limit} 篇，今日机构额度剩余 {plan.today_remaining}；"
+            f"预计至少 {minutes:.0f} 分钟（每篇间隔 {plan.min_interval_seconds} 秒）。",
+            "PaperNest 会在你的默认浏览器里逐个打开文献页面。请保持 Edge 已登录出版商"
+            "（机构登录）。遇到人机验证或登录页时会暂停，请在该页面处理。",
+            *plan.warnings,
+        ]
+        box = QCheckBox("使用浏览器扩展")
+        box.setChecked(plan.extension == "ready")
+        box.setEnabled(plan.extension == "ready")
+        dlg = PlanDialog(
+            "协助下载",
+            f"在浏览器里打开 {len(plan.items)} 篇的落地页并接住下载的 PDF？",
+            [it.title or it.doi for it in plan.items],
+            len(plan.items),
+            ok_text="开始",
+            notes=notes,
+            extra=box,
+            parent=self,
+        )
+        return dlg.exec() == PlanDialog.DialogCode.Accepted, box.isChecked()
+
+    def _want_oa(self, row: InboxRow) -> None:
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+        params = AcquireParams(wanted_ids=[row.key], routes=["oa"])
+
+        def planned(plan: object) -> None:
+            self._set_busy(False)
+            assert isinstance(plan, AcquirePlan)
+            items = [it for it in plan.items if it.route == "oa"]
+            if not items:
+                why = "；".join(it.reason for it in plan.items) or "没有开放获取版本"
+                self.notify(f"不能下载开放获取：{why}")
+                return
+            if not self.confirm_plan(
+                "下载开放获取",
+                f"下载 {len(items)} 篇的开放获取 PDF 并入库？",
+                [it.title for it in items],
+                notes=plan.warnings,
+                ok_text="开始下载",
+            ):
+                return
+            payload = params.model_dump(mode="json")
+            run_in_thread(
+                lambda: session.runner.submit("acquire", payload),
+                lambda _id: self.notify(f"已开始下载，{JOB_TEXT}"),
+                self.report_error,
+            )
+
+        self._work(lambda: acquire.plan_acquire(ctx, params), planned)
+
+    def _want_dismiss(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+        self._work(
+            lambda: acquire_wanted.dismiss(ctx, [row.key]),
+            lambda _r: self.done_and_next("已忽略"),
+        )
+
+    def _want_reset(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+
+        def done(_r: object) -> None:
+            self._set_busy(False)
+            self.notify("已重置为想要")
+            self.reload()
+
+        self._work(lambda: acquire_wanted.reset(ctx, [row.key]), done)
+
+    def stop_assist(self) -> None:
+        if self.session is None or self.assist_job is None:
+            return
+        runner = self.session.runner
+        job = self.assist_job
+        run_in_thread(lambda: runner.cancel(job), lambda _r: None, self.report_error)
+
+    def on_jobs(self, active: list[JobRecord]) -> None:
+        """任务桥每次轮询：取运行中的协助下载的实时状态，显示在待下载详情上方。"""
+        job = next((j for j in active if j.kind == "acquire_assist" and j.live), None)
+        self.assist_job = job.id if job is not None else None
+        self.assist_live = job.live if job is not None else None
+        if self.current is not None and self.current[0] == "want":
+            self.want_panel.set_live(self.assist_live)
+
+    # 入库失败
+
+    def _error_retry(self, row: InboxRow) -> None:
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+
+        def planned(plan: object) -> None:
+            self._set_busy(False)
+            assert isinstance(plan, IngestPlan)
+            if self.confirm_ingest(plan, title="重试入库"):
+                self.submit_ingest(plan)
+
+        self._work(lambda: inbox_errors.plan_retry_error(ctx, row.key), planned)
+
+    def _error_discard(self, row: InboxRow) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+
+        def planned(plan: object) -> None:
+            self._set_busy(False)
+            assert isinstance(plan, inbox_errors.DiscardErrorPlan)
+            files = [plan.file] if plan.file else []
+            notes = ["源文件移到库里的回收区，可在设置 → 维护里恢复。"] if files else []
+            notes.append("这条失败记录会从收件里去掉；同一文件以后再放进来会重新入库。")
+            if not self.confirm_plan(
+                "移到回收区",
+                f"把「{plan.original_name}」移到回收区？",
+                files,
+                notes=notes,
+                ok_text="移到回收区",
+                danger=True,
+            ):
+                return
+            self._work(
+                lambda: inbox_errors.apply_discard_error(ctx, row.key),
+                lambda _r: self.done_and_next("已移到回收区"),
+            )
+
+        self._work(lambda: inbox_errors.plan_discard_error(ctx, row.key), planned)
+
+    # ---- 确认（测试里替换） ----
+
+    def confirm_plan(
+        self,
+        title: str,
+        summary: str,
+        items: list[str],
+        *,
+        notes: list[str] | None = None,
+        ok_text: str = "确认",
+        danger: bool = False,
+    ) -> bool:
+        dlg = PlanDialog(
+            title,
+            summary,
+            items[:20],
+            len(items),
+            ok_text=ok_text,
+            danger=danger,
+            notes=notes,
+            parent=self,
+        )
+        return dlg.exec() == PlanDialog.DialogCode.Accepted
+
+    def choose_files(self) -> list[Path]:
+        names, _f = QFileDialog.getOpenFileNames(self, "选择要入库的文件", "", FILE_FILTER)
+        return [Path(n) for n in names]
+
+    # ---- 添加文献 ----
+
+    def choose_and_add(self) -> None:
+        files = self.choose_files()
+        if files:
+            self.add_files(files)
+
+    def add_files(self, files: list[Path]) -> None:
+        """拖入或选择的文件：原地入库（库外文件不复制、入库后不动），先预览。"""
+        if self.session is None or not files:
+            return
+        ctx = self.session.ctx
+        params = IngestParams(sources=list(files))
+
+        def planned(plan: object) -> None:
+            assert isinstance(plan, IngestPlan)
+            if self.confirm_ingest(plan):
+                self.submit_ingest(plan)
+
+        run_in_thread(lambda: plan_ingest(ctx, params), planned, self.report_error)
+
+    def confirm_ingest(self, plan: IngestPlan, *, title: str = "入库") -> bool:
+        mains = plan.pending_mains
+        si = [f for f in plan.files if f.role != "main" and f.status == "pending"]
+        skipped = [f for f in plan.files if f.status != "pending"]
+        if not mains and not si:
+            why = "、".join(sorted({_skip_text(f.status, f.reason) for f in skipped}))
+            self.notify(f"没有需要入库的文件{('：' + why) if why else ''}")
+            return False
+        notes = [f"预计调用 LLM {plan.llm_calls_estimate} 次。"]
+        if si:
+            notes.append(f"另有 SI {len(si)} 个，随主文献处理。")
+        if skipped:
+            notes.append(f"跳过 {len(skipped)} 个（已入库、待审核或重复）。")
+        return self.confirm_plan(
+            title,
+            f"入库 {len(mains)} 篇？",
+            [f.name for f in mains],
+            notes=notes,
+            ok_text="开始入库",
+        )
+
+    def submit_ingest(self, plan: IngestPlan) -> None:
+        if self.session is None:
+            return
+        runner = self.session.runner
+        sources = sorted({str(f.path) for f in plan.files if f.status == "pending"})
+        payload = IngestParams(sources=[Path(s) for s in sources]).model_dump(mode="json")
+        run_in_thread(
+            lambda: runner.submit("ingest", payload),
+            lambda _id: self.notify(f"已开始入库，{JOB_TEXT}"),
+            self.report_error,
+        )
+
+    def paste(self) -> None:
+        text = QApplication.clipboard().text()
+        if text.strip():
+            self.add_text(text)
+
+    def add_text(self, text: str) -> None:
+        """粘贴或拖入的文字：DOI 加入待下载，网址走网页入库（先抓取预览）。"""
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+        dois, urls = split_paste(text)
+        if not dois and not urls:
+            self.notify("没认出 DOI 或网址")
+            return
+
+        def work() -> UrlIngestPlan | None:
+            return plan_ingest_urls(ctx, urls) if urls else None
+
+        def planned(plan: object) -> None:
+            assert plan is None or isinstance(plan, UrlIngestPlan)
+            items = [f"DOI {d} → 加入待下载" for d in dois]
+            notes: list[str] = []
+            selectable = 0
+            if plan is not None:
+                for it in plan.items:
+                    route = URL_ROUTE.get(it.route, it.route)
+                    why = f"（{it.reason}）" if it.reason else ""
+                    items.append(f"{it.url} → {route}{why}")
+                    selectable += it.selectable
+                notes.append(f"网页入库预计调用 LLM {plan.llm_calls} 次。")
+                notes += plan.warnings
+            if dois:
+                notes.append("DOI 会先向 Crossref 核实题录，再加入待下载。")
+            if not dois and not selectable:
+                self.notify("这些网址都不能入库：" + "；".join(items))
+                return
+            if not self.confirm_plan(
+                "添加文献",
+                f"添加 {len(dois) + selectable} 项？",
+                items,
+                notes=notes,
+                ok_text="添加",
+            ):
+                return
+
+            def apply() -> str:
+                parts: list[str] = []
+                if dois:
+                    res = acquire_wanted.wanted_from_dois(ctx, dois)
+                    parts.append(f"{len(res.added)} 个 DOI 已加入待下载")
+                    if res.skipped:
+                        parts.append(f"{len(res.skipped)} 个已在库或清单里")
+                if plan is not None and selectable:
+                    apply_ingest_urls(ctx, plan.plan_id, runner=session.runner)
+                    parts.append(f"已开始网页入库，{JOB_TEXT}")
+                return "；".join(parts)
+
+            def applied(msg: object) -> None:
+                self.notify(str(msg))
+                self.reload()
+
+            run_in_thread(apply, applied, self.report_error)
+
+        run_in_thread(work, planned, self.report_error)
+
+    # ---- 查新对话框 ----
+
+    def new_discover(self) -> None:
+        if self.session is None:
+            return
+        runner = self.session.runner
+
+        def submit(params: DiscoverParams) -> None:
+            payload = params.model_dump(mode="json")
+            run_in_thread(
+                lambda: runner.submit("discover", payload),
+                lambda _id: self.notify(f"已开始查新，{JOB_TEXT}"),
+                self.report_error,
+            )
+
+        DiscoverDialog(self.session.ctx, submit, self).exec()
+
+    def show_runs(self) -> None:
+        if self.session is None:
+            return
+        RunsDialog(self.session.ctx, self.export_run, self).exec()
+
+    def export_latest(self) -> None:
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def done(runs: object) -> None:
+            assert isinstance(runs, list)
+            if not runs:
+                self.notify("还没有查新运行")
+                return
+            self.export_run(runs[0].id)
+
+        run_in_thread(lambda: discovery.list_runs(ctx, limit=1), done, self.report_error)
+
+    def export_run(self, run_id: str) -> None:
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def done(res: object) -> None:
+            path = Path(res.xlsx_path)  # type: ignore[attr-defined]
+            self.notify(f"已导出：{path.name}")
+            self.reveal_folder(path.parent)
+
+        run_in_thread(lambda: discovery.export_run(ctx, run_id), done, self.report_error)
+
+    def reveal_folder(self, folder: Path) -> None:
+        """导出目录在库内（`.papernest/exports` 一类）。测试里替换。"""
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+
+def _skip_text(status: str, reason: str) -> str:
+    if status == "processed":
+        return {"ingested": "已入库", "duplicate": "重复", "excluded": "已排除"}.get(
+            reason, "已处理"
+        )
+    return {
+        "awaiting_review": "待审核",
+        "claimed": "正在入库",
+        "skipped": "同批重复" if reason == "same_batch_duplicate" else "超出本次上限",
+    }.get(status, status)

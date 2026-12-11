@@ -150,3 +150,85 @@ class ActionButton(QWidget):
         """程序里点它（测试与快捷键用）。"""
         if self.isEnabled():
             self.clicked.emit()
+
+
+# ---- 收件详情底部操作条的按钮（设计稿 .ok .btn）：30px 高、左右 14，可带快捷键提示 ----
+
+BAR_H = 30
+BAR_PAD = 14
+KEY_GAP = 5
+KEY_INK = "#AAA69C"
+
+
+def key_font() -> QFont:
+    return theme.font(10.5, kind="latin")
+
+
+class BarButton(ActionButton):
+    """variant：normal（米白底）、go（深色底白字，"通过""提交"）、danger（删掉类）。"""
+
+    def __init__(
+        self,
+        text: str,
+        key: str = "",
+        *,
+        variant: str = "normal",
+        parent: QWidget | None = None,
+    ) -> None:
+        self.key = key
+        self.variant = variant
+        super().__init__(text, parent=parent)
+        self.setFixedHeight(BAR_H)
+        if key:
+            self.setToolTip(f"快捷键 {key}")
+
+    def _fit(self) -> None:
+        w = math.ceil(text_width(button_font(), self.label)) + BAR_PAD * 2 + 2
+        key = getattr(self, "key", "")
+        if key:
+            w += KEY_GAP + math.ceil(text_width(key_font(), key))
+        self.setFixedWidth(w)
+
+    def label_rect(self) -> QRectF:
+        """汉字部分的框（量居中用）：按字宽，水平位置与绘制一致。"""
+        lw = text_width(button_font(), self.label)
+        total = lw + (KEY_GAP + text_width(key_font(), self.key) if self.key else 0)
+        x = (self.width() - total) / 2
+        return QRectF(x, 0, lw, self.height())
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        enabled = self.isEnabled()
+        if self.variant == "go" and enabled:
+            bg = QColor(theme.INK)
+            line = QColor(theme.INK)
+            ink = "#FFFFFF"
+            if self._hover:
+                bg = QColor("#3A3934")
+                line = bg
+        else:
+            hover = self._hover and enabled
+            danger = self.variant == "danger"
+            bg = QColor((theme.DANGER_BG if danger else theme.SEL_BG) if hover else theme.PANEL)
+            line = QColor((theme.DANGER if danger else theme.PRIMARY) if hover else theme.LINE)
+            ink = (theme.DANGER if danger else theme.INK) if enabled else theme.INK_3
+        if self._down and enabled:
+            bg = bg.darker(104)
+        p.setPen(QPen(line, 1))
+        p.setBrush(bg)
+        p.drawRoundedRect(r, theme.R_CTRL, theme.R_CTRL)
+        lr = self.label_rect()
+        draw_centered_text(p, lr, self.label, button_font(), ink, align=Qt.AlignmentFlag.AlignLeft)
+        if self.key:
+            kw = text_width(key_font(), self.key)
+            draw_centered_text(
+                p,
+                QRectF(lr.right() + KEY_GAP, 0, kw, self.height()),
+                self.key,
+                key_font(),
+                KEY_INK,
+                align=Qt.AlignmentFlag.AlignLeft,
+            )
+        p.end()

@@ -1,6 +1,6 @@
 """中文在控件里上下居中（规格 10c 第 3.3 节）：离屏渲染，扫描墨迹上下沿，空隙差 ≤ 1px。
 
-后续各段新增的自绘控件（标签胶囊、筛选、收件色块、侧栏标签行…）都要加进来。
+后续各段新增的自绘控件（标签胶囊、筛选、收件色块、分类行、添加条、操作条按钮…）都要加进来。
 """
 
 from __future__ import annotations
@@ -375,3 +375,117 @@ def test_note_edit_hint(qtbot) -> None:  # type: ignore[no-untyped-def]
     qtbot.addWidget(t)
     diff, top, bottom = gap_diff(t, QRectF(t.rect()), lambda: t.set_text(""))
     _check("编辑提示", diff, top, bottom)
+
+
+# ---- 第 4 段：收件页的自绘控件 ----
+
+
+@pytest.mark.parametrize(
+    ("kind", "sub"),
+    [
+        ("new", ""),
+        ("review", ""),
+        ("hit", ""),
+        ("want", ""),
+        ("error", ""),
+        ("", "重复"),
+        ("", "下载失败"),
+    ],
+)
+def test_kind_badge(qtbot, kind: str, sub: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.inbox_list import KindBadge
+
+    b = KindBadge.sub(sub) if sub else KindBadge.for_kind(kind)
+    qtbot.addWidget(b)
+
+    def clear() -> None:
+        b.label = ""
+
+    diff, top, bottom = gap_diff(b, b.label_rect(), clear)
+    _check(f"色块 {kind or sub}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("key", ["all", "new", "review", "hit", "want", "error"])
+@pytest.mark.parametrize("active", [False, True])
+def test_category_rows(qtbot, monkeypatch: pytest.MonkeyPatch, key: str, active: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets import inbox_list
+    from papernest.interfaces.gui.widgets.inbox_list import CategoryRows
+
+    c = CategoryRows()
+    c.resize(184, c.sizeHint().height())
+    qtbot.addWidget(c)
+    c.set_counts({"all": 11, "new": 3, "review": 3, "hit": 2, "want": 2, "error": 1})
+    c.set_active(key if active else ("new" if key == "all" else "all"))
+    box = c.label_rect(key)
+
+    def clear() -> None:
+        monkeypatch.setattr(
+            inbox_list,
+            "CATEGORIES",
+            tuple((k, "" if k == key else n) for k, n in inbox_list.CATEGORIES),
+        )
+
+    diff, top, bottom = gap_diff(c, box, clear)
+    _check(f"分类行 {key}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("part", ["title", "hint"])
+def test_add_bar(qtbot, monkeypatch: pytest.MonkeyPatch, part: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets import inbox_list
+    from papernest.interfaces.gui.widgets.inbox_list import AddBar
+
+    a = AddBar()
+    a.resize(400, a.height())
+    qtbot.addWidget(a)
+    a.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    a.show()  # 让布局放好"选择文件"按钮，提示框的宽度靠它
+    box = a.title_rect() if part == "title" else a.hint_rect()
+
+    def clear() -> None:
+        monkeypatch.setattr(inbox_list, "ADD_TITLE" if part == "title" else "ADD_HINT", "")
+
+    diff, top, bottom = gap_diff(a, box, clear)
+    _check(f"添加条 {part}", diff, top, bottom)
+
+
+@pytest.mark.parametrize(
+    ("text", "key", "variant"),
+    [
+        ("通过", "Enter", "go"),
+        ("提交", "Enter", "go"),
+        ("稍后", "S", "normal"),
+        ("删掉", "", "danger"),
+        ("移到回收区", "", "danger"),
+        ("加入待下载", "Enter", "go"),
+        ("忽略", "", "normal"),
+    ],
+)
+def test_bar_button(qtbot, text: str, key: str, variant: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.buttons import BarButton
+
+    b = BarButton(text, key, variant=variant)
+    qtbot.addWidget(b)
+    box = b.label_rect()
+
+    def clear() -> None:
+        b.label = ""
+
+    diff, top, bottom = gap_diff(b, box, clear)
+    _check(f"操作条按钮 {text}", diff, top, bottom)
+
+
+@pytest.mark.parametrize("on", [False, True])
+@pytest.mark.parametrize("help_text", ["", "把它当作新文献入库"])
+def test_choice_card(qtbot, on: bool, help_text: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.inbox_detail import ChoiceCard
+
+    c = ChoiceCard("skip", "跳过，不入库", help_text)
+    c.resize(420, c.height())
+    qtbot.addWidget(c)
+    c.set_on(on)
+
+    def clear() -> None:
+        c.text = ""
+
+    diff, top, bottom = gap_diff(c, c.label_rect(), clear)
+    _check("决定项", diff, top, bottom)
