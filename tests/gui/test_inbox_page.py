@@ -461,3 +461,122 @@ def test_new_detail_has_featured_title(qtbot, opened) -> None:  # type: ignore[n
     page.set_category("new")
     qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
     assert {r.key for r in page.rows()} == {FEATURED[i][0] for i in range(3)}
+
+
+# ---- 多选批量（10c 第 7 段验收时用户要求） ----
+
+
+def _select_all(qtbot, page: InboxPage, kind: str, n: int) -> None:  # type: ignore[no-untyped-def]
+    page.set_category(kind)
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == n and not page.loading, timeout=TIMEOUT)
+    page.list.selectAll()
+    qtbot.waitUntil(lambda: page.detail_stack.currentWidget() is page.batch_panel, timeout=TIMEOUT)
+
+
+def test_multi_select_shows_batch_panel_grouped(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 11, timeout=TIMEOUT)
+    page.list.selectAll()
+    qtbot.waitUntil(lambda: page.detail_stack.currentWidget() is page.batch_panel, timeout=TIMEOUT)
+    assert len(page.batch_rows) == 11
+    assert page.batch_panel.title.text() == "已选 11 项"
+    keys = set(page.batch_panel.buttons)
+    assert ("hit", "want") in keys and ("new", "approve") in keys and ("error", "discard") in keys
+    assert not any(k == "review" for k, _ in keys)  # 待审核不给批量
+    before = page.list.model().rowCount()
+    page.act("enter")  # 多选时 Enter 不作用到某一条
+    assert page.list.model().rowCount() == before and not page.busy
+    # 取消选择：回到单条详情
+    page.batch_panel.clear_requested.emit()
+    qtbot.waitUntil(
+        lambda: page.detail_stack.currentWidget() is not page.batch_panel, timeout=TIMEOUT
+    )
+    assert not page.batch_rows
+
+
+def test_batch_new_approve(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, notices = opened
+    seen: list[tuple[str, list[str]]] = []
+    _confirm_all(page, seen)
+    _select_all(qtbot, page, "new", 3)
+    page.batch_act("new", "approve")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 0 and not page.loading, timeout=TIMEOUT)
+    assert seen and len(seen[0][1]) == 3
+    assert page.session is not None and page.session.ctx.state.triage_list() == []
+    assert any("3" in n for n in notices)
+
+
+def test_batch_hit_want_and_cancel(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.confirm_plan = lambda *a, **k: False  # type: ignore[method-assign]
+    _select_all(qtbot, page, "hit", 2)
+    page.batch_act("hit", "want")
+    assert page.list.model().rowCount() == 2  # 取消：什么也没写
+    seen: list[tuple[str, list[str]]] = []
+    _confirm_all(page, seen)
+    page.batch_act("hit", "want")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 0 and not page.loading, timeout=TIMEOUT)
+    assert page.session is not None
+    dois = {w.doi for w in page.session.ctx.state.wanted_list()}
+    assert {"10.0000/fict.hit.1", "10.0000/fict.hit.2"} <= dois
+
+
+def test_batch_hit_dismiss(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    _confirm_all(page, [])
+    _select_all(qtbot, page, "hit", 2)
+    page.batch_act("hit", "dismiss")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 0 and not page.loading, timeout=TIMEOUT)
+
+
+def test_batch_error_discard_goes_through_plan(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, keys, _n = opened
+    seen: list[tuple[str, list[str]]] = []
+    _confirm_all(page, seen)
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 11, timeout=TIMEOUT)
+    page.list.selectAll()
+    qtbot.waitUntil(lambda: page.detail_stack.currentWidget() is page.batch_panel, timeout=TIMEOUT)
+    page.batch_act("error", "discard")
+    qtbot.waitUntil(lambda: not page.busy and page.snapshot is not None, timeout=TIMEOUT)
+    qtbot.waitUntil(lambda: page.snapshot.counts.by_kind.get("error", 0) == 0, timeout=TIMEOUT)
+    assert seen and seen[0][0].endswith("移到回收区")
+    assert page.session is not None
+    assert not (page.session.ctx.library.root / "inbox" / ERROR_FILE).exists()
+    # 其他类没动
+    assert page.snapshot.counts.by_kind.get("hit") == 2
+
+
+def test_list_journal_uses_short_name() -> None:
+    from types import SimpleNamespace
+
+    from papernest.services.inbox_feed import InboxEntry
+
+    long_name = SimpleNamespace(name="Advanced Materials", abbr="AdvMater", iso_abbr=None)
+    iso = SimpleNamespace(name="Angewandte Chemie", abbr="ACIE", iso_abbr="Angew. Chem.")
+    table = {"Advanced Materials": long_name, "Angewandte Chemie": iso}
+    ctx: Any = SimpleNamespace(vocab=SimpleNamespace(journal=table.get))
+
+    def sub(journal: str | None, year: int | None, subtitle: str = "x") -> str:
+        e = InboxEntry(
+            kind="hit", key="k", title="t", subtitle=subtitle, when="", journal=journal, year=year
+        )
+        return inbox_data._subtitle(ctx, e)
+
+    assert sub("Advanced Materials", 2026) == "AdvMater · 2026"
+    assert sub("Angewandte Chemie", 2025) == "Angew. Chem. · 2025"
+    assert sub("Unknown J", None) == "Unknown J"  # 词表里没有：原样
+    assert sub(None, None, "服务拼好的") == "服务拼好的"  # 没给原值：用服务的
+
+
+def test_esc_clears_multi_select_and_hint_shown(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtCore import Qt
+
+    _win, page, _keys, _n = opened
+    assert "多选" in page.multi_hint.text()
+    _select_all(qtbot, page, "hit", 2)
+    page.list.setFocus()
+    qtbot.keyClick(page.list, Qt.Key.Key_Escape)
+    qtbot.waitUntil(
+        lambda: page.detail_stack.currentWidget() is not page.batch_panel, timeout=TIMEOUT
+    )
+    assert len(page.list.selected_rows()) == 1 and not page.batch_rows

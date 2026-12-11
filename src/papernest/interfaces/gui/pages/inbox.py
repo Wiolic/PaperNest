@@ -42,6 +42,7 @@ from papernest.interfaces.gui.inbox_data import (
     ReviewView,
     WantView,
     hit_url,
+    hits_by_run,
     load_error,
     load_hit,
     load_inbox,
@@ -54,6 +55,7 @@ from papernest.interfaces.gui.library_data import DetailData, TagInfo, doi_in
 from papernest.interfaces.gui.pages.paper_actions import PaperDetailPage
 from papernest.interfaces.gui.widgets.common import TextLine
 from papernest.interfaces.gui.widgets.detail import DetailPanel
+from papernest.interfaces.gui.widgets.inbox_batch import BatchPanel
 from papernest.interfaces.gui.widgets.inbox_detail import (
     ErrorPanel,
     HitPanel,
@@ -80,6 +82,7 @@ from papernest.services.maintenance import DeleteResult
 from papernest.services.review_preview import preview_resolve
 
 LIST_W = 420
+MULTI_HINT = "Ctrl/Shift 点选可多选 · Esc 取消"
 FILE_FILTER = "文献（*.pdf *.docx *.doc *.html *.htm *.md *.txt）;;所有文件（*）"
 URL_ROUTE = {
     "pdf": "PDF，入库",
@@ -159,14 +162,14 @@ class InboxPage(PaperDetailPage):
         cnt.setContentsMargins(2, 0, 2, 0)
         self.count_line = TextLine("", theme.font(12), theme.INK_2, height=18)
         cnt.addWidget(self.count_line, 1)
-        self.order_line = TextLine(
-            "按时间，新的在上",
+        self.multi_hint = TextLine(
+            MULTI_HINT,
             theme.font(12),
-            theme.INK_2,
+            theme.INK_3,
             height=18,
             align=Qt.AlignmentFlag.AlignRight,
         )
-        cnt.addWidget(self.order_line)
+        cnt.addWidget(self.multi_hint)
         lc.addLayout(cnt)
         self.list_stack = QStackedWidget()
         self.list = InboxListView()
@@ -207,13 +210,17 @@ class InboxPage(PaperDetailPage):
         self.hit_panel = HitPanel()
         self.want_panel = WantPanel()
         self.error_panel = ErrorPanel()
+        self.batch_panel = BatchPanel()
+        self.batch_panel.action.connect(self.batch_act)
+        self.batch_panel.clear_requested.connect(self.clear_batch)
+        self.batch_rows: list[InboxRow] = []
         self.panels: dict[str, KindPanel] = {
             "review": self.review_panel,
             "hit": self.hit_panel,
             "want": self.want_panel,
             "error": self.error_panel,
         }
-        for w in (self.placeholder, self.new_view, *self.panels.values()):
+        for w in (self.placeholder, self.new_view, *self.panels.values(), self.batch_panel):
             self.detail_stack.addWidget(w)
         for p in self.panels.values():
             p.action.connect(self.act)
@@ -223,6 +230,7 @@ class InboxPage(PaperDetailPage):
 
         # ---- 信号与快捷键 ----
         self.list.current_row_changed.connect(self._row_changed)
+        self.list.selection_changed.connect(self._selection_changed)
         self.add_bar.files_dropped.connect(self.add_files)
         self.add_bar.text_dropped.connect(self.add_text)
         self.add_bar.choose_clicked.connect(self.choose_and_add)
@@ -231,6 +239,9 @@ class InboxPage(PaperDetailPage):
         self._shortcut(Qt.Key.Key_S, lambda: self.act("later"))
         self._shortcut(Qt.Key.Key_T, self.open_tag_picker)
         self._shortcut(QKeySequence.StandardKey.Paste, self.paste)
+        # Esc 取消多选：列表与批量面板自己接键，不用 QShortcut，免得抢研究笔记编辑框的 Esc
+        self.list.escape_pressed.connect(self.clear_batch)
+        self.batch_panel.escape_pressed.connect(self.clear_batch)
         for key, step in ((Qt.Key.Key_Up, -1), (Qt.Key.Key_Down, 1)):
             sc = QShortcut(QKeySequence(key), self.detail_stack)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -381,8 +392,37 @@ class InboxPage(PaperDetailPage):
     # ---- 选中与详情 ----
 
     def _row_changed(self, row: object) -> None:
-        if isinstance(row, InboxRow):
+        if len(self.list.selected_rows()) > 1:
+            self._show_batch()
+        elif isinstance(row, InboxRow):
             self.show_row(row)
+
+    def _selection_changed(self) -> None:
+        sel = self.list.selected_rows()
+        if len(sel) > 1:
+            self._show_batch()
+        elif self.batch_rows:
+            # 从多选回到一条：显示那一条
+            self.batch_rows = []
+            row = sel[0] if sel else self.list.current_row()
+            if row is not None:
+                self.current = None
+                self.show_row(row)
+
+    def _show_batch(self) -> None:
+        self._leave_note()
+        self.batch_rows = self.list.selected_rows()
+        self.batch_panel.fill(self.batch_rows)
+        self.batch_panel.set_busy(False)
+        self.detail_stack.setCurrentWidget(self.batch_panel)
+
+    def clear_batch(self) -> None:
+        if not self.batch_rows:
+            return
+        row = self.list.current_row()
+        self.list.clearSelection()
+        if row is not None:
+            self.list.select_ident(row.ident)
 
     def select(self, ident: tuple[str, str]) -> bool:
         return self.list.select_ident(ident)
@@ -499,8 +539,8 @@ class InboxPage(PaperDetailPage):
     def act(self, key: str) -> None:
         """操作条按钮与快捷键。Enter 是本类的主操作。"""
         row = self.current_row()
-        if row is None or self.busy:
-            return
+        if row is None or self.busy or self.batch_rows:
+            return  # 多选时 Enter/S 不作用到某一条
         if key == "later":
             self.later()
             return
@@ -818,6 +858,124 @@ class InboxPage(PaperDetailPage):
 
         self._work(lambda: inbox_errors.plan_discard_error(ctx, row.key), planned)
 
+    # ---- 多选批量 ----
+
+    def batch_act(self, kind: str, key: str) -> None:
+        if self.session is None or self.busy:
+            return
+        rows = [r for r in self.batch_rows if r.kind == kind]
+        if not rows:
+            return
+        session = self.session
+        ctx = session.ctx
+        titles = [r.title for r in rows]
+        label = KIND_LABEL.get(kind, "")
+        if kind == "want" and key == "assist":
+            self.start_assist([r.key for r in rows])
+            return
+        if kind == "error" and key == "discard":
+            self._batch_discard(rows)
+            return
+        specs: dict[tuple[str, str], tuple[str, str, Callable[[], str]]] = {
+            ("new", "approve"): (
+                "全部通过",
+                f"把 {len(rows)} 篇新入库标为已过目？",
+                lambda: self._each(rows, lambda r: triage.clear_triage(ctx, r.key), "已通过"),
+            ),
+            ("hit", "want"): (
+                "加入待下载",
+                f"把 {len(rows)} 条查新结果加入待下载？",
+                lambda: _hits_want(ctx, rows),
+            ),
+            ("hit", "dismiss"): (
+                "忽略",
+                f"忽略 {len(rows)} 条查新结果？",
+                lambda: _hits_dismiss(ctx, rows),
+            ),
+            ("want", "dismiss"): (
+                "忽略",
+                f"把 {len(rows)} 条待下载标为忽略？",
+                lambda: _wants_dismiss(ctx, rows),
+            ),
+        }
+        spec = specs.get((kind, key))
+        if spec is None:
+            return
+        title, summary, work = spec
+        if not self.confirm_plan(f"{label} · {title}", summary, titles, ok_text=title):
+            return
+        self._batch_work(work)
+
+    def _each(self, rows: list[InboxRow], fn: Callable[[InboxRow], Any], verb: str) -> str:
+        for r in rows:
+            fn(r)
+        return f"{verb} {len(rows)} 条"
+
+    def _batch_work(self, work: Callable[[], str]) -> None:
+        self.busy = True
+        self.batch_panel.set_busy(True)
+
+        def done(msg: object) -> None:
+            self.busy = False
+            self._after_batch(str(msg))
+
+        def fail(e: BaseException) -> None:
+            self.busy = False
+            self.batch_panel.set_busy(False)
+            self.report_error(e)
+            self._after_batch("")  # 部分条目可能已处理：重读
+
+        run_in_thread(work, done, fail)
+
+    def _after_batch(self, notice: str) -> None:
+        self.batch_rows = []
+        self.current = None
+        self._pending_select = None
+        self.list.clearSelection()
+        if notice:
+            self.notify(notice)
+        self.reload()
+
+    def _batch_discard(self, rows: list[InboxRow]) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+
+        def plans() -> list[inbox_errors.DiscardErrorPlan]:
+            return [inbox_errors.plan_discard_error(ctx, r.key) for r in rows]
+
+        def planned(res: object) -> None:
+            self.busy = False
+            self.batch_panel.set_busy(False)
+            assert isinstance(res, list)
+            files = [pl.file for pl in res if pl.file]
+            if not self.confirm_plan(
+                "入库失败 · 移到回收区",
+                f"把 {len(res)} 个入库失败的文件移到回收区？",
+                files or [pl.original_name for pl in res],
+                notes=[
+                    "源文件移到库里的回收区，可在设置 → 维护里恢复。",
+                    "这些失败记录会从收件里去掉；同一文件以后再放进来会重新入库。",
+                ],
+                ok_text="移到回收区",
+                danger=True,
+            ):
+                return
+            self._batch_work(
+                lambda: self._each(
+                    rows, lambda r: inbox_errors.apply_discard_error(ctx, r.key), "已移到回收区"
+                )
+            )
+
+        self.busy = True
+        self.batch_panel.set_busy(True)
+
+        def fail(e: BaseException) -> None:
+            self.busy = False
+            self.batch_panel.set_busy(False)
+            self.report_error(e)
+
+        run_in_thread(plans, planned, fail)
+
     # ---- 确认（测试里替换） ----
 
     def confirm_plan(
@@ -1017,6 +1175,28 @@ class InboxPage(PaperDetailPage):
     def reveal_folder(self, folder: Path) -> None:
         """导出目录在库内（`.papernest/exports` 一类）。测试里替换。"""
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+
+def _hits_want(ctx: Any, rows: list[InboxRow]) -> str:
+    added = 0
+    skipped: list[str] = []
+    for run_id, keys in hits_by_run(rows).items():
+        res = acquire_wanted.wanted_from_hits(ctx, run_id, keys)
+        added += len(res.added)
+        skipped += [s.detail or s.reason for s in res.skipped]
+    msg = f"已加入待下载 {added} 条"
+    return msg + (f"；{len(skipped)} 条没有加入" if skipped else "")
+
+
+def _wants_dismiss(ctx: Any, rows: list[InboxRow]) -> str:
+    acquire_wanted.dismiss(ctx, [r.key for r in rows])
+    return f"已忽略 {len(rows)} 条"
+
+
+def _hits_dismiss(ctx: Any, rows: list[InboxRow]) -> str:
+    for run_id, keys in hits_by_run(rows).items():
+        acquire_wanted.dismiss_hits(ctx, run_id, keys)
+    return f"已忽略 {len(rows)} 条"
 
 
 def _skip_text(status: str, reason: str) -> str:

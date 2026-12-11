@@ -76,12 +76,12 @@ class OkBar(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(51)
+        self.setFixedHeight(64)
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(26, 10, 26, 10)
-        self.row.setSpacing(8)
+        self.row.setContentsMargins(26, 13, 26, 13)
+        self.row.setSpacing(10)
         self.buttons: dict[str, BarButton] = {}
-        self.status = TextLine("", theme.font(12), theme.INK_3, height=30)
+        self.status = TextLine("", theme.font(12), theme.INK_3, height=38)
         self.status.setMinimumWidth(40)
 
     def set_buttons(self, specs: list[tuple[str, str, str, str]]) -> None:
@@ -93,7 +93,7 @@ class OkBar(QWidget):
                 w.deleteLater()
         self.buttons = {}
         for key, text, hint, variant in specs:
-            b = BarButton(text, hint, variant=variant)
+            b = BarButton(text, hint, variant=variant, large=True)
             self.buttons[key] = b
             self.row.addWidget(b)
         self.row.addStretch(1)
@@ -101,6 +101,14 @@ class OkBar(QWidget):
 
     def set_status(self, text: str) -> None:
         self.status.set_text(text)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        # 底色 + 上沿分隔线：和正文分开，一眼能看到（10c 第 7 段验收）
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(theme.PANEL_2))
+        p.setPen(QPen(QColor(theme.LINE), 1))
+        p.drawLine(0, 0, self.width(), 0)
+        p.end()
 
     def set_busy(self, busy: bool) -> None:
         for b in self.buttons.values():
@@ -112,12 +120,6 @@ class OkBar(QWidget):
             b.setProperty("allowed", ok)
             b.setEnabled(ok)
             b.setToolTip(why or b.toolTip())
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(theme.CARD))
-        p.fillRect(0, 0, self.width(), 1, QColor(theme.LINE_2))
-        p.end()
 
 
 class KindPanel(QWidget):

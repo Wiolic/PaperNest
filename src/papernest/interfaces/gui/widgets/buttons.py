@@ -156,12 +156,21 @@ class ActionButton(QWidget):
 
 BAR_H = 30
 BAR_PAD = 14
+# 收件底部操作条用的大号（10c 第 7 段验收：原尺寸"太不明显"）
+BAR_H_LARGE = 38
+BAR_PAD_LARGE = 20
 KEY_GAP = 5
 KEY_INK = "#AAA69C"
 
 
-def key_font() -> QFont:
-    return theme.font(10.5, kind="latin")
+def key_font(large: bool = False) -> QFont:
+    return theme.font(11.5 if large else 10.5, kind="latin")
+
+
+def bar_font(large: bool = False) -> QFont:
+    if large:
+        return theme.font(theme.FS_BUTTON + 1.5, weight=QFont.Weight.DemiBold)
+    return button_font()
 
 
 class BarButton(ActionButton):
@@ -173,26 +182,31 @@ class BarButton(ActionButton):
         key: str = "",
         *,
         variant: str = "normal",
+        large: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         self.key = key
         self.variant = variant
+        self.large = large
         super().__init__(text, parent=parent)
-        self.setFixedHeight(BAR_H)
+        self.setFixedHeight(BAR_H_LARGE if large else BAR_H)
         if key:
             self.setToolTip(f"快捷键 {key}")
 
     def _fit(self) -> None:
-        w = math.ceil(text_width(button_font(), self.label)) + BAR_PAD * 2 + 2
+        large = getattr(self, "large", False)
+        pad = BAR_PAD_LARGE if large else BAR_PAD
+        w = math.ceil(text_width(bar_font(large), self.label)) + pad * 2 + 2
         key = getattr(self, "key", "")
         if key:
-            w += KEY_GAP + math.ceil(text_width(key_font(), key))
+            w += KEY_GAP + math.ceil(text_width(key_font(large), key))
         self.setFixedWidth(w)
 
     def label_rect(self) -> QRectF:
         """汉字部分的框（量居中用）：按字宽，水平位置与绘制一致。"""
-        lw = text_width(button_font(), self.label)
-        total = lw + (KEY_GAP + text_width(key_font(), self.key) if self.key else 0)
+        lw = text_width(bar_font(self.large), self.label)
+        kw = text_width(key_font(self.large), self.key) if self.key else 0
+        total = lw + (KEY_GAP + kw if self.key else 0)
         x = (self.width() - total) / 2
         return QRectF(x, 0, lw, self.height())
 
@@ -220,14 +234,16 @@ class BarButton(ActionButton):
         p.setBrush(bg)
         p.drawRoundedRect(r, theme.R_CTRL, theme.R_CTRL)
         lr = self.label_rect()
-        draw_centered_text(p, lr, self.label, button_font(), ink, align=Qt.AlignmentFlag.AlignLeft)
+        draw_centered_text(
+            p, lr, self.label, bar_font(self.large), ink, align=Qt.AlignmentFlag.AlignLeft
+        )
         if self.key:
-            kw = text_width(key_font(), self.key)
+            kw = text_width(key_font(self.large), self.key)
             draw_centered_text(
                 p,
                 QRectF(lr.right() + KEY_GAP, 0, kw, self.height()),
                 self.key,
-                key_font(),
+                key_font(self.large),
                 KEY_INK,
                 align=Qt.AlignmentFlag.AlignLeft,
             )

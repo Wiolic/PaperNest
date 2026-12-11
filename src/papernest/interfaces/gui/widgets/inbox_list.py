@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QDragLeaveEvent,
     QDropEvent,
     QFont,
+    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -387,6 +388,8 @@ class InboxDelegate(QStyledItemDelegate):
 
 class InboxListView(QListView):
     current_row_changed = Signal(object)  # InboxRow | None
+    selection_changed = Signal()  # 多选变了（批量面板用）
+    escape_pressed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -395,13 +398,15 @@ class InboxListView(QListView):
         self.hover_row = -1
         self.setMouseTracking(True)
         self.setUniformItemSizes(True)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        # Ctrl/Shift 点选多条、Ctrl+A 全选（10c 第 7 段验收用户要求）
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setItemDelegate(InboxDelegate(self))
         self.setSpacing(0)
         self.selectionModel().currentChanged.connect(self._current)
+        self.selectionModel().selectionChanged.connect(lambda *_: self.selection_changed.emit())
 
     def _current(self, cur: QModelIndex, _prev: QModelIndex) -> None:
         self.current_row_changed.emit(self.inbox_model.row_data(cur.row()))
@@ -419,6 +424,16 @@ class InboxListView(QListView):
 
     def current_row(self) -> InboxRow | None:
         return self.inbox_model.row_data(self.currentIndex().row())
+
+    def selected_rows(self) -> list[InboxRow]:
+        rows = sorted(i.row() for i in self.selectionModel().selectedRows())
+        return [r for r in (self.inbox_model.row_data(i) for i in rows) if r is not None]
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802
+        if e.key() == Qt.Key.Key_Escape and len(self.selectionModel().selectedRows()) > 1:
+            self.escape_pressed.emit()
+            return
+        super().keyPressEvent(e)
 
     def mouseMoveEvent(self, e: QMouseEvent) -> None:  # noqa: N802
         row = self.indexAt(e.position().toPoint()).row()

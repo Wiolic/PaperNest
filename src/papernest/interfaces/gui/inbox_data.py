@@ -12,7 +12,13 @@ from typing import Any
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import DiscoveryHit, LedgerEntry, ReviewItem, WantedItem
-from papernest.interfaces.gui.library_data import DetailData, TagInfo, load_detail, load_tags
+from papernest.interfaces.gui.library_data import (
+    DetailData,
+    TagInfo,
+    journal_short,
+    load_detail,
+    load_tags,
+)
 from papernest.services import acquire, inbox_errors, inbox_feed, review
 from papernest.services.acquire import AcquireStatus
 from papernest.services.context import ServiceContext
@@ -120,7 +126,16 @@ def _review_source(item: ReviewItem | None, entry: InboxEntry) -> str:
     return f"新文件 {name}" if name else entry.subtitle
 
 
-def _row(entry: InboxEntry, reviews: dict[str, ReviewItem]) -> InboxRow:
+def _subtitle(ctx: ServiceContext, entry: InboxEntry) -> str:
+    """期刊一律用简称（与文献页同一规则）；服务没给期刊原值时用它拼好的一句。"""
+    if entry.journal is None and entry.year is None:
+        return entry.subtitle
+    journal = journal_short(ctx, entry.journal)
+    return " · ".join(x for x in (journal, str(entry.year) if entry.year else "") if x)
+
+
+def _row(ctx: ServiceContext, entry: InboxEntry, reviews: dict[str, ReviewItem]) -> InboxRow:
+    entry = entry.model_copy(update={"subtitle": _subtitle(ctx, entry)})
     source = entry.subtitle
     sub: str | None = None
     if entry.kind == "review":
@@ -152,7 +167,7 @@ def load_inbox(ctx: ServiceContext) -> InboxSnapshot:
         by[e.kind] = by.get(e.kind, 0) + 1
     counts = InboxCounts(total=len(entries), by_kind=by)
     return InboxSnapshot(
-        rows=[_row(e, reviews) for e in entries], counts=counts, tags=load_tags(ctx)
+        rows=[_row(ctx, e, reviews) for e in entries], counts=counts, tags=load_tags(ctx)
     )
 
 
@@ -379,3 +394,35 @@ def timedelta_text(seconds: float) -> str:
     """协助下载面板的倒计时：M:SS。"""
     s = max(0, int(seconds))
     return f"{s // 60}:{s % 60:02d}"
+
+
+# ---- 多选批量处理（10c 第 7 段验收时用户要求） ----
+
+# 每类可批量做的操作：(键, 按钮字)。待审核要逐条看裁决，不给批量。
+BATCH_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
+    "new": (("approve", "全部通过"),),
+    "hit": (("want", "加入待下载"), ("dismiss", "忽略")),
+    "want": (("assist", "协助下载"), ("dismiss", "忽略")),
+    "error": (("discard", "移到回收区"),),
+    "review": (),
+}
+BATCH_NOTE = {"review": "待审核要逐条看，不能批量处理"}
+
+
+def group_by_kind(rows: list[InboxRow]) -> dict[str, list[InboxRow]]:
+    """按 KIND_LABEL 的顺序分组，组内保持列表顺序。"""
+    out: dict[str, list[InboxRow]] = {}
+    for kind in KIND_LABEL:
+        picked = [r for r in rows if r.kind == kind]
+        if picked:
+            out[kind] = picked
+    return out
+
+
+def hits_by_run(rows: list[InboxRow]) -> dict[str, list[str]]:
+    """查新行的键是 `run_id|hit_key`：按运行分组，批量服务一次只收一个运行。"""
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        run_id, key = r.key.split("|", 1)
+        out.setdefault(run_id, []).append(key)
+    return out
