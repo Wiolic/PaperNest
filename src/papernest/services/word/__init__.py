@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,7 +29,7 @@ from papernest.services.word.refresh import (
     compute_refresh,
     new_cite_id,
 )
-from papernest.services.word.render import Run, StyleInfo, list_styles
+from papernest.services.word.render import Run, StyleInfo, list_styles, render, runs_text
 from papernest.services.word.store import CiteEntry, DocStore, parse, pick_part
 
 MAX_CITE_KEYS = 20
@@ -44,6 +45,7 @@ __all__ = [
     "StyleInfo",
     "UnknownCite",
     "document_status",
+    "format_reference",
     "insert_citation",
     "list_documents",
     "list_word_styles",
@@ -369,6 +371,29 @@ def reveal_document_folder(ctx: ServiceContext, doc: str | None = None) -> Revea
     folder = Path(path).parent
     ctx.opener(folder)
     return RevealFolderResult(folder=str(folder))
+
+
+_LABEL_RE = re.compile(r"^\s*(?:\[\d+\]|\(\d+\)|\d+[.)])\s*")
+
+
+def format_reference(ctx: ServiceContext, citekey: str, style: str | None = None) -> str:
+    """一篇文献按样式排成参考文献表的一条纯文本（界面"复制引用"用；不连 Word）。
+
+    样式缺省取库配置 `[word] default_style`；编号类样式的序号（[1]、1.）去掉。
+    """
+    item = _lib_view(ctx).get_item(citekey)
+    if item is None:
+        raise PaperNestError(
+            ErrorCode.CITEKEY_NOT_FOUND, f"找不到文献：{citekey}", {"citekey": citekey}
+        )
+    out = render(
+        style or ctx.library.config.word.default_style,
+        {citekey: item.csl},
+        [[citekey]],
+        csl_dir=_csl_dir(ctx),
+    )
+    text = runs_text(out.bibliography[0]) if out.bibliography else ""
+    return _LABEL_RE.sub("", text.replace("\t", " ")).strip()
 
 
 # 自动建议（autocite.py 依赖本文件里的内部函数，所以再导出放在最后）

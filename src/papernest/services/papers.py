@@ -133,6 +133,18 @@ def open_file(
     return OpenResult(opened=path.name)
 
 
+def reveal_paper(ctx: ServiceContext, citekey: str) -> OpenResult:
+    """在系统文件管理器里打开该篇主文件所在的文件夹；没有主文件时打开笔记所在的文件夹。
+
+    路径只来自 Library 的方法（库内）；不选中文件（选中要另起外部程序，属适配层）。
+    """
+    note = _require_note(ctx, citekey)
+    main = ctx.library.main_file(citekey)
+    folder = (main or note).parent
+    ctx.opener(folder)
+    return OpenResult(opened=folder.name)
+
+
 def paper_file_by_name(ctx: ServiceContext, citekey: str, name: str) -> Path:
     """按文件名取该篇的笔记、主文件或 SI 文件（REST 下载用）。
 
