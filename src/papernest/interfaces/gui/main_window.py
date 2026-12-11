@@ -5,13 +5,15 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QSettings, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QStackedWidget, QVBoxLayout
 
 from papernest.core.errors import PaperNestError
 from papernest.interfaces.gui import theme
+from papernest.interfaces.gui.dialogs.help import HelpWindow
 from papernest.interfaces.gui.dialogs.jobs_dialog import JobsDialog
+from papernest.interfaces.gui.help_data import QUICKSTART, chapter_for_page
 from papernest.interfaces.gui.jobs_bridge import JobsBridge, JobsSnapshot
 from papernest.interfaces.gui.pages.base import Page
 from papernest.interfaces.gui.pages.inbox import InboxPage
@@ -73,7 +75,7 @@ class MainWindow(DottedBackground):
         self.corners = CornerMask(self.board, radius=theme.R_BIG)
         library = self.pages["library"]
         assert isinstance(library, LibraryPage)
-        library.navigate.connect(self.show_page)
+        library.navigate.connect(self.navigate_to)
         library.library_count.connect(
             lambda n: self.sidebar.brand.set_library(session.library_name, n)
         )
@@ -98,6 +100,9 @@ class MainWindow(DottedBackground):
         self.bridge = JobsBridge(lambda: self.session.ctx if self.session else None, self)
         self.bridge.updated.connect(self._on_jobs)
         self.sidebar.job_card.clicked.connect(self.open_jobs_dialog)
+        self._help: HelpWindow | None = None
+        self.sidebar.help_link.clicked.connect(self.open_help)
+        QShortcut(QKeySequence(Qt.Key.Key_F1), self).activated.connect(self.open_help)
         self._jobs_dialog: JobsDialog | None = None
         self._had_active = False
 
@@ -127,6 +132,45 @@ class MainWindow(DottedBackground):
         self.stack.setCurrentWidget(page)
         self.sidebar.set_current(key, page.side_widget())
         self.setWindowTitle(f"{APP_NAME} — {page.title}")
+
+    def navigate_to(self, target: str) -> None:
+        """`页` 或 `settings/节[/词表]`：如文献页"管理"→ 设置 → 词表 → 标签。"""
+        page, _, rest = target.partition("/")
+        self.show_page(page)
+        if page != "settings" or not rest or self.current_page() != "settings":
+            return
+        section, _, sub = rest.partition("/")
+        settings_page = self.pages["settings"]
+        assert isinstance(settings_page, SettingsPage)
+        settings_page.request_section(section)
+        panel = settings_page.panels.get(section)
+        request_vocab = getattr(panel, "request_vocab", None)
+        if sub and settings_page.section == section and callable(request_vocab):
+            request_vocab(sub)
+
+    # ---- 使用说明 ----
+
+    def open_help(self, chapter: str | None = None) -> HelpWindow:
+        """打开（或带到前面）使用说明，停在当前页对应的一章。"""
+        if self._help is None:
+            self._help = HelpWindow(self)
+            self._help.setAttribute(
+                Qt.WidgetAttribute.WA_DontShowOnScreen,
+                self.testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen),
+            )
+        self._help.open_chapter(chapter or chapter_for_page(self.current_page()))
+        self._help.show()
+        self._help.raise_()
+        self._help.activateWindow()
+        return self._help
+
+    def maybe_first_help(self) -> bool:
+        """第一次启动时自动打开"快速上手"；记在 QSettings `help/seen`。"""
+        if self.settings is None or self.settings.value("help/seen", False, type=bool):
+            return False
+        self.settings.setValue("help/seen", True)
+        self.open_help(QUICKSTART)
+        return True
 
     # ---- 任务与收件计数 ----
 

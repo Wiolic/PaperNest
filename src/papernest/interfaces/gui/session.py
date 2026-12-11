@@ -7,6 +7,7 @@ ServiceContext 的 State 与 Index 连接带锁、允许跨线程；界面所有
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 from papernest.core.index import SearchQuery
 from papernest.core.state import JobRecord
 from papernest.services import jobs
+from papernest.services import settings as settings_svc
 from papernest.services.context import (
     AdapterMode,
     ServiceContext,
@@ -31,6 +33,19 @@ _log = logging.getLogger(__name__)
 STEPS = ("读配置", "打开库", "检查索引", "准备界面")
 
 Progress = Callable[[int, str], None]
+
+
+def gui_library_path(explicit: Path | None) -> Path:
+    """桌面程序打开哪个库：显式参数 → PAPERNEST_LIBRARY → 上次用的（最近列表里第一个还在的）
+    → 用户配置 default_library。桌面程序要"下次打开还是上次那个库"；界面里建库、换库只记最近
+    列表、不改 default_library（那是命令行的默认），所以在这里先看最近列表（10c 第 7 段验收）。
+    """
+    if explicit is not None or os.environ.get("PAPERNEST_LIBRARY"):
+        return resolve_library_path(explicit)
+    for r in settings_svc.recent_libraries():
+        if r.exists:
+            return Path(r.path)
+    return resolve_library_path(None)
 
 
 @dataclass
@@ -57,7 +72,7 @@ class GuiSession:
         """在工作线程里调用：解析库路径、打开库、同步索引。"""
         report = progress or (lambda _i, _s: None)
         report(0, STEPS[0])
-        path = resolve_library_path(explicit)
+        path = gui_library_path(explicit)
         report(1, STEPS[1])
 
         def factory() -> ServiceContext:

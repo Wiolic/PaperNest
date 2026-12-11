@@ -225,6 +225,10 @@ class Launcher(QObject):
         self._wire(window)
         window.show()
         self.splash.close()
+        from papernest.interfaces.gui.main_window import MainWindow
+
+        if self.on_screen and isinstance(window, MainWindow):
+            window.maybe_first_help()  # 第一次启动自动打开"快速上手"
         self.ready.emit(window)
 
     def _wire(self, window: QWidget) -> None:

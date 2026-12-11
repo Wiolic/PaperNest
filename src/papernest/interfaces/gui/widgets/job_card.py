@@ -1,4 +1,8 @@
-"""侧栏底部的任务卡：环形进度 + "入库 2 / 5"；没有活跃任务时隐藏，点击打开任务对话框。"""
+"""侧栏底部的任务卡：环形进度 + "入库 2 / 5"；点击打开任务对话框。
+
+没有活跃任务时也显示（"没有进行中的任务"），否则空闲时看不到任务记录、没法续跑中断的任务
+（10c 第 7 段验收写使用说明时发现）。
+"""
 
 from __future__ import annotations
 
@@ -12,6 +16,7 @@ from papernest.interfaces.gui.text import job_kind_label, job_status_label
 from papernest.interfaces.gui.widgets.text import draw_centered_text
 
 HEIGHT = 46
+IDLE = ("没有进行中的任务", "点这里看任务记录")
 RING = 26
 RING_W = 4.0
 
@@ -45,14 +50,17 @@ class JobCard(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("查看任务")
-        self.line1 = ""
-        self.line2 = ""
+        self.line1, self.line2 = IDLE
         self.fraction: float | None = None
-        self.setVisible(False)
+        self.idle = True
+        self.setAccessibleName(self.line1)
 
     def set_jobs(self, active: list[JobRecord]) -> None:
-        self.line1, self.line2, self.fraction = summarize(active)
-        self.setVisible(bool(active))
+        self.idle = not active
+        if self.idle:
+            (self.line1, self.line2), self.fraction = IDLE, None
+        else:
+            self.line1, self.line2, self.fraction = summarize(active)
         self.setAccessibleName(self.line1)
         self.update()
 
@@ -71,11 +79,12 @@ class JobCard(QWidget):
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(ring)
-        pen.setColor(QColor(theme.PRIMARY))
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        frac = self.fraction if self.fraction is not None else 0.25
-        p.drawArc(ring, 90 * 16, -round(frac * 360 * 16))
+        if not self.idle:  # 空闲时只画空环
+            pen.setColor(QColor(theme.PRIMARY))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            frac = self.fraction if self.fraction is not None else 0.25
+            p.drawArc(ring, 90 * 16, -round(frac * 360 * 16))
 
         x = 10 + RING + 9
         w = r.width() - x - 10
@@ -84,7 +93,7 @@ class JobCard(QWidget):
             QRectF(x, 7, w, 16),
             self.line1,
             theme.font(12, weight=QFont.Weight.Medium),
-            theme.INK,
+            theme.INK_2 if self.idle else theme.INK,
             align=Qt.AlignmentFlag.AlignLeft,
         )
         draw_centered_text(

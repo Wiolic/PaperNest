@@ -295,7 +295,7 @@ class LibraryPage(PaperDetailPage):
         )
         self.manage_link = LinkLine("管理")
         self.manage_link.setToolTip("设置 → 词表 → 标签")
-        self.manage_link.clicked.connect(lambda: self.navigate.emit("settings"))
+        self.manage_link.clicked.connect(lambda: self.navigate.emit("settings/vocab/tags"))
         hd.addWidget(self.manage_link)
         lay.addLayout(hd)
         lay.addSpacing(6)

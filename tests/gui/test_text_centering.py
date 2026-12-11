@@ -460,10 +460,11 @@ def test_add_bar(qtbot, monkeypatch: pytest.MonkeyPatch, part: str) -> None:  # 
         ("忽略", "", "normal"),
     ],
 )
-def test_bar_button(qtbot, text: str, key: str, variant: str) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("large", [False, True])
+def test_bar_button(qtbot, text: str, key: str, variant: str, large: bool) -> None:  # type: ignore[no-untyped-def]
     from papernest.interfaces.gui.widgets.buttons import BarButton
 
-    b = BarButton(text, key, variant=variant)
+    b = BarButton(text, key, variant=variant, large=large)
     qtbot.addWidget(b)
     box = b.label_rect()
 
@@ -680,3 +681,17 @@ def test_settings_card_title_and_label(qtbot, text: str) -> None:  # type: ignor
 
     diff, top, bottom = gap_diff(line, QRectF(line.rect()), clear)
     _check(f"卡片标题 {text}", diff, top, bottom)
+
+
+def test_help_link(qtbot, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets import sidebar
+
+    w = sidebar.HelpLink()
+    w.resize(184, w.height())
+    qtbot.addWidget(w)
+
+    def clear() -> None:
+        monkeypatch.setattr(sidebar, "HELP_TEXT", "")
+
+    diff, top, bottom = gap_diff(w, w.label_rect(), clear)
+    _check("侧栏使用说明", diff, top, bottom)

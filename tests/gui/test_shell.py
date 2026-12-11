@@ -88,11 +88,12 @@ def _fake_running_job(window: MainWindow) -> str:
 def test_job_card_shows_fake_job(qtbot, window: MainWindow) -> None:  # type: ignore[no-untyped-def]
     card = window.sidebar.job_card
     qtbot.waitUntil(lambda: window.bridge.last is not None, timeout=TIMEOUT)
-    assert not card.isVisibleTo(window)  # 没有任务时隐藏
+    # 没有任务时也显示，能点开看任务记录（10c 第 7 段验收改）
+    assert card.isVisibleTo(window) and card.idle and card.line1 == "没有进行中的任务"
 
     _fake_running_job(window)
     window.bridge.poll()
-    qtbot.waitUntil(lambda: card.isVisibleTo(window), timeout=TIMEOUT)
+    qtbot.waitUntil(lambda: not card.idle, timeout=TIMEOUT)
     assert card.line1 == "入库 2 / 5"
     assert card.line2 == "抽取元数据"
     assert card.fraction == pytest.approx(0.4)
@@ -219,3 +220,20 @@ def test_tag_style() -> None:
     assert a == b and (a.bg, a.fg, a.dot) in theme.TAG_PALETTE
     custom = theme.tag_style("x", "#336699")
     assert custom.dot == "#336699" and custom.bg != custom.dot
+
+
+def test_gui_opens_last_used_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 不带参数启动：打开最近列表里第一个还在的库，而不是只认 default_library（10c 第 7 段验收）
+    from papernest.interfaces.gui.session import gui_library_path
+    from papernest.services.context import remember_library
+
+    monkeypatch.delenv("PAPERNEST_LIBRARY", raising=False)
+    a = copy_small_library(tmp_path / "a")
+    b = copy_small_library(tmp_path / "b")
+    remember_library(a)
+    remember_library(b)
+    remember_library(tmp_path / "gone")  # 最近的一个已不存在：跳过
+    assert gui_library_path(None) == b.resolve()
+    assert gui_library_path(a) == a  # 显式参数优先
+    monkeypatch.setenv("PAPERNEST_LIBRARY", str(a))
+    assert gui_library_path(None) == a
