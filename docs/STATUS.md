@@ -51,7 +51,8 @@
 - **阶段 10c 第 3 段**（2026-12-11，架构档）：裁决第 2 段待决 11 条（全部照准，规格 5.2 已写）；文献页编辑——可点击打星、标签 ×/"+ 标签"候选弹窗（快捷键 T）、研究笔记编辑（Ctrl+Enter/Esc、`## ` 降级警告）、按钮行与"更多"菜单、插入到 Word；新服务 `papers.reveal_paper`、`word.format_reference`；截图 `docs/screens/10c-seg3-*.png`。见「阶段 10c 第 3 段」。
 - **阶段 10c 第 4 段**（2026-12-11，架构档）：裁决第 3 段待决 6 条（规格 5.2 已写，第 3 条"任务结束即刷新"本段已做）；收件页 A——分类与计数、添加条（拖入 PDF / 选择文件走 `plan_ingest`，粘贴 DOI 进待下载、网址走网页入库，都先预览）、QListView 列表与 KindBadge、五类详情（新入库复用文献页详情与编辑、待审核按 kind 渲染并提交、查新、待下载与协助下载实时面板、入库失败重试/移到回收区）、查新三个对话框；新服务 `services/inbox_errors.py`；截图 `docs/screens/10c-seg4-*.png`。见「阶段 10c 第 4 段」。
 - **阶段 10c 第 5 段**（2026-12-11，架构档指挥执行子代理）：裁决第 4 段待决 8 条（均照准，规格 5.3 已写），写规格 5.4"第 5 段的实现约定"；写作页三块——Word（连接状态与文档切换、状态四格与提醒、本文参考文献与定位、检索插入、换样式存 QSettings、刷新、移表、自动建议对话框、纯文本副本、旧文档升级）、引文献（论点卡与候选、复制 Markdown、插入所选）、综述（主题列表、编辑与预览、citekey 高亮与缺失、保存看 diff、新建与 LLM 起草、导出 docx）；文献页"复制引用"改用写作页所选样式；新服务 `word.document_references`、`word.select_citation`（端口 `select_control`）；截图 `docs/screens/10c-seg5-*.png`。见「阶段 10c 第 5 段」。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 6 段（设置页）**。
+- **阶段 10c 第 6 段**（2026-12-11，架构档）：裁决第 5 段待决 10 条（规格 5.4 末尾，均照准；第 5 条 `select_citation` 留第 7 段本机 Word 补验），写规格 5.5"第 6 段的实现约定"；设置页八节（文献库与切换/新建/关于、LLM 密钥、课题说明、词表、库配置、浏览器扩展与令牌对话框、维护、用量）、首次无库对话框、换库重建主窗口；综述导出后可打开所在文件夹；截图 `docs/screens/10c-seg6-*.png`。见「阶段 10c 第 6 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 7 段 ★（用户在场逐页验收）**。
 
 ## 待用户决定
 
@@ -92,6 +93,43 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10c 第 6 段（架构档，2026-12-11）
+
+**第 5 段待决裁决**（规格 5.4 末尾"第 5 段留下的 10 条"）：10 条均照准。第 2 条改正规格原文（复制 Markdown 用界面的 `cite_markdown`，只含勾选的）；第 5 条 `select_citation` 的 COM 实现列入第 7 段本机 Word 补验；第 8 条顺带补上综述导出后"打开所在文件夹？"。规格 5.5 末尾写了"第 6 段的实现约定"（结构、各节、首次无库、换库、日志、测试）。
+
+**做了什么**（规格 5.5；09 第 6.9 节在新界面可用）：
+
+- `settings_data.py`（无 Qt）：八节表、库配置表单描述（按 pydantic 字段类型定控件：bool/int/float/str/Literal/list[str]，其余只读；全部键有中文名）、值的显示与回写（`wire_value`/`parse_input`）、词表预览表、YAML 错误取行号与精简、体检分组、用量行与区间、回收区时间与操作名。单测 `tests/unit/test_gui_settings_data.py` 9 项。
+- `widgets/settings.py`：`Toggle`（开关）、`StatusPill`（状态色块，按墨迹居中）、`SettingsCard`、`note_label`；图标加设计稿的 `db key user vocab cfg ext tool chart`。
+- `pages/settings.py`：容器（侧栏八行、记住所在节 `settings/section`、离开前 `can_leave`）与 `SettingsPanel` 基类（头部 + 可滚内容、工作线程、提示/错误、`confirm`/`ask_discard` 可替换）。各节：`settings_library.py`（当前库、最近的库与切换、打开其他库、新建库 plan→确认→建→问是否切换、关于与"打开日志文件夹"）、`settings_texts.py`（密钥：只显示来源，点保存先清空输入框；课题说明：左编辑右预览、diff 保存；词表：四个胶囊、左 YAML 右预览表、500ms 校验标行、diff 保存后重读词表）、`settings_config.py`（表单、改过的项蓝边与"原为 …"/"已改"、"保存更改 · N"→逐项 plan→预览→逐项 apply、非法值标在该项）、`settings_ext.py`（状态、安装步骤、生成/重新配对 → `TokenDialog`）、`settings_maint.py`（体检分组与"显示全部"、重建索引、规范化表征方法、改期刊缩写、回收区恢复、导出与"打开所在文件夹"；用量表与区间胶囊）。
+- `dialogs/settings_dialogs.py`：`TextDiffDialog`、`ConfigChangesDialog`、`TokenDialog`（默认遮蔽、显示/复制、关闭即清空）、`NewLibraryDialog`、`InitPlanDialog`；`dialogs/first_run.py`：首次无库（打开已有/新建/最近的库/退出；读写走工作线程 + 本地事件循环）。
+- 换库：`MainWindow.switch_library`（先 `can_leave`、工作线程查任务与打开新库、有任务时 `ask_force_switch`）→ `library_switched` → `Launcher._on_switched` 用新会话重建主窗口（沿用几何、停在设置页、关旧窗口与旧会话），新库打不开时旧窗口不动只出红条。启动时 `library_not_found`/`config_invalid`/`library_format_too_new` 都进首次无库对话框。
+- 维护改了库发 `library_changed` → 主窗口 `after_jobs`（各页重读）。
+- 测试：`tests/gui/test_settings_page.py` 30 项（八节渲染、库配置两项保存走预览/取消不写/放弃复原/非法值、只读与下拉、密钥保存即清空且 gui.ini 查不到/删除先确认、课题说明 diff、词表标行与阻止保存/保存后重读/切胶囊询问、切节询问、扩展配对与重新配对、令牌对话框、体检、重建索引、回收区恢复走 plan、导出 bib 后打开文件夹、文件夹导出须填标签且取消不写、用量区间、换库重建窗口/有任务时问/坏路径不动/未保存挡住、新建库走 plan、打开其他库、首次无库三项与 Launcher 接入）；`test_writing_topics.py` 加导出后打开文件夹 1 项；居中测试新增 25 项（状态色块 5、设置侧栏行 16、卡片标题 4），共 148 项全过。
+- `tools/gui_screens.py --seg 6`；该脚本现在把用户级配置（最近的库）与凭据库都换成临时/内存的，不再往真实"最近的库"里写样例库路径（之前各段截图留下了一串 `papernest-screens-*`，用户机器上的最近列表需手动清，见下）。截图 `docs/screens/10c-seg6-{library,config,key,profile,vocab,vocab-error,extension,maintenance,usage,token,first-run}.png`。
+
+**按最保守做法定的**（待架构档决定）：
+
+1. 用量：服务只按档位 + 模型汇总，没有日期列；界面给 近 7 天 / 近 30 天（默认）/ 全部 三个区间。
+2. 库配置保存是逐项 apply，不是一次原子写；中途某项失败就停，已写的项保留并提示。
+3. 文本类（课题说明、词表、库配置）离开时只问"放弃修改 / 取消"，不提供"保存"（保存要先看 diff）。
+4. 换库是重建整个主窗口（不在原窗口里逐页重置），换完停在设置页并出提示条。
+5. 首次无库对话框也用于库打不开（配置坏了、格式太新），不只是找不到库。
+6. 文件夹导出必须填标签（服务 `plan_export_folder` 拒绝空条件）；BibTeX/RIS/Excel 标签留空为全库。规格已写。
+7. 综述导出 docx 后弹一个"打开所在文件夹？"问句（默认"否"），是新加的模态框。
+8. 词表停顿 500ms 用 `plan_set_vocab` 校验（服务会在临时目录里试加载词表），每次编辑停顿都会做一次。
+9. 回收区"来源操作"的中文名按已知操作名映射，未知的原样显示。
+
+**踩的坑**：
+
+- 换库后旧主窗口若 `deleteLater`，pytest-qt 收尾关它时是悬空对象：改为只 `close()`，放掉引用由 Python 回收。
+- `plan_export_folder` 拒绝空选择（防误导出全库），设置页最初按全库导出文件夹必失败：加标签输入框。
+- 体检的说明里已带 citekey，再在后面补 citekey 会重复：只在说明里没提到时才补。
+- **第 5 段留下的测试隔离漏洞**：`test_shell.py::test_four_entries_switch` 点到写作页时，Word 块没有注入 `ctx.word`，走真实的 `get_word_port` 经 COM 读本机正开着的 Word，工作线程卡死、占住线程池，下一个用例的启动等 15 秒超时（本机开着 Word 时必现，没开 Word 时不出）。`tests/gui/conftest.py` 加自动夹具 `_no_real_word`：没注入 `ctx.word` 的会话一律拿到无文档的 `FakeWord`。
+- YAML 错误信息多行带上下文，原样显示会撑满编辑器：只留第一行与说明原因的行。
+- 待用户清理：用户机器上 `%APPDATA%\PaperNest` 用户配置的"最近的库"里有一串 `…\Temp\papernest-screens-*\示例库`（早先截图脚本留下的，临时目录多已不存在），可在设置页看到（灰显"已不存在"），不影响使用。
+- 本段提交时 pytest 全过（GUI 305；单元+集成 2497，1 跳过），pyright 无报错；`ruff check .` 只剩 `refresh.py:125` 的 E501（另一对话未提交的文件，未碰）；另一对话的未提交修改未纳入本段提交。
 
 ### 阶段 10c 第 5 段（架构档指挥执行子代理，2026-12-11）
 
