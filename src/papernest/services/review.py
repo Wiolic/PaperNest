@@ -34,7 +34,7 @@ from papernest.services.ingest_resolve import Resolved, fields_from_work, resolv
 from papernest.services.ingest_si import bind_to_existing, review_orphan
 from papernest.services.ingest_web import load_web_request
 
-DECIDERS = ("user:cli", "user:web", "agent:mcp")
+DECIDERS = ("user:cli", "user:web", "user:gui", "agent:mcp")
 
 
 class _Dec(BaseModel):
