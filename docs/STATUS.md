@@ -48,7 +48,8 @@
 - **阶段 10c 第 0 段**（2026-12-11，执行档）：后端补口完成——`services/paper_edit`（打星、改标签、研究笔记）、`tag_manage`（改名/合并/删除/换色）、`triage`、`inbox_feed`；"有 PDF"口径改为主文件是 PDF；索引 `has_research_note` 与 `min_rating` 筛选；state 新三表（schema 7）、index schema 5；CLI `paper edit`、`tag …`、`triage …`；第 2.6 节全部测试。待架构档决定见"阶段 10c 第 0 段"。
 - **阶段 10c 第 1 段**（2026-12-11，架构档）：裁决第 0 段待决 7 条（规格第 2、3.1 节已改）；骨架完成——依赖组 `gui`、`papernest-gui`/`papernest gui`、单实例、启动画面、logo 与图标、主题、侧栏与四页空壳、任务桥与任务对话框、按墨迹居中工具与测量测试、`test_gui_static` 与分层规则。完成标准达到，见「阶段 10c 第 1 段」。
 - **阶段 10c 第 2 段**（2026-12-11，架构档）：文献页只读部分——侧栏标签列表与"⋯"管理菜单（改名/合并/删除走预览，7 色换色，改名半途失败给"补完"）、搜索（含粘贴 DOI 定位）与筛选胶囊、全宽自绘表格（列宽可拖、点列头排序、记忆）、紧凑列表、详情弹出/固定/分隔条记忆/↑↓/Esc；千篇样例库滚动测试通过；截图 `docs/screens/10c-seg2-*.png`。见「阶段 10c 第 2 段」。
-- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 3 段（文献页编辑）**。
+- **阶段 10c 第 3 段**（2026-12-11，架构档）：裁决第 2 段待决 11 条（全部照准，规格 5.2 已写）；文献页编辑——可点击打星、标签 ×/"+ 标签"候选弹窗（快捷键 T）、研究笔记编辑（Ctrl+Enter/Esc、`## ` 降级警告）、按钮行与"更多"菜单、插入到 Word；新服务 `papers.reveal_paper`、`word.format_reference`；截图 `docs/screens/10c-seg3-*.png`。见「阶段 10c 第 3 段」。
+- **下一步**：阶段 10 第 6 段 ★ 与阶段 10b 第 4 段 ★ 用户在场验收（另一对话在做）。**下一段是 10c 第 4 段（收件页）**。
 
 ## 待用户决定
 
@@ -88,6 +89,38 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10c 第 3 段（架构档，2026-12-11）
+
+**第 2 段待决裁决**：11 条全部照准，写进规格 5.2 末尾"第 2 段留下的 11 条"；窄列初始宽度改为 100/52/76/60（规格正文同步）；第 6 节补"外链确认后交 `webbrowser.open`，打开库内文件也可经服务层 `ctx.opener`"。
+
+**做了什么**（规格 5.2 编辑部分，实现约定写在规格 5.2"第 3 段的实现约定"）：
+
+- 服务：`papers.reveal_paper`（打开主文件所在文件夹，没有主文件开笔记文件夹，经 `ctx.opener`）、`word.format_reference`（一篇按样式排成参考文献一条纯文本，缺省 `[word] default_style`，去掉 [1]/1. 序号；不连 Word）。单测 `tests/unit/test_reference_reveal.py`。
+- `widgets/chips.py`：`TagChip(removable=True)`（× 两笔画、悬停加深、点 × 发 `removed`）、`AddTagChip`（虚线 / 弹窗打开时实线浅蓝）、`StarRating`（悬停预览、点同一颗清零）。`widgets/buttons.py`：`ActionButton`（26px、主按钮浅蓝、下拉三角、`flash()` 暂时换字）。
+- `dialogs/tag_picker.py`：`build_options`（纯函数：无输入"常用"前 8；有输入包含匹配、前缀优先；不完全同名时末项"新建"）、自绘 `OptionList`、`TagPicker`（Qt.Popup，↑↓/回车/空输入退格/Esc，弹窗不关可连加）。
+- `widgets/detail.py`：`NoteEditor`（在 ShortcutOverride 里抢下 Esc 与 Ctrl+Enter，页面的 Esc 不会关详情）、`NoteBlock` 编辑态（"日期 · 编辑"、点占位也进编辑、保存中只读、失败留在编辑态、警告行）、按钮行、`set_data(keep_scroll=)`。
+- `pages/library.py`：编辑串行队列（`worker.serial_pool`，单线程池）——每件 `plan_edit_paper` 有改动才 `apply_edit_paper`；乐观更新，失败时提示并重读；队列空了统一重读列表、（改过标签时）侧栏篇数、详情（保持滚动位置）。研究笔记编辑中切到别篇问"保存 / 放弃"（`ask_save_note`）。按钮：打开 PDF/原文、打开 SI（多个时下拉）、复制 citekey、插入到 Word（`word.insert_citation`，Word 调用走另一条单线程池）、更多（资源管理器、复制引用、重新生成笔记…（`preview_regenerate` → 确认 → `runner.submit("regenerate")`）、相关文献子菜单、移到回收区…（`plan_delete` → 确认 → `apply_delete`））。"更多"菜单右边与按钮右边对齐。
+- `MessageBar.show_message(info=True)` 浅蓝一般提示，`MainWindow.show_notice`；`TextLine.set_color`，`set_text` 补 `updateGeometry`。
+- 测试：`tests/gui/test_library_edit.py` 18 项（打星即写与清零、悬停预览、连点按序落盘、× 删标签与侧栏篇数、候选项纯函数、候选弹窗加已有/新建（unreviewed 进词表）/退格删/Esc、T 快捷键、研究笔记 Ctrl+Enter 保存与 `##` 降级警告、Esc 放弃、切篇提示保存、按钮打开与复制与灰态、"更多"各项、相关文献定位、移到回收区与取消、FakeWord 插入（控件、撤销记录、word_cites）、Word 不可用时红条）；每项核对笔记文件与索引。居中测试新增 17 项（可删标签、"+ 标签"两态、8 种按钮、候选三种行、编辑提示），共 62 项全过。
+- 截图：`tools/gui_screens.py --seg 3` → `docs/screens/10c-seg3-{picker,picker-common,note-edit,saved,more}.png`。
+
+**设计稿/规格没写到、按最保守做法定的**（待架构档决定）：
+
+1. "复制引用（当前 Word 样式）"：取库配置 `[word] default_style`，不去连 Word 读当前文档的样式（Word 没开时也能用）。写作页做完后可改为"写作页当前选的样式"。
+2. "在资源管理器中显示"只打开所在文件夹、不选中文件：选中要 `explorer /select,`，得在适配层加口并改 `ServiceContext`（`context.py` 现有另一对话的未提交修改，本段不碰）。
+3. 重新生成：`include_read=True`、`force=True`、`limit=1`；没有可用正文时只给一句提示不弹框；任务结束后详情不会自动重读（要点一下别的再点回来），收件页/任务桥做完后可接"任务完成 → 重读当前篇"。
+4. 编辑后"刷新列表行"是整表重读（`load_rows`），不是只改一行：千篇实测无感；若筛选条件因此不再命中（如开着"★4 以上"把星降到 3），这篇会从列表里消失，详情仍开着。
+5. 研究笔记里降级后的 `### ` 在预览里比正文大一号（Qt Markdown 的 h3），没另调样式。
+6. 候选弹窗的阴影是几圈渐淡圆角框（Qt 没有 box-shadow），截图里看得过。
+
+**踩的坑**：
+
+- `QTest.keyClicks` 逐键输入**中文**会让 Python 进程直接崩溃（Windows，无 traceback，退出码 127）：测试里中文一律 `setText`，英文可以逐键。
+- 不上屏（`WA_DontShowOnScreen`）的窗口不是活动窗口：`QTest.mouseMove` 收不到悬停、`QShortcut` 收不到真实按键。悬停直接 `sendEvent(QMouseEvent)`，快捷键找到 `QShortcut` 对象触发 `activated`。
+- 编辑与 Word 用两个 `serial_pool`（单线程 QThreadPool）：全局线程池会让连点的几次编辑乱序落盘。
+- ACS 样式会把标题改成词首大写（"Ni Single-atom"），断言要不分大小写。
+- 本段提交时 `ruff check .` 只剩 `refresh.py:125` 的 E501（另一对话未提交的文件，未碰）；工作区里另一对话的其他未提交修改也未纳入本段提交。
 
 ### 阶段 10c 第 2 段（架构档，2026-12-11）
 
