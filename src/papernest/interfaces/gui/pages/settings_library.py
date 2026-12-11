@@ -72,6 +72,7 @@ class LibraryPanel(SettingsPanel):
         self.recent_layout.setVerticalSpacing(6)
         self.recent_card.body_layout.addWidget(self.recent_box)
         self.recent_rows: list[tuple[RecentLibrary, ActionButton | None]] = []
+        self.remove_buttons: dict[str, ActionButton] = {}
         body.addWidget(self.recent_card)
 
         about = SettingsCard("关于")
@@ -129,6 +130,7 @@ class LibraryPanel(SettingsPanel):
                 w.hide()
                 w.deleteLater()
         self.recent_rows = []
+        self.remove_buttons = {}
         current = self.info.root if self.info else ""
         rows = self.recent or []
         if not rows:
@@ -148,8 +150,22 @@ class LibraryPanel(SettingsPanel):
                 btn = ActionButton("切换")
                 btn.clicked.connect(lambda p=r.path: self.switch_to(Path(p)))
                 self.recent_layout.addWidget(btn, i, 1)
+            if not (current and _same(r.path, current)):
+                rm = ActionButton("移除")
+                rm.setToolTip("只从这个列表里去掉，不删除文件夹")
+                rm.clicked.connect(lambda _=False, p=r.path: self.forget(p))
+                self.recent_layout.addWidget(rm, i, 2)
+                self.remove_buttons[r.path] = rm
             self.recent_rows.append((r, btn))
         self.recent_layout.setColumnStretch(0, 1)
+
+    def forget(self, path: str) -> None:
+        def done(recent: object) -> None:
+            assert isinstance(recent, list)
+            self.recent = recent
+            self._fill_recent()
+
+        self.run(lambda: svc.forget_recent_library(path), done)
 
     # ---- 切换与新建 ----
 

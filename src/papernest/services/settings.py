@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +18,13 @@ from pydantic import BaseModel, ValidationError
 
 from papernest.adapters import secrets
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.library import CONFIG_NAME, Library, load_user_config, render_config
+from papernest.core.library import (
+    CONFIG_NAME,
+    Library,
+    load_user_config,
+    render_config,
+    save_user_config,
+)
 from papernest.core.models import LibraryConfig
 from papernest.core.state import UsageSummaryRow
 from papernest.core.vocab import Vocab, parse_discovery
@@ -109,6 +116,17 @@ def recent_libraries() -> list[RecentLibrary]:
         RecentLibrary(path=p, exists=(Path(p) / CONFIG_NAME).is_file())
         for p in cfg.recent_libraries
     ]
+
+
+def forget_recent_library(path: str) -> list[RecentLibrary]:
+    """把一项从最近使用列表里拿掉（只改用户级配置，不碰那个文件夹），返回新列表。"""
+    key = os.path.normcase(str(Path(path).resolve()))
+    cfg = load_user_config()
+    cfg.recent_libraries = [
+        p for p in cfg.recent_libraries if os.path.normcase(str(Path(p).resolve())) != key
+    ]
+    save_user_config(cfg)
+    return recent_libraries()
 
 
 def init_library(path: Path, name: str) -> LibraryInfo:

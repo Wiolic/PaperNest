@@ -120,6 +120,23 @@ def test_library_section(qtbot, env: Env) -> None:  # type: ignore[no-untyped-de
     assert p.recent_rows and p.recent_rows[0][1] is None
 
 
+def test_recent_remove_only_drops_the_entry(qtbot, env: Env) -> None:  # type: ignore[no-untyped-def]
+    from papernest.services.context import remember_library
+
+    other = make_sample_library(env.tmp / "other", 2)
+    remember_library(other)
+    p = env.show(qtbot, "library")
+    qtbot.waitUntil(lambda: str(other.resolve()) in p.remove_buttons, timeout=TIMEOUT)
+    # 当前库没有"移除"
+    assert all(not Path(k).samefile(env.ctx.library.root) for k in p.remove_buttons)
+    p.remove_buttons[str(other.resolve())].click()
+    qtbot.waitUntil(lambda: str(other.resolve()) not in p.remove_buttons, timeout=TIMEOUT)
+    recent = [Path(x).resolve() for x in load_user_config().recent_libraries]
+    assert other.resolve() not in recent
+    assert (other / "papernest.toml").is_file()  # 文件夹不动
+    assert not env.errors
+
+
 # ---- 库配置 ----
 
 
