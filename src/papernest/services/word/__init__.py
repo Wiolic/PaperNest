@@ -38,12 +38,14 @@ _PLACEHOLDER = [Run("[…]")]
 
 __all__ = [
     "REVISION_WARNING",
+    "DocReference",
     "DocStatus",
     "InsertResult",
     "RefreshResult",
     "RevealFolderResult",
     "StyleInfo",
     "UnknownCite",
+    "document_references",
     "document_status",
     "format_reference",
     "insert_citation",
@@ -53,6 +55,7 @@ __all__ = [
     "refresh_document",
     "resolve_document",
     "reveal_document_folder",
+    "select_citation",
     "set_style",
 ]
 
@@ -357,6 +360,93 @@ def document_status(ctx: ServiceContext, doc: str | None = None) -> DocStatus:
             legacy_citemap=legacy,
             warnings=[*warns, *res.warnings],
         )
+
+
+class DocReference(BaseModel):
+    """文档里引到的一篇文献（写作页"文档里的参考文献"，规格 10c 第 5.4 节第 5 段约定）。"""
+
+    citekey: str
+    number: int | None  # 编号类样式的编号（首次出现序）；其余样式为空
+    title: str
+    meta: str  # 期刊（缩写优先）· 年份
+    count: int  # 出现在几处引用里
+    in_library: bool  # 库里已没有时为假（显示文档快照里的题录）
+
+
+def _csl_meta(csl: dict[str, object]) -> tuple[str, str]:
+    title = str(csl.get("title") or "")
+    journal = str(csl.get("container-title-short") or csl.get("container-title") or "")
+    year = ""
+    issued = csl.get("issued")
+    if isinstance(issued, dict):
+        parts = issued.get("date-parts")
+        if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:
+            year = str(parts[0][0])
+    return title, " · ".join(p for p in (journal, year) if p)
+
+
+def _cited_keys(ctx: ServiceContext, d: DocPort, store: DocStore) -> list[tuple[str, list[str]]]:
+    """主文引用控件按文档顺序 → (控件 handle, citekey 列表)；解析口径同刷新（部件 → state 登记）。
+
+    不做 DOI 修复（那是刷新的事）；解析不到的控件跳过。
+    """
+    by_id = {c.id: list(c.keys) for c in store.cites}
+    out: list[tuple[str, list[str]]] = []
+    for c in d.controls():
+        cid = cite_id_of(c.tag)
+        if cid is None or c.story != "main":
+            continue
+        keys = by_id.get(cid) or ctx.state.get_word_cite(cid)
+        if keys:
+            out.append((c.handle, list(dict.fromkeys(keys))))
+    return out
+
+
+def document_references(ctx: ServiceContext, doc: str | None = None) -> list[DocReference]:
+    """只读：文档引到的文献，按首次出现排序（不写文档）。"""
+    with _session(ctx, doc, write=False) as d:
+        store, _ = _load_store(d)
+        cited = _cited_keys(ctx, d, store)
+        style = _style_of(ctx, store)
+    order: list[str] = []
+    counts: dict[str, int] = {}
+    for _, keys in cited:
+        for k in keys:
+            if k not in counts:
+                order.append(k)
+                counts[k] = 0
+            counts[k] += 1
+    kinds = {s.id: s.kind for s in list_word_styles(ctx)}
+    numeric = kinds.get(style) == "numeric"
+    view = _lib_view(ctx)
+    out: list[DocReference] = []
+    for i, key in enumerate(order, 1):
+        item = view.get_item(key)
+        snap = store.items.get(key)
+        csl = item.csl if item is not None else (snap.csl if snap is not None else {})
+        title, meta = _csl_meta(csl)
+        out.append(
+            DocReference(
+                citekey=key,
+                number=i if numeric else None,
+                title=title or key,
+                meta=meta,
+                count=counts[key],
+                in_library=item is not None,
+            )
+        )
+    return out
+
+
+def select_citation(ctx: ServiceContext, doc: str | None, citekey: str) -> bool:
+    """把 Word 的光标移到这篇文献第一次被引的地方（只选中控件，不改文档）。找不到返回假。"""
+    with _session(ctx, doc, write=False) as d:
+        store, _ = _load_store(d)
+        for handle, keys in _cited_keys(ctx, d, store):
+            if citekey in keys:
+                d.select_control(handle)
+                return True
+    return False
 
 
 def reveal_document_folder(ctx: ServiceContext, doc: str | None = None) -> RevealFolderResult:

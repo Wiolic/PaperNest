@@ -822,7 +822,16 @@ class ComDoc:
             cc.Range.Text = ""
         return str(cc.ID)
 
-    # -- 撤销 --
+    # -- 光标与撤销 --
+
+    def select_control(self, handle: str) -> None:
+        # 只移动光标：选中控件内容并把文档窗口提到前面（写作页"定位到引用"）；不写文档
+        cc = self._find_control(handle)
+        self._doc.Activate()
+        win = self._doc.ActiveWindow
+        cc.Range.Select()
+        win.ScrollIntoView(cc.Range, True)
+        self._app.Activate()
 
     @contextmanager
     def undo_record(self, name: str) -> Iterator[None]:

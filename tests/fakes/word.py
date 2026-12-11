@@ -112,6 +112,7 @@ class FakeDoc:
         self.calls: list[str] = []  # 每次改文档的端口调用名，按顺序
         self.writes_outside_undo: list[str] = []
         self.saves = 0
+        self.selected: list[str] = []  # select_control 选中过的控件 handle
         self._depth = 0
         self._next = 0
         self._blocks: list[_Block] = []
@@ -492,6 +493,10 @@ class FakeDoc:
         bib = _Bib(self._new_handle(), [])
         self._blocks.insert(pos, bib)
         return bib.handle
+
+    def select_control(self, handle: str) -> None:
+        self._get(handle)  # 不存在时报 NOT_FOUND
+        self.selected.append(handle)
 
     @contextmanager
     def undo_record(self, name: str) -> Iterator[None]:
