@@ -86,6 +86,8 @@ class ServiceContext:
     # 返回 WordPort 的工厂；None 表示用 services.word.com.get_word_port（测试注入 FakeWord）
     word: Callable[[], WordPort] | None = None
 
+    _vocab_sig: tuple[tuple[str, int], ...] = ()
+
     @classmethod
     def open(cls, root: Path, *, adapters: AdapterMode = "none") -> ServiceContext:
         library = Library.open(root)
@@ -95,9 +97,34 @@ class ServiceContext:
             state=State(library),
             vocab=Vocab.load(library.root / "vocab"),
         )
+        ctx._vocab_sig = ctx._vocab_signature()
         if adapters != "none":
             ctx._install_adapters(online=adapters == "online")
         return ctx
+
+    def _vocab_signature(self) -> tuple[tuple[str, int], ...]:
+        d = self.library.root / "vocab"
+        out: list[tuple[str, int]] = []
+        for name in ("tags.yaml", "journals.yaml", "characterization.yaml"):
+            try:
+                out.append((name, (d / name).stat().st_mtime_ns))
+            except OSError:
+                out.append((name, -1))
+        return tuple(out)
+
+    def reload_vocab_if_changed(self) -> bool:
+        """常驻服务的上下文只在启动时读词表；CLI 或手工改了 vocab/ 后要能看到
+        （阶段 10 验收：`paper enrich` 回填期刊缩写后，服务里的 Word 刷新仍印全称）。"""
+        sig = self._vocab_signature()
+        if sig == self._vocab_sig:
+            return False
+        try:
+            self.vocab = Vocab.load(self.library.root / "vocab")
+        except Exception:
+            _log.warning("词表已改动但重读失败，继续用旧词表", exc_info=True)
+            return False
+        self._vocab_sig = sig
+        return True
 
     def _install_adapters(self, *, online: bool) -> None:
         from papernest.adapters.pdf_text import PdfiumExtractor
