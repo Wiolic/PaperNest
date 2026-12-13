@@ -55,7 +55,8 @@
 - **阶段 10c 第 7 段 ★ 验收通过**（2026-12-12，用户在场，真实库只读 + 副本库试改）：裁决第 6 段待决 9 条（规格 5.5）；四页逐页验收，`select_citation` 本机 Word 补验通过；验收中修了 Word 长文档连接卡死、参考文献表首条格式错位、查新混入已入库文献，按用户要求加了最近的库"移除"、收件多选批量与五处细节、图文使用说明（F1、首次自动打开）；任务卡空闲也显示、启动打开上次的库、"管理"直达标签词表。**用户签字**。网页前端退役（规格第 9 节）因另一对话在 `web/` 有未提交改动**暂缓**，见「阶段 10c 第 7 段」。
 - **清点失联对话的改动 + 网页前端退役**（2026-12-13，架构档，用户在场）：另一对话（阶段 10 第 6 段 ★、10b 第 4 段 ★ 验收）没提交就断了，留下的 19 个文件按模块分 5 次提交（网址入库、期刊缩写回填、Word 标点与空格、vocab 重读、前端任务名）；临时 worktree 只检出 HEAD 跑 unit+gui 通过。随后按 10c 第 9 节删除 `web/`、`web_dist`、CI `web` 作业，`serve` 只给 REST。见「清点失联对话改动与网页前端退役」。
 - **阶段 10e 规格**（2026-12-13，架构档，用户在场）：`docs/specs/10e-metadata-only.md` 定稿（只有题录的条目、RIS/BibTeX 导入、拿到 PDF 挂回）；DATA_MODEL（库格式 v3）、ARCHITECTURE、LEGACY_MAP、PLAN 已同步；顺带裁决 `serve.open_browser`。见「阶段 10e 规格」。
-- **下一步**：执行档做 10e 第 0 段（规格第 13 节）；阶段 10d 规格仍待写（可与 10e 并行）；阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
+- **阶段 10e 第 0–3 段完成**（2026-12-13，架构档指挥执行子代理，用户在场）：库格式 v3 与 `note_basis`、`services.refparse`（含回归用例）、题录入库 `ingest_meta` 与 P12 简版笔记、拿到 PDF 按 DOI 挂回与手动附上、找 PDF、按全文重写审核、重生成升级标记、体检与导出、查新"只入题录 / 下载 PDF 入库"两条路与 RIS/BibTeX 导出、REST/CLI/MCP/桌面界面全套、使用说明新章。见「阶段 10e 第 0–3 段」。
+- **下一步**：架构档主持 10e 第 4 段 ★ 验收（规格第 12 节，真实库**副本**上做，用户在场）；阶段 10d 规格仍待写；阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
 
@@ -96,6 +97,35 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 阶段 10e 第 0–3 段（架构档指挥执行子代理，2026-12-13）
+
+按规格第 13 节连续做完第 0–3 段（第 4 段 ★ 验收留给下一次对话）。提交：`57b5bf0`…`998d187`（第 0 段，已推送）、`c7cddaa`（第 1 段）、`9f08086` `813382a` `67aa8e7`（第 2 段）、第 3 段接口与界面一次提交。
+
+- 第 0 段：`Paper.note_basis`、保留小节"摘要"、库格式 3（迁移空操作）、`Library.attach_main`、索引 schema 6 / 状态库 schema 8、`--basis` 筛选、删 `serve.open_browser`、`services.refparse` 与 fixtures（`tests/fixtures/refs/** -text` 保字节）。
+- 第 1 段：`services/ingest_meta.py`（核对 Crossref→OpenAlex、标题相似度 0.90、摘要清洗、查重、P12 `prompts/abstract_note.py`、计划缓存 1 小时、超过 20 次 LLM 要确认）、`meta_check` 审核。
+- 第 2 段：`services/attach.py`（入库时按 DOI 自动挂回、手动附上 PDF、台账 `attached`、开 `fulltext_rewrite`）、`acquire_wanted.wanted_for_paper`、体检两项、导出横幅与 `no_pdf` 计数、性能数据跳过、`clear_note_basis`；`fulltext_rewrite` 裁决（rewrite 提交 regenerate 后台任务）、duplicate 的"挂到这一篇"、重生成来源顺序 text/→PDF→摘要并升级标记、落地页命中只有题录的条目不算已在库。
+- 第 3 段：REST 7 条新路由、CLI `ingest meta` / `paper attach` / `discover export` 等、MCP 新 6 个工具（共 68）、`discovery_export.export_refs`、桌面界面第 8 节全部（截图 `docs/screens/10e-*.png`）、使用说明新增第 05 章（原 05–08 顺延）、`docs/openapi.json` 重导。
+
+**踩坑**：P10 编号已被占用，新提示词取 P12；`* text=auto eol=lf` 会把 CRLF 样例改成 LF；多个 pytest 同时跑或整目录一次跑偶尔长时间卡住（单跑秒过），unit / integration / gui 要分开串行跑；两个子代理撞上 5 小时用量上限，靠 SendMessage 续上。
+
+**待架构档决定**（都已按保守做法实现）：
+1. `core.models.EntryTypeName` 不含 `webpage`，refparse 另立 `RefEntryType`，宜统一成一处定义。
+2. `ingest_meta` 借用 `ingest_commit` 的私有函数（`_fallback_condensed`、`_has_alnum`），重生成借用 `ingest_meta._system_prompt`；宜给 `build_note` 加 `status`/`note_basis` 参数、`build_citekey` 加"冲突写 unknown"选项并公开这些辅助；`ingest_meta.py` 约 1300 行可拆。
+3. 计划缓存存的是解析后的记录而非原始字节。
+4. 查新命中的 Crossref 标题对不上只给警告，不开审核；重复的 `matched_by` 记的是查重层名。
+5. `IngestMeta.use` 与 `AnyDecision` 联合体共用。
+6. P12 带表征词表（前 120 个已审方法）。
+7. `fulltext_rewrite` 的 skip 记为 `dismissed`、keep 记为 `resolved`（规格说两者等同）。
+8. duplicate 的 attach 只能挂到 payload 的 `match` 那一篇，同 DOI 多篇时不能改选。
+9. P12 合并时 P12 没给出的配置小节保留旧内容。
+10. 为落盘 `tags.yaml` 在 `core/vocab.py` 加了公开的 `render_tags()`。
+11. REST 导出路由用 `/discovery/runs/{id}/export-refs`（规格写 `/discover/...`，沿用现有前缀）；REST `ingest/meta/plan` 只收 `data_b64`+`filename`，不收本机路径；`attach/apply` 只认暂存目录里的计划。
+12. 查新结果导出 BibTeX 的 key 取 DOI 或 OpenAlex id（重复加 `-2`），条目类型固定 article。
+13. 查新详情 Enter 仍是"下载 PDF 入库"；点后停在查新列表，没有按规格跳到待下载协助；"打开原文"挪到详情头部工具行（操作条放不下）。
+14. 批量"只入题录"只能选同一次查新的结果。
+15. 导入对话框解析失败的计入"无效"，任务摘要"失败 W"= failed + invalid。
+16. 导入题录对话框用的是原生表格样式，与其他页面风格不统一，★ 验收时看。
 
 ### 阶段 10e 规格（架构档，用户在场，2026-12-13）
 

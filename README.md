@@ -9,12 +9,13 @@
 | 功能 | 说明 |
 |---|---|
 | 入库 | 拖 PDF/Word 进 inbox → 预览 → 入库：去重、DOI 核实（Crossref/OpenAlex）、SI 配对、生成 citekey 与七节精读笔记；拿不准的进审核队列由你裁决 |
-| 文献库 | 筛选（关键词/全文、标签、期刊、年份、类型、状态、顶刊、有无 PDF）、右侧阅读窗格、系统阅读器打开 PDF |
+| 只有题录的条目 | 查新结果"只入题录"、粘贴 DOI 直接入库、导入 RIS/BibTeX 文件；没有 PDF 也能在 Word 里引用，笔记按摘要写简版并标明"仅据摘要"；之后拿到 PDF 按 DOI 挂回原条目，可一键按全文重写 |
+| 文献库 | 筛选（关键词/全文、标签、期刊、年份、类型、状态、顶刊、有无 PDF、仅题录）、右侧阅读窗格、系统阅读器打开 PDF |
 | 维护 | 改名、合并、删除（进回收区可恢复）、补卷期页、重生成笔记、抽取性能数据、体检、重建索引、词表与期刊缩写规范化 |
 | 引文献 | 贴一段正文，逐句在库里找可引用的文献并判断 support / partial / contradict |
 | 主题综述 | 按标签或关键词圈定篇目，LLM 起草；编辑时实时校验 `[[citekey]]`；导出 docx |
 | 查新与下载 | 按领域用 OpenAlex 扫期刊 × 时间窗 × 检索式；开放获取自动下载；订阅文献由你的浏览器（可配合 PaperNest 浏览器扩展）协助下载后自动接住入库 |
-| 导出 | BibTeX、RIS（EndNote 可导入）、xlsx、PDF 文件夹 |
+| 导出 | BibTeX、RIS（EndNote 可导入）、xlsx、PDF 文件夹；查新结果也可导出 RIS/BibTeX |
 | 入口 | 桌面程序（`papernest gui`）、命令行、MCP 服务（`papernest mcp`，供 Claude Code 等 agent 使用）；REST API（`papernest serve`）供脚本与浏览器扩展 |
 
 PaperNest 不代管出版商账号密码，不规避人机验证；机构订阅文献只在你自己已登录的浏览器里下载。
