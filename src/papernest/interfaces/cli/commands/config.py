@@ -169,14 +169,13 @@ def config_show(ctx: typer.Context, as_json: JsonOpt = False) -> None:
 
         def text() -> str:
             recent = "\n".join(f"  - {p}" for p in cfg.recent_libraries) or "  （无）"
-            browser = "是" if cfg.serve.open_browser else "否"
             return "\n".join(
                 [
                     f"配置文件：{info['config_path']}",
                     f"默认库：{cfg.default_library or '（未设置）'}",
                     f"当前库：{current or '（未解析到）'}",
                     f"最近使用：\n{recent}",
-                    f"serve：端口 {cfg.serve.port}，自动打开浏览器 {browser}",
+                    f"serve：端口 {cfg.serve.port}",
                 ]
             )
 

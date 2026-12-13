@@ -30,7 +30,23 @@ def _run(*args: str) -> tuple[int, str]:
 def test_missing_file_is_default() -> None:
     cfg = load_user_config()
     assert cfg == UserConfig()
-    assert cfg.serve.port == 8765 and cfg.serve.open_browser is True
+    assert cfg.serve.port == 8765
+
+
+def test_legacy_open_browser_silently_dropped() -> None:
+    """10e 第 10 节：旧文件里的 serve.open_browser 读入不报错，写回后消失。"""
+    p = user_config_path()
+    p.parent.mkdir(parents=True)
+    p.write_text(
+        "recent_libraries = []\n\n[serve]\nport = 9001\nopen_browser = false\n", encoding="utf-8"
+    )
+    cfg = load_user_config()
+    assert cfg.serve.port == 9001 and not hasattr(cfg.serve, "open_browser")
+    save_user_config(cfg)
+    text = p.read_text(encoding="utf-8")
+    assert "open_browser" not in text and "port = 9001" in text
+    _code, out = _run("config", "show")
+    assert "打开浏览器" not in out and "端口 9001" in out
 
 
 def test_config_dir_isolated(_isolated_user_config: Path) -> None:
