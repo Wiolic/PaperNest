@@ -14,7 +14,14 @@ from papernest.services.review import AnyDecision, ResolveResult
 router = APIRouter(tags=["reviews"])
 
 ReviewKindParam = Literal[
-    "duplicate", "doi_unverified", "si_pairing", "metadata_missing", "non_journal", "needs_ocr"
+    "duplicate",
+    "doi_unverified",
+    "si_pairing",
+    "metadata_missing",
+    "non_journal",
+    "needs_ocr",
+    "meta_check",
+    "fulltext_rewrite",
 ]
 
 

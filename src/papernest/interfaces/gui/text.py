@@ -8,6 +8,7 @@ import re
 JOB_KIND_LABELS: dict[str, str] = {
     "ingest": "入库",
     "ingest_url": "网址入库",
+    "ingest_meta": "导入题录",
     "cite": "引文献",
     "topic_draft": "综述起草",
     "performance": "性能数据",

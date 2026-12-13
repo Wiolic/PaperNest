@@ -100,7 +100,12 @@ DECISION_MODELS: dict[str, TypeAdapter[Any]] = {
     "metadata_missing": TypeAdapter(_union(IngestMeta, Skip, Exclude)),
     "non_journal": TypeAdapter(_union(IngestNew, Skip, Exclude)),
     "needs_ocr": TypeAdapter(_union(Skip, Keep, Exclude)),
+    # 10e 新类型：枚举先登记，裁决解析随后续段落实现（resolve 暂报 NOT_SUPPORTED）
+    "meta_check": TypeAdapter(_union(IngestNew, Skip)),
+    "fulltext_rewrite": TypeAdapter(_union(Keep, Skip)),
 }
+# 这些类型的条目没有 payload["source"]，resolve 走专门的分支（尚未实现）
+NOT_YET_RESOLVABLE = frozenset({"meta_check", "fulltext_rewrite"})
 ACTIONS = {
     "duplicate": ["skip", "ingest", "exclude"],
     "doi_unverified": ["use_doi", "no_doi", "skip", "exclude"],
@@ -108,6 +113,8 @@ ACTIONS = {
     "metadata_missing": ["ingest", "skip", "exclude"],
     "non_journal": ["ingest", "skip", "exclude"],
     "needs_ocr": ["skip", "keep", "exclude"],
+    "meta_check": ["ingest", "skip"],
+    "fulltext_rewrite": ["keep", "skip"],
 }
 
 
@@ -328,6 +335,12 @@ def resolve(
             ErrorCode.REVIEW_CLOSED,
             f"审核条目已处理（{item.status}）：{item_id}",
             {"id": item_id, "status": item.status},
+        )
+    if item.kind in NOT_YET_RESOLVABLE:
+        raise PaperNestError(
+            ErrorCode.NOT_SUPPORTED,
+            f"暂不支持裁决 {item.kind} 类型的审核条目。",
+            {"id": item_id, "kind": item.kind},
         )
     path, sha, name = _source(item)
 

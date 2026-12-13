@@ -29,6 +29,8 @@ REVIEW_SUB_KIND = {
     "metadata_missing": "元数据缺失",
     "non_journal": "非学术文献",
     "needs_ocr": "疑似扫描件",
+    "meta_check": "题录待核对",
+    "fulltext_rewrite": "按全文重写？",
 }
 _WANT_ACTIVE = ("wanted", "downloading", "failed")
 

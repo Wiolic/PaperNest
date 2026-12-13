@@ -12,6 +12,7 @@ from papernest.services import (
     citations,
     discovery,
     ingest,
+    ingest_meta,
     ingest_web,
     performance,
     regenerate,
@@ -23,6 +24,7 @@ from papernest.services.word import autocite
 JOB_KIND_NAMES = (
     "ingest",
     "ingest_url",
+    "ingest_meta",
     "cite",
     "topic_draft",
     "performance",
@@ -40,6 +42,7 @@ _REGISTERING_MODULES = (
     citations,
     discovery,
     ingest,
+    ingest_meta,
     ingest_web,
     performance,
     regenerate,

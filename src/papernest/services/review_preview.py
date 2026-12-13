@@ -45,6 +45,12 @@ def preview_resolve(ctx: ServiceContext, item_id: str, decision: dict[str, Any])
             f"审核条目已处理（{item.status}）：{item_id}",
             {"id": item_id, "status": item.status},
         )
+    if item.kind in review.NOT_YET_RESOLVABLE:
+        raise PaperNestError(
+            ErrorCode.NOT_SUPPORTED,
+            f"暂不支持裁决 {item.kind} 类型的审核条目。",
+            {"id": item_id, "kind": item.kind},
+        )
     data = dec.model_dump(mode="json", exclude_none=True)
     action = str(data["action"])
     if action == "use_doi":
