@@ -50,8 +50,7 @@ uv run ruff check . --fix       检查
 uv run ruff format .            格式化
 uv run pyright                  类型检查
 uv run papernest --help        运行 CLI
-cd web && npm run dev           前端开发服务器
-cd web && npm run build         前端构建到 src/papernest/web_dist
+uv run papernest-gui            桌面界面
 ```
 
 ## 提交

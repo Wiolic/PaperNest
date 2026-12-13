@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -95,30 +93,7 @@ def test_openapi_requires_token(anon: TestClient, client: TestClient) -> None:
     assert "/api/v1/papers/{ck}" in resp.json()["paths"]
 
 
-def test_index_token_injected(anon: TestClient) -> None:
-    for path in ("/", "/index.html"):
-        resp = anon.get(path)
-        assert resp.status_code == 200
-        assert f'<meta name="papernest-token" content="{TOKEN}" />' in resp.text
-        assert "<!-- papernest-token -->" not in resp.text
-        assert resp.headers["cache-control"] == "no-store"
-    assert anon.get("/assets/app.js").text == "console.log(1)"
-
-
-def test_index_token_inserted_without_placeholder(anon: TestClient, web_dist: Path) -> None:
-    (web_dist / "index.html").write_text(
-        "<!doctype html><html><head><title>t</title></head><body></body></html>", encoding="utf-8"
-    )
-    text = anon.get("/").text
-    assert f'content="{TOKEN}"' in text
-    assert text.index("papernest-token") < text.index("</head>")
-
-
-def test_spa_routes_fall_back_to_index(anon: TestClient) -> None:
-    for path in ("/library", "/settings/key", "/ingest/review/abc", "/library/"):
-        resp = anon.get(path)
-        assert resp.status_code == 200, path
-        assert f'content="{TOKEN}"' in resp.text
-        assert resp.headers["cache-control"] == "no-store"
-    assert anon.get("/assets/missing.js").status_code == 404
-    assert anon.get("/favicon.ico").status_code == 404
+def test_no_frontend_served(anon: TestClient) -> None:
+    """网页前端已退役（规格 10c 第 9 节）：根路径与旧页面路由都不再返回页面。"""
+    for path in ("/", "/index.html", "/library", "/assets/app.js"):
+        assert anon.get(path).status_code == 404, path

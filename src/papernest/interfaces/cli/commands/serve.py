@@ -1,11 +1,9 @@
-"""serve：启动本机 HTTP 服务（API 与前端）。"""
+"""serve：启动本机 HTTP 服务（REST API；网页前端已在阶段 10c 退役）。"""
 
 from __future__ import annotations
 
 import secrets
 import socket
-import threading
-import webbrowser
 from typing import Annotated
 
 import typer
@@ -16,11 +14,6 @@ from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _guar
 from papernest.services.context import remember_library
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost", "::1")
-
-
-def _open_browser(url: str) -> None:
-    # 稍后打开，等服务先起来
-    threading.Timer(1.0, webbrowser.open, args=(url,)).start()
 
 
 def _ensure_port_free(host: str, port: int) -> None:
@@ -42,13 +35,12 @@ def serve(
     port: Annotated[
         int | None, typer.Option(min=1, max=65535, help="监听端口；缺省读用户配置")
     ] = None,
-    no_browser: Annotated[
-        bool, typer.Option("--no-browser", help="不自动打开浏览器；缺省读用户配置")
-    ] = False,
+    # 网页前端退役后已无页面可开；选项保留（隐藏、无效果），免得旧脚本报错
+    no_browser: Annotated[bool, typer.Option("--no-browser", hidden=True)] = False,
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """启动本机 HTTP 服务（API 与前端）。"""
+    """启动本机 HTTP 服务（REST API，供脚本与浏览器扩展使用）。"""
     with _guard(as_json):
         import uvicorn
 
@@ -64,16 +56,14 @@ def serve(
         root = _library_root(ctx, library)
         cfg = load_user_config().serve
         use_port = port if port is not None else cfg.port
-        open_browser = cfg.open_browser and not no_browser
+        del no_browser
         _ensure_port_free(host, use_port)
         token = secrets.token_urlsafe(32)
         app = create_app(root, token=token, port=use_port)
         remember_library(root)
         shown = f"[{host}]" if ":" in host else host
-        url = f"http://{shown}:{use_port}/#token={token}"
-        typer.echo(f"服务地址：{url}")
-        if open_browser:
-            _open_browser(url)
+        typer.echo(f"API 地址：http://{shown}:{use_port}/api/v1")
+        typer.echo(f"会话令牌：{token}（请求头 Authorization: Bearer <令牌>）")
         install_access_log_redaction()  # SSE 的 ?token= 不进访问日志
         uvicorn.run(app, host=host, port=use_port, log_level="info")
 

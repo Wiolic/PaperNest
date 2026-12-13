@@ -14,11 +14,6 @@ htmlcov/
 
 # Node
 node_modules/
-web/dist/
-
-# 前端构建产物
-src/papernest/web_dist/
 
 # 本地环境
 .env
-web/tsconfig.tsbuildinfo

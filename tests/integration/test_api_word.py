@@ -42,9 +42,7 @@ def _client(
 
 
 @pytest.fixture
-def env(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
-) -> Env:
+def env(make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path) -> Env:
     prepare_word_library(small_lib_path)
     doc = main_doc(tmp_path / "docs")
     word = FakeWord([doc])
@@ -84,18 +82,14 @@ def test_status_lists_documents_and_document_status(env: Env) -> None:
     assert body["citations"] == 0 and body["style"] is None
 
 
-def test_styles_listed_without_word(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path
-) -> None:
+def test_styles_listed_without_word(make_app: Callable[..., FastAPI], small_lib_path: Path) -> None:
     client = _client(make_app, small_lib_path, not_running)
     r = client.get(f"{API}/styles")
     assert r.status_code == 200
     assert "american-chemical-society" in {s["id"] for s in r.json()}
 
 
-def test_word_not_running_is_409(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path
-) -> None:
+def test_word_not_running_is_409(make_app: Callable[..., FastAPI], small_lib_path: Path) -> None:
     client = _client(make_app, small_lib_path, not_running)
     for resp in (client.get(f"{API}/status"), client.post(f"{API}/refresh", json={})):
         assert resp.status_code == 409
@@ -103,16 +97,14 @@ def test_word_not_running_is_409(
         assert err(resp)["details"]["reason"] == "not_running"
 
 
-def test_no_document_is_409(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path
-) -> None:
+def test_no_document_is_409(make_app: Callable[..., FastAPI], small_lib_path: Path) -> None:
     client = _client(make_app, small_lib_path, FakeWord())
     r = client.get(f"{API}/document")
     assert r.status_code == 409 and err(r)["details"]["reason"] == "no_document"
 
 
 def test_ambiguous_is_409_with_documents_and_unknown_is_404(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path
 ) -> None:
     word = FakeWord(
         [main_doc(tmp_path / "a", "论文A.docx"), main_doc(tmp_path / "b", "论文B.docx")]
@@ -127,9 +119,7 @@ def test_ambiguous_is_409_with_documents_and_unknown_is_404(
     assert r.status_code == 404 and err(r)["code"] == "not_found"
 
 
-def test_not_supported_is_501(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path
-) -> None:
+def test_not_supported_is_501(make_app: Callable[..., FastAPI], small_lib_path: Path) -> None:
     def unsupported() -> Any:
         raise PaperNestError(ErrorCode.NOT_SUPPORTED, "Word 集成只支持 Windows")
 
@@ -219,7 +209,7 @@ def test_autocite_estimate_job_and_apply(env: Env) -> None:
 
 
 def test_autocite_needs_confirmation(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path
 ) -> None:
     prepare_word_library(small_lib_path)
     doc = FakeDoc("大文档.docx", [f"{i} " + "word " * 900 for i in range(3)])
@@ -267,7 +257,7 @@ def test_plain_plan_apply_and_plan_expired(env: Env) -> None:
 
 
 def test_plain_unsaved_is_409(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path
 ) -> None:
     doc = main_doc(tmp_path / "docs", "新文档.docx", on_disk=False)
     client = _client(make_app, small_lib_path, FakeWord([doc]))
@@ -279,7 +269,7 @@ def test_plain_unsaved_is_409(
 
 
 def test_legacy_plan_apply_and_missing_citemap(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path
 ) -> None:
     doc = FakeDoc(
         "旧稿.docx",
@@ -309,7 +299,7 @@ def test_legacy_plan_apply_and_missing_citemap(
 
 
 def test_reveal_calls_opener_with_document_folder(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path
 ) -> None:
     doc = main_doc(tmp_path / "docs")
     opened: list[Path] = []
@@ -332,7 +322,7 @@ def test_reveal_calls_opener_with_document_folder(
 
 
 def test_reveal_unsaved_is_409(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path, tmp_path: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path
 ) -> None:
     doc = main_doc(tmp_path / "docs", "新文档.docx", on_disk=False)
     client = _client(make_app, small_lib_path, FakeWord([doc]))

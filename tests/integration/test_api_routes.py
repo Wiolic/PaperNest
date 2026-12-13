@@ -364,9 +364,8 @@ def test_vocab_errors(client: TestClient) -> None:
 
 
 @pytest.fixture
-def bare(make_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch, tmp_path: Path):  # type: ignore[no-untyped-def]
-    """不挂静态目录的应用，才能再加测试路由。"""
-    monkeypatch.setattr(app_module, "WEB_DIST", tmp_path / "missing")
+def bare(make_app: Callable[..., FastAPI]):  # type: ignore[no-untyped-def]
+    """可再加测试路由的应用。"""
     app = make_app()
 
     @app.get("/api/v1/_raise/{code}")

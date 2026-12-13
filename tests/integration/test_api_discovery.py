@@ -28,7 +28,6 @@ def app(
     monkeypatch: pytest.MonkeyPatch,
     fake_oa: FakeOpenAlex,
     make_app: Callable[..., FastAPI],
-    web_dist: Path,
 ) -> FastAPI:
     install_fakes(monkeypatch, openalex=fake_oa)
     freeze_today(monkeypatch, TODAY)

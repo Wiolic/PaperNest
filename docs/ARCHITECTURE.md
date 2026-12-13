@@ -9,15 +9,15 @@
 - 软件与数据分离：软件安装在系统里；"文献库"是用户选定的一个文件夹（下称库）。一个进程同一时刻只打开一个库。
 - 各入口共用同一服务层，任何功能都必须先是一个服务函数，再被入口暴露：
   - 桌面界面（阶段 10c 起的主界面）：`papernest gui` / `papernest-gui`，PySide6 原生窗口，**在进程内直接调用服务**，不经 HTTP。
-  - Web UI（阶段 9–10b，10c 验收后退役）：浏览器里的单页应用，只通过 REST API 工作。
-  - REST API：`papernest serve` 启动的本机 HTTP 服务。
+  - ~~Web UI~~（阶段 9–10b）：已退役（阶段 10c，2026-12-13），由桌面界面取代。
+  - REST API：`papernest serve` 启动的本机 HTTP 服务（供脚本与浏览器扩展相关接口使用，不再托管页面）。
   - CLI：`papernest <命令>`，全部支持 `--json`。
   - MCP server：`papernest mcp`，供 agent 调用。
 
 ## 2. 分层与依赖方向
 
 ```
-interfaces/   api  cli  mcp  gui(PySide6，阶段 10c)  web(前端构建产物，10c 后退役)
+interfaces/   api  cli  mcp  gui(PySide6，阶段 10c)
      │  只调用 services，不直接碰 core 的写操作
 services/     ingest dedupe si_pairing review acquire discovery citations topics
               performance regenerate exports maintenance enrich doctor word jobs
@@ -58,8 +58,6 @@ papernest/                      仓库根
     interfaces/  api/ (app.py routers/) cli/ (main.py commands.py → 超过约 400 行时拆成 commands/ 包) mcp/ (server.py)
                  gui/ (阶段 10c：app.py splash.py theme.py session.py main_window.py pages/ dialogs/ widgets/ assets/)
     migrate/     legacy.py legacy_parse.py report.py verify.py
-    web_dist/    前端构建产物（打包进 wheel，不进 git）
-  web/           前端源码 (React + TypeScript + Vite；10c 验收后删除)
   extension/     Edge 扩展（Manifest V3，纯 JS，无构建；阶段 8b，打包进 wheel 的 papernest/extension/）
   tests/         unit/ integration/ fixtures/ gui/（pytest-qt，阶段 10c）
   docs/          PLAN.md ARCHITECTURE.md DATA_MODEL.md LEGACY_MAP.md STATUS.md specs/
@@ -111,7 +109,7 @@ papernest/                      仓库根
 ### REST API
 
 - 前缀 `/api/v1`，FastAPI 自动生成 OpenAPI。只监听 `127.0.0.1`。
-- 启动时生成随机会话令牌，注入到前端页面；API 校验令牌与 `Host` 头，防止其他网页跨站调用本机服务。CLI/MCP 不经过 HTTP，不需要令牌。SSE 只能把令牌放查询串（`EventSource` 不能设头），`serve` 给 `uvicorn.access` 日志装过滤器，把 `token=` 抹成 `token=REDACTED`（阶段 9 第 6 段）。非 `/api` 且末段无扩展名的路径回退到注入了令牌的 `index.html`，前端路由可直接打开或刷新。
+- 启动时生成随机会话令牌并打印到控制台（阶段 10c 前注入网页前端）；API 校验令牌与 `Host` 头，防止其他网页跨站调用本机服务。CLI/MCP 不经过 HTTP，不需要令牌。SSE 只能把令牌放查询串（`EventSource` 不能设头），`serve` 给 `uvicorn.access` 日志装过滤器，把 `token=` 抹成 `token=REDACTED`（阶段 9 第 6 段）。
 - 错误统一为 `{"error": {"code": "...", "message": "...", "details": {...}}}`，`code` 取自 `core.errors` 的枚举。错误码到 HTTP 状态的映射只在 `interfaces/api/app.py` 维护一份，取值如下（表外的码一律 500）：
 
 | 状态 | 错误码 |
@@ -127,7 +125,7 @@ papernest/                      仓库根
 | 501 | `not_supported` |
 | 502 | `external_service`、`llm_output_invalid`、`credentials_invalid` |
 - 耗时操作返回 `202` + `job_id`；进度通过 `GET /api/v1/jobs/{id}/events`（SSE）推送，事件 `progress`（阶段 9 第 6 段起带当前 `status`，排队→运行即使进度未变也推一帧）、`log`、`status`（只在终态推），阶段 9 加 `snapshot`（任务的结构化实时状态 `jobs.live_json`，由 `JobHandle.snapshot()` 写，节流 ≥ 1 秒；不含令牌、cookie、带查询串的 URL，见 `specs/09-frontend.md` 第 4.2 节）。
-- 静态前端由同一服务托管在 `/`。
+- 不再托管静态前端（阶段 10c 第 9 节退役）：`/` 返回 404。OpenAPI 快照 `docs/openapi.json` 进 git，`papernest debug openapi --out docs/openapi.json` 导出，pytest 逐字节比对防漂移。
 
 ### CLI
 
@@ -151,7 +149,7 @@ papernest/                      仓库根
 
 ### 扩展接收端（阶段 8b）
 
-- 与 REST API 是两个端口：REST 给前端，接收端只给 PaperNest 扩展，端口 `[acquire] extension_port`，只在 assist 任务期间监听。
+- 与 REST API 是两个端口：REST 给脚本，接收端只给 PaperNest 扩展，端口 `[acquire] extension_port`，只在 assist 任务期间监听。
 - 认证用配对令牌（系统凭据库 `extension_token`，由 CLI `acquire extension pair` 在终端显示一次，或由界面设置页经 `POST /api/v1/acquire/extension/pair/apply` 生成、在对话框里显示一次——阶段 9 定，见 `specs/09-frontend.md` 第 7 节；这是唯一含令牌的 REST 响应，MCP 仍拿不到），另校验 `Host` 与 `chrome-extension://` Origin；不设 CORS 头。
 - 协议见 `specs/08b-extension.md` 第 3.3 节，版本前缀 `/v1`。
 
@@ -163,13 +161,9 @@ papernest/                      仓库根
 - 笔记用 `QTextBrowser` + `QTextDocument.setMarkdown` 显示，不渲染原始 HTML，链接只认 `papernest://paper/<citekey>` 与经确认的 http/https。
 - 测试用 pytest-qt（离屏），服务用样例库或替身；CI 只在 Windows 作业跑 `tests/gui`。
 
-### Web（10c 验收后退役，步骤见 `specs/10c-frontend-redo.md` 第 9 节）
+### Web（已退役，阶段 10c）
 
-- React 18 + TypeScript + Vite。路由用 React Router 6，数据请求用 TanStack Query 5，调用用 `openapi-fetch`；笔记渲染用 `react-markdown`（不启用原始 HTML）。不用 UI 组件库，主题变量在 `web/src/theme.css`。依赖清单以 `specs/09-frontend.md` 第 2.1 节为准。
-- 类型从 OpenAPI 生成，不手写：`papernest debug openapi` 导出 `web/openapi.json`（进 git，pytest 比对防漂移），`openapi-typescript` 生成 `web/src/api/schema.d.ts`（进 git）。
-- 前端不持有业务规则，只展示和收集输入；改库操作一律先 plan 再 apply；不提供任意命令执行。设计规格见 `specs/09-frontend.md`。
-- 测试用 vitest + Testing Library（jsdom），API 与 `EventSource` 用替身，不起后端。CI 有独立的 `web` 作业。
-- 独立窗口的方案已改为 PySide6 原生界面（阶段 10c，用户 2026-12-11 定），不再走"网页套壳"。
+- 阶段 9–10b 的 React 单页前端已于 2026-12-13 按 `specs/10c-frontend-redo.md` 第 9 节删除（`web/`、`web_dist`、CI `web` 作业）；源码见 git 历史。`papernest serve` 只提供 REST API，不再开浏览器。
 
 ## 8. 技术选型
 
@@ -203,7 +197,7 @@ papernest/                      仓库根
 - `tests/fixtures/library_small/`：十来篇人工构造的笔记，覆盖各种边界（标题含冒号、带逗号的列表值、`unknown` 年份、撞名后缀、多个 SI）。不使用真实文献的 PDF。
 - `LEGACY_MAP.md` 第 5 节的每条回归用例都必须有同名测试。
 - 需要真实 Word 或真实浏览器的功能另有手工验收清单，不进 CI。Word 的算法测试用内存假文档 `tests/fakes/word.py`（`FakeWord`/`FakeDoc`），CSL 渲染用虚构条目与期望文字逐字比对（`specs/10-word.md` 第 12 节）。
-- 前端：`vitest`（见第 7 节 Web）；整页走查由架构档用内置浏览器在虚构样例库上做，不进 CI。
+- 界面：pytest-qt（`tests/gui`，见第 7 节桌面界面）；网页前端的 vitest 已随前端退役。
 - 浏览器扩展：纯函数与编排逻辑用 `node --test "extension/test/*.test.js"`（CI 同跑；Node 22 不接受目录参数）；页面判定的期望值放 `tests/fixtures/browser/expected.json`，Python 与 JS 两边读同一份，防止口径漂移。
 - CI：GitHub Actions，Windows 与 Linux，Python 3.11 与 3.12。
 

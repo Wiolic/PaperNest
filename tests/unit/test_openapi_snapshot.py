@@ -1,7 +1,7 @@
-"""web/openapi.json 与当前 REST 规格逐字节一致（规格 09 第 2.3 节）。
+"""docs/openapi.json 与当前 REST 规格逐字节一致（规格 09 第 2.3 节；10c 第 9 节移出 web/）。
 
-路由或模型变了就会失败：先 `uv run papernest debug openapi --out web/openapi.json`，
-再 `cd web && npm run gen:api`，一并提交。
+路由或模型变了就会失败：先 `uv run papernest debug openapi --out docs/openapi.json`，
+一并提交。
 """
 
 from __future__ import annotations
@@ -12,14 +12,14 @@ from pathlib import Path
 
 from papernest.interfaces.api.openapi import openapi_text
 
-SNAPSHOT = Path(__file__).resolve().parents[2] / "web" / "openapi.json"
-HINT = "运行 `uv run papernest debug openapi --out web/openapi.json` 后 `cd web && npm run gen:api`"
+SNAPSHOT = Path(__file__).resolve().parents[2] / "docs" / "openapi.json"
+HINT = "运行 `uv run papernest debug openapi --out docs/openapi.json`"
 
 
 def test_snapshot_matches_current_openapi() -> None:
-    assert SNAPSHOT.is_file(), f"缺 web/openapi.json：{HINT}"
+    assert SNAPSHOT.is_file(), f"缺 docs/openapi.json：{HINT}"
     current = openapi_text().encode("utf-8")
-    assert SNAPSHOT.read_bytes() == current, f"web/openapi.json 已过期：{HINT}"
+    assert SNAPSHOT.read_bytes() == current, f"docs/openapi.json 已过期：{HINT}"
 
 
 def test_export_format_is_stable() -> None:

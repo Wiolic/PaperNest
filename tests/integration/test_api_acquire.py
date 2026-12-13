@@ -46,7 +46,7 @@ def kit(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 @pytest.fixture
-def app(kit: dict[str, Any], make_app: Callable[..., FastAPI], web_dist: Path) -> FastAPI:
+def app(kit: dict[str, Any], make_app: Callable[..., FastAPI]) -> FastAPI:
     return make_app()
 
 
@@ -224,7 +224,7 @@ def test_login_opens_window(client: TestClient, kit: dict[str, Any]) -> None:
 
 
 def test_login_unavailable(
-    monkeypatch: pytest.MonkeyPatch, make_app: Callable[..., FastAPI], web_dist: Path
+    monkeypatch: pytest.MonkeyPatch, make_app: Callable[..., FastAPI]
 ) -> None:
     install_fakes(monkeypatch, browser=None)
     client = TestClient(make_app(), base_url=BASE, headers=AUTH)

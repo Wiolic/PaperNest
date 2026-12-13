@@ -1,5 +1,7 @@
 # 阶段 9 规格：前端
 
+> **界面部分已被 `10c-frontend-redo.md` 取代（网页前端 2026-12-13 退役），后端补口与扩展部分仍有效。**
+
 > 架构档，2026-12-08。执行档位：Sonnet（样例数据、截图核对派 Haiku）。
 > 前置阅读：`docs/ARCHITECTURE.md` 第 2、6、7 节（REST、会话令牌、SSE、Web）；`docs/DATA_MODEL.md` 第 8 节（`jobs`、`wanted`、`acquire_log`）；`docs/specs/06-interfaces.md` 第 2、3 节；`docs/specs/08-discovery.md` 第 6、13 节；`docs/specs/08b-extension.md` 第 3–7 节；`docs/LEGACY_MAP.md` 第 2 节（旧面板对照）与回归用例 `test_no_arbitrary_shell_execution_endpoint`、`test_recent_added_not_affected_by_rewrite`、`test_inbox_clear_goes_to_trash_with_confirmation`、`test_upload_filename_sanitized_and_no_overwrite`。
 

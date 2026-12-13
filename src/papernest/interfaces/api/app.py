@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,8 +7,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -36,9 +34,6 @@ from papernest.interfaces.api.routers import (
 )
 from papernest.interfaces.api.routers import index as index_router
 from papernest.services.context import AdapterMode
-
-WEB_DIST = Path(__file__).resolve().parents[2] / "web_dist"
-TOKEN_PLACEHOLDER = "<!-- papernest-token -->"
 
 # 错误码到 HTTP 状态的映射；未列出的按 500
 _STATUS: dict[str, int] = {
@@ -133,14 +128,6 @@ class _GuardMiddleware:
         await self.app(scope, receive, send)
 
 
-def _render_index(token: str) -> str:
-    text = (WEB_DIST / "index.html").read_text(encoding="utf-8")
-    meta = f'<meta name="papernest-token" content="{html.escape(token)}" />'
-    if TOKEN_PLACEHOLDER in text:
-        return text.replace(TOKEN_PLACEHOLDER, meta)
-    return text.replace("</head>", f"    {meta}\n  </head>", 1)
-
-
 def create_app(
     library_path: Path,
     *,
@@ -210,33 +197,4 @@ def create_app(
     ):
         app.include_router(module.router, prefix=security.API_PREFIX)
 
-    # 前端：最后挂载，避免盖住 /api
-    if (WEB_DIST / "index.html").exists():
-
-        def index() -> Response:
-            return HTMLResponse(_render_index(token), headers={"Cache-Control": "no-store"})
-
-        app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
-        app.add_api_route("/index.html", index, methods=["GET"], include_in_schema=False)
-        app.mount("/", _SpaStaticFiles(token, directory=WEB_DIST, html=True), name="web")
     return app
-
-
-class _SpaStaticFiles(StaticFiles):
-    """前端路由（/library、/settings/key …）刷新或直接打开时回退到 index.html。
-
-    只回退"像页面路由"的路径：不在 /api 下、末段不含点（带扩展名的缺失资源仍 404）。
-    """
-
-    def __init__(self, token: str, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._token = token
-
-    async def get_response(self, path: str, scope: Scope) -> Response:
-        try:
-            return await super().get_response(path, scope)
-        except StarletteHTTPException as e:
-            last = path.rstrip("/").rsplit("/", 1)[-1]
-            if e.status_code != 404 or path.startswith("api") or "." in last:
-                raise
-            return HTMLResponse(_render_index(self._token), headers={"Cache-Control": "no-store"})

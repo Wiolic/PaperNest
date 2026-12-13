@@ -28,7 +28,7 @@ TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
 
 @pytest.fixture
 def env(
-    make_app: Callable[..., FastAPI], small_lib_path: Path, web_dist: Path
+    make_app: Callable[..., FastAPI], small_lib_path: Path
 ) -> tuple[TestClient, KnowledgeLLM, Path]:
     prepare_library(small_lib_path)
     llm = KnowledgeLLM()

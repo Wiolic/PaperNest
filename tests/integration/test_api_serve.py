@@ -9,7 +9,6 @@ from fastapi import FastAPI
 from typer.testing import CliRunner
 
 from papernest.core.library import load_user_config, save_user_config
-from papernest.interfaces.cli.commands import serve as serve_module
 from papernest.interfaces.cli.main import app as cli_app
 
 runner = CliRunner()
@@ -17,10 +16,10 @@ runner = CliRunner()
 
 @pytest.fixture
 def captured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """替掉 uvicorn.run 与开浏览器，记下它们收到的参数。"""
+    """替掉 uvicorn.run，记下它收到的参数。"""
     import uvicorn
 
-    got: dict[str, Any] = {"opened": []}
+    got: dict[str, Any] = {}
 
     def fake_run(app: FastAPI, **kw: Any) -> None:
         got["app"] = app
@@ -29,7 +28,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         app.state.runner.shutdown(wait=False)
 
     monkeypatch.setattr(uvicorn, "run", fake_run)
-    monkeypatch.setattr(serve_module, "_open_browser", lambda url: got["opened"].append(url))
+    monkeypatch.setattr("webbrowser.open", lambda *a, **k: pytest.fail("不应再打开浏览器"))
     return got
 
 
@@ -47,27 +46,18 @@ def test_serve_starts_with_token_url(small_lib_path: Path, captured: dict[str, A
     assert res.exit_code == 0, res.output
     token = captured["app"].state.token
     assert len(token) >= 32
-    assert f"http://127.0.0.1:{port}/#token={token}" in res.output
+    assert f"http://127.0.0.1:{port}/api/v1" in res.output and token in res.output
     assert captured["run"]["host"] == "127.0.0.1" and captured["run"]["port"] == port
     assert captured["app"].state.port == port
-    assert captured["opened"] == []
     assert load_user_config().recent_libraries[0] == str(small_lib_path.resolve())
 
 
-def test_serve_opens_browser_by_default_and_respects_config(
-    small_lib_path: Path, captured: dict[str, Any]
-) -> None:
+def test_serve_no_longer_opens_browser(small_lib_path: Path, captured: dict[str, Any]) -> None:
+    """网页前端退役（规格 10c 第 9 节）：缺省也不开浏览器，旧的 --no-browser 仍被接受。"""
     port = _free_port()
     res = runner.invoke(cli_app, ["serve", "--library", str(small_lib_path), "--port", str(port)])
     assert res.exit_code == 0, res.output
-    assert len(captured["opened"]) == 1 and f":{port}/#token=" in captured["opened"][0]
-
-    cfg = load_user_config()
-    cfg.serve.open_browser = False
-    save_user_config(cfg)
-    captured["opened"].clear()
-    res = runner.invoke(cli_app, ["serve", "--library", str(small_lib_path), "--port", str(port)])
-    assert res.exit_code == 0 and captured["opened"] == []
+    assert "#token=" not in res.output
 
 
 def test_serve_default_port_from_user_config(
