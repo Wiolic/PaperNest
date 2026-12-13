@@ -1,5 +1,9 @@
 """重生成笔记（规格 07 第 4 节）：用 P01 重新读全文，只覆盖抽取类字段与正文小节。
 
+文字来源顺序（规格 10e 第 7.1 节）：`text/` → 主文件 PDF → 只有题录的条目按摘要走 P12
+（`RegenTarget.text_source = "abstract"`）→ 都没有则 `no_text`。P01 成功删 `note_basis`，
+P12 成功把 `metadata` 升为 `abstract`；旧 tags 为空时采用模型给的标签；`摘要`与`研究笔记`保留。
+
 保护字段（R27：citekey、title、authors、year、journal、doi、volume、issue、pages、entry_type、
 tags、status、rating、related、si_files、added）一律不动。写回前比对笔记字节哈希，
 读入后被用户改过的笔记跳过（`changed`）。可读导出 `exports/readable/` 不是真源，
@@ -10,18 +14,19 @@ from __future__ import annotations
 
 import hashlib
 import traceback
+from collections.abc import Callable
 from contextlib import suppress
-from typing import Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import CommitItem, WriteItem
-from papernest.core.models import EntryType, Note, Section
-from papernest.core.note_io import dump_note, parse_note
+from papernest.core.models import EntryType, Note, Paper, Section
+from papernest.core.note_io import abstract_text, dump_note, parse_note
 from papernest.core.state import task_input_hash
 from papernest.core.vocab import Vocab
-from papernest.prompts import ingest_extract
+from papernest.prompts import abstract_note, ingest_extract
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import (
     CountingLLM,
@@ -29,6 +34,7 @@ from papernest.services.ingest import (
     build_system_prompt,
 )
 from papernest.services.ingest_commit import SiRef, strip_heading_echo
+from papernest.services.ingest_meta import _system_prompt as abstract_system_prompt
 from papernest.services.ingest_si import CREDENTIAL_CODES
 from papernest.services.ingest_web import web_source_line
 from papernest.services.jobs import JobHandle, JobKind, register, scrub_text
@@ -61,7 +67,8 @@ class RegenParams(BaseModel):
 class RegenTarget(BaseModel):
     citekey: str
     status: str
-    text_source: Literal["text", "pdf"]  # text/ 里已有，或要从主文件重抽
+    # text/ 里已有、要从主文件重抽，或只有题录的条目按摘要走 P12
+    text_source: Literal["text", "pdf", "abstract"]
     si_count: int = 0
 
 
@@ -142,10 +149,35 @@ def _extract_main_text(ctx: ServiceContext, citekey: str) -> str:
     return text
 
 
-def _input_hash(ctx: ServiceContext, user: str) -> str:
-    return task_input_hash(
-        user, ingest_extract.PROMPT_VERSION, ctx.library.config.llm.model_summarize
+def _input_hash(
+    ctx: ServiceContext, user: str, version: str = ingest_extract.PROMPT_VERSION
+) -> str:
+    return task_input_hash(user, version, ctx.library.config.llm.model_summarize)
+
+
+def _abstract_user(paper: Paper, abstract: str) -> str:
+    """P12 的用户消息；计划与执行用同一份算输入哈希。"""
+    return abstract_note.render_user(
+        title=paper.title,
+        authors=paper.authors,
+        year=paper.year,
+        journal=paper.journal,
+        entry_type=paper.entry_type.value,
+        abstract=abstract,
     )
+
+
+def _abstract_source(ctx: ServiceContext, citekey: str) -> tuple[Note, str] | None:
+    """只有题录的条目（note_basis 非空、非网页）且笔记里有"摘要"小节：返回 (笔记, 摘要)。"""
+    lib = ctx.library
+    path = lib.note_path(citekey)
+    if not path.is_file():
+        return None
+    old = parse_note(path.read_text(encoding="utf-8-sig"), lib.config.note.sections)
+    if old.paper.note_basis is None or old.paper.entry_type == EntryType.WEBPAGE:
+        return None
+    abstract = abstract_text(old)
+    return (old, abstract) if abstract.strip() else None
 
 
 # ---- 计划 ----
@@ -169,11 +201,23 @@ def plan_regenerate(ctx: ServiceContext, params: RegenParams) -> RegenPlan:
         is_web = row.entry_type == "webpage"
         if text is None:
             # 网页的主文件是 HTML 快照，不能当 PDF 重抽
-            if is_web or ctx.library.main_file(ck) is None:
+            if not is_web and ctx.library.main_file(ck) is not None:
+                targets.append(
+                    RegenTarget(citekey=ck, status=row.status, text_source="pdf", si_count=len(si))
+                )
+                continue
+            src = _abstract_source(ctx, ck) if row.note_basis else None
+            if src is None:
                 skipped.append(RegenSkip(citekey=ck, reason="no_text", detail="无 text/"))
                 continue
+            if not params.force:
+                user = _abstract_user(src[0].paper, src[1])
+                h = _input_hash(ctx, user, abstract_note.PROMPT_VERSION)
+                if ctx.state.task_mark_should_skip(TASK, ck, h):
+                    skipped.append(RegenSkip(citekey=ck, reason="up_to_date", detail="输入未变"))
+                    continue
             targets.append(
-                RegenTarget(citekey=ck, status=row.status, text_source="pdf", si_count=len(si))
+                RegenTarget(citekey=ck, status=row.status, text_source="abstract", si_count=0)
             )
             continue
         if not params.force:
@@ -209,13 +253,21 @@ def _dedup(items: list[str]) -> list[str]:
     return out
 
 
-def merge_note(
-    ctx: ServiceContext, vocab: Vocab, old: Note, ex: ingest_extract.IngestExtraction
-) -> tuple[Note, list[str]]:
-    """只覆盖抽取类字段与配置里的正文小节；返回新笔记与新增的表征候选名。
+class _Extraction(Protocol):
+    """P01 与 P12 的返回都满足的字段集合。"""
 
-    表征方法经 `Vocab.absorb_characterization`（与入库同一函数），候选加进传入的 `vocab`。
-    """
+    tags: list[str]
+    keywords: list[str]
+    methods: str
+    characterization: list[str]
+    system: str
+    sections: dict[str, str]
+    type: Any
+
+
+def _merge(
+    ctx: ServiceContext, vocab: Vocab, old: Note, ex: _Extraction, *, partial_sections: bool
+) -> tuple[Note, list[str]]:
     mapped, unmapped, new_candidates = vocab.absorb_characterization(ex.characterization)
     updates: dict[str, object] = {
         "keywords": _dedup(ex.keywords),
@@ -226,18 +278,51 @@ def merge_note(
         "methods": ex.methods if ex.methods else old.paper.methods,
         "system": ex.system if ex.system else old.paper.system,
     }
+    if not old.paper.tags:  # 只存题录的条目第一次重生成就能有标签；已有标签不动
+        tags: list[str] = []
+        for raw in ex.tags:
+            name, known = vocab.normalize_tag(raw)
+            if not known:
+                vocab.add_tag(name, unreviewed=True)
+            tags.append(name)
+        updates["tags"] = _dedup(tags)
     paper = old.paper.model_copy(update=updates)
     preamble = [s for s in old.sections if s.id is None and s.heading == ""]
     unknown = [s for s in old.sections if s.id is None and s.heading != ""]
-    body = [
-        Section(
-            id=c.id,
-            heading=c.heading,
-            content=strip_heading_echo(c.heading, ex.sections[c.id]),
-        )
-        for c in ctx.library.config.note.sections
-    ]
+    old_by_id = {s.id: s.content for s in old.sections if s.id is not None}
+    body: list[Section] = []
+    for c in ctx.library.config.note.sections:
+        if partial_sections and c.id not in ex.sections:
+            content = old_by_id.get(c.id, "")  # P12 只写三节，其余保持原样
+        else:
+            content = strip_heading_echo(c.heading, ex.sections[c.id])
+        body.append(Section(id=c.id, heading=c.heading, content=content))
     return Note(paper=paper, sections=[*preamble, *body, *unknown]), new_candidates
+
+
+def merge_note(
+    ctx: ServiceContext, vocab: Vocab, old: Note, ex: ingest_extract.IngestExtraction
+) -> tuple[Note, list[str]]:
+    """只覆盖抽取类字段与配置里的正文小节；返回新笔记与新增的表征候选名。
+
+    表征方法经 `Vocab.absorb_characterization`（与入库同一函数），候选加进传入的 `vocab`。
+    按全文写成功，`note_basis` 随之删去（第 7.1 节）。
+    """
+    note, cands = _merge(ctx, vocab, old, ex, partial_sections=False)
+    return note.model_copy(
+        update={"paper": note.paper.model_copy(update={"note_basis": None})}
+    ), cands
+
+
+def merge_abstract_note(
+    ctx: ServiceContext, vocab: Vocab, old: Note, ex: abstract_note.AbstractExtraction
+) -> tuple[Note, list[str]]:
+    """P12 的合并：只写 P12 给出的小节；`metadata` → `abstract`，已是 `abstract` 不变。"""
+    note, cands = _merge(ctx, vocab, old, ex, partial_sections=True)
+    basis = "abstract" if old.paper.note_basis == "metadata" else old.paper.note_basis
+    return note.model_copy(
+        update={"paper": note.paper.model_copy(update={"note_basis": basis})}
+    ), cands
 
 
 # ---- 执行 ----
@@ -263,6 +348,7 @@ def _regenerate_one(
     schema: type[ingest_extract.IngestExtraction],
     job: JobHandle,
     result: RegenResult,
+    abstract_system: Callable[[], str],
 ) -> None:
     lib = ctx.library
     note_path = lib.note_path(citekey)
@@ -279,42 +365,67 @@ def _regenerate_one(
     is_web = paper.entry_type == EntryType.WEBPAGE
     text = _read_text_cache(ctx, citekey)
     restored = False
+    from_abstract = False
+    abstract = ""
     if text is None:
-        try:
-            if is_web:
-                raise PaperNestError(
-                    ErrorCode.SOURCE_MISSING, f"网页条目没有 text/ 正文：{citekey}"
+        why = ""
+        if is_web:
+            why = f"网页条目没有 text/ 正文：{citekey}"
+        else:
+            try:
+                text = _extract_main_text(ctx, citekey)
+                restored = True
+            except PaperNestError as e:
+                if e.code in CREDENTIAL_CODES:
+                    raise
+                why = e.message
+        if text is None:
+            abstract = abstract_text(old) if old.paper.note_basis and not is_web else ""
+            if not abstract.strip():
+                result.skipped.append(
+                    RegenSkip(citekey=citekey, reason="no_text", detail="无 text/")
                 )
-            text = _extract_main_text(ctx, citekey)
-        except PaperNestError as e:
-            if e.code in CREDENTIAL_CODES:
-                raise
-            result.skipped.append(RegenSkip(citekey=citekey, reason="no_text", detail="无 text/"))
-            _log(job, citekey, f"无法取得全文文字：{e.message}")
-            return
-        restored = True
+                _log(job, citekey, f"无法取得全文文字：{why}")
+                return
+            from_abstract = True
 
-    si = _si_refs(ctx, citekey, params.with_si)
-    prefix = _web_prefix(paper.entry_type.value, paper.journal, paper.url, paper.accessed)
-    user = build_extraction_user(ctx, text, si, job.job_id, citekey, prefix)
-    in_hash = _input_hash(ctx, user)
+    if from_abstract:
+        user = _abstract_user(paper, abstract)
+        in_hash = _input_hash(ctx, user, abstract_note.PROMPT_VERSION)
+    else:
+        assert text is not None
+        si = _si_refs(ctx, citekey, params.with_si)
+        prefix = _web_prefix(paper.entry_type.value, paper.journal, paper.url, paper.accessed)
+        user = build_extraction_user(ctx, text, si, job.job_id, citekey, prefix)
+        in_hash = _input_hash(ctx, user)
     if ctx.state.task_mark_should_skip(TASK, citekey, in_hash, params.force):
         result.skipped.append(RegenSkip(citekey=citekey, reason="up_to_date", detail="输入未变"))
         return
 
+    ex: Any
     try:
-        ex = ctx.require_llm().complete_json(
-            "summarize",
-            system,
-            user,
-            schema,
-            job_id=job.job_id,
-            on_event=lambda m: _log(job, citekey, f"LLM {m}"),
-        )
-        if ex.entry_type == "other" and not is_web:
-            raise PaperNestError(
-                ErrorCode.LLM_OUTPUT_INVALID, "模型判断这不是学术文献，没有可写回的正文小节"
+        if from_abstract:
+            ex = ctx.require_llm().complete_json(
+                "summarize",
+                abstract_system(),
+                user,
+                abstract_note.schema_for([s.id for s in lib.config.note.sections], True),
+                job_id=job.job_id,
+                on_event=lambda m: _log(job, citekey, f"LLM {m}"),
             )
+        else:
+            ex = ctx.require_llm().complete_json(
+                "summarize",
+                system,
+                user,
+                schema,
+                job_id=job.job_id,
+                on_event=lambda m: _log(job, citekey, f"LLM {m}"),
+            )
+            if ex.entry_type == "other" and not is_web:
+                raise PaperNestError(
+                    ErrorCode.LLM_OUTPUT_INVALID, "模型判断这不是学术文献，没有可写回的正文小节"
+                )
     except PaperNestError as e:
         if e.code in CREDENTIAL_CODES:
             raise
@@ -335,19 +446,32 @@ def _regenerate_one(
             _log(job, citekey, "笔记在重生成期间被修改，已跳过")
             return
         if restored:
+            assert text is not None
             lib.atomic_write(lib.text_path(citekey), text)
             result.text_restored.append(citekey)
         old_vocab = ctx.vocab
         work_vocab = old_vocab.clone()
-        note, candidates = merge_note(ctx, work_vocab, old, ex)
+        if from_abstract:
+            note, candidates = merge_abstract_note(ctx, work_vocab, old, ex)
+        else:
+            note, candidates = merge_note(ctx, work_vocab, old, ex)
         steps: list[CommitItem] = []
-        if candidates:
-            vpath = lib.root / "vocab" / "characterization.yaml"
-            steps.append(
-                WriteItem(
-                    vpath, work_vocab.render_characterization().encode("utf-8"), vpath.is_file()
+        new_tags = len(work_vocab.tags) != len(old_vocab.tags)
+        if candidates or new_tags:
+            if candidates:
+                vpath = lib.root / "vocab" / "characterization.yaml"
+                steps.append(
+                    WriteItem(
+                        vpath,
+                        work_vocab.render_characterization().encode("utf-8"),
+                        vpath.is_file(),
+                    )
                 )
-            )
+            if new_tags:
+                tpath = lib.root / "vocab" / "tags.yaml"
+                steps.append(
+                    WriteItem(tpath, work_vocab.render_tags().encode("utf-8"), tpath.is_file())
+                )
             steps.append(vocab_memory_hook(ctx, old_vocab, work_vocab))
         steps.append(WriteItem(note_path, dump_note(note).encode("utf-8"), True))
         run_txn(ctx, steps, "regenerate")
@@ -362,6 +486,13 @@ def run_regenerate(ctx: ServiceContext, params: RegenParams, job: JobHandle) -> 
     real_llm = ctx.require_llm()  # 没有密钥：在任何调用之前就失败
     system = build_system_prompt(ctx)
     schema = ingest_extract.schema_for([s.id for s in ctx.library.config.note.sections])
+    cache: dict[str, str] = {}
+
+    def abstract_system() -> str:  # P12 的 system 只在用到时才拼
+        if "s" not in cache:
+            cache["s"] = abstract_system_prompt(ctx)
+        return cache["s"]
+
     plan = plan_regenerate(ctx, params)
     result = RegenResult(skipped=list(plan.skipped), not_considered=plan.not_considered)
     counting = CountingLLM(real_llm)
@@ -372,7 +503,9 @@ def run_regenerate(ctx: ServiceContext, params: RegenParams, job: JobHandle) -> 
         for i, target in enumerate(plan.targets, start=1):
             job.check_cancelled()
             try:
-                _regenerate_one(ctx, params, target.citekey, system, schema, job, result)
+                _regenerate_one(
+                    ctx, params, target.citekey, system, schema, job, result, abstract_system
+                )
             except PaperNestError as e:
                 if e.code in CREDENTIAL_CODES:
                     raise

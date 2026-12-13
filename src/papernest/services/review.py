@@ -17,6 +17,7 @@ from papernest.adapters.base import WorkMeta
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.models import is_valid_doi, normalize_doi
 from papernest.core.state import ReviewItem
+from papernest.services import attach
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import build_system_prompt, extract_with_cache, prepare_main
 from papernest.services.ingest_commit import (
@@ -25,6 +26,7 @@ from papernest.services.ingest_commit import (
     Overrides,
     PaperRequest,
     SiRef,
+    apply_attached,
     apply_finalized,
     apply_prepared,
     cleanup_sources,
@@ -34,6 +36,9 @@ from papernest.services.ingest_meta import ingest_from_review
 from papernest.services.ingest_resolve import Resolved, fields_from_work, resolve_metadata
 from papernest.services.ingest_si import bind_to_existing, review_orphan
 from papernest.services.ingest_web import load_web_request
+from papernest.services.jobs import JobRunner, current_runner, run_foreground
+from papernest.services.papers import PaperSelection
+from papernest.services.regenerate import RegenParams
 
 DECIDERS = ("user:cli", "user:web", "user:gui", "agent:mcp")
 
@@ -52,6 +57,18 @@ class Exclude(_Dec):
 
 class Keep(_Dec):
     action: Literal["keep"]
+
+
+class Rewrite(_Dec):
+    """fulltext_rewrite 的"按全文重写"：提交 regenerate 任务（force、include_read）。"""
+
+    action: Literal["rewrite"]
+
+
+class Attach(_Dec):
+    """duplicate 的"挂到这一篇"：命中条目仍无主文件时，把这份 PDF 挂给它（规格 10e 第 6.1 节）。"""
+
+    action: Literal["attach"]
 
 
 class IngestNew(_Dec):
@@ -103,7 +120,7 @@ def _union(*types: Any) -> Any:
 
 
 DECISION_MODELS: dict[str, TypeAdapter[Any]] = {
-    "duplicate": TypeAdapter(_union(Skip, IngestNew, Exclude)),
+    "duplicate": TypeAdapter(_union(Skip, IngestNew, Exclude, Attach)),
     "doi_unverified": TypeAdapter(_union(UseDoi, NoDoi, Skip, Exclude)),
     "si_pairing": TypeAdapter(_union(Bind, IngestAsPaper, Retry, Skip, Exclude)),
     "metadata_missing": TypeAdapter(_union(IngestMeta, Skip, Exclude)),
@@ -111,27 +128,35 @@ DECISION_MODELS: dict[str, TypeAdapter[Any]] = {
     "needs_ocr": TypeAdapter(_union(Skip, Keep, Exclude)),
     # 10e：题录入库的核对与疑似重复（第 5.4 节）
     "meta_check": TypeAdapter(_union(MetaIngest, Skip)),
-    # 10e 新类型：裁决解析随后续段落实现（resolve 暂报 NOT_SUPPORTED）
-    "fulltext_rewrite": TypeAdapter(_union(Keep, Skip)),
+    # 挂回 PDF 后问是否按全文重写（第 6.4 节）；skip 即 dismiss，与 keep 一样不动笔记
+    "fulltext_rewrite": TypeAdapter(_union(Rewrite, Keep, Skip)),
 }
-# 这些类型的条目没有 payload["source"]，resolve 走专门的分支（尚未实现）
-NOT_YET_RESOLVABLE = frozenset({"fulltext_rewrite"})
 ACTIONS = {
-    "duplicate": ["skip", "ingest", "exclude"],
+    "duplicate": ["skip", "ingest", "exclude", "attach"],
     "doi_unverified": ["use_doi", "no_doi", "skip", "exclude"],
     "si_pairing": ["bind", "ingest_as_paper", "retry", "skip", "exclude"],
     "metadata_missing": ["ingest", "skip", "exclude"],
     "non_journal": ["ingest", "skip", "exclude"],
     "needs_ocr": ["skip", "keep", "exclude"],
     "meta_check": ["ingest", "skip"],
-    "fulltext_rewrite": ["keep", "skip"],
+    "fulltext_rewrite": ["rewrite", "keep", "skip"],
 }
 
 
 # 对外（REST）用的全部裁决体：IngestNew 是 IngestMeta 的子集（所有字段可选），故不单列。
 # 具体某个条目允许哪些 action 仍由 resolve() 按 kind 校验。
 AnyDecision = Annotated[
-    Skip | Exclude | Keep | IngestMeta | UseDoi | NoDoi | Bind | IngestAsPaper | Retry,
+    Skip
+    | Exclude
+    | Keep
+    | IngestMeta
+    | UseDoi
+    | NoDoi
+    | Bind
+    | IngestAsPaper
+    | Retry
+    | Rewrite
+    | Attach,
     Field(discriminator="action"),
 ]
 
@@ -142,6 +167,7 @@ class ResolveResult(BaseModel):
     item: ReviewItem
     citekey: str | None = None
     ledger_outcome: str | None = None
+    job_id: str | None = None  # fulltext_rewrite 的 rewrite 提交的 regenerate 任务
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -363,8 +389,111 @@ def _resolve_meta_check(
     )
 
 
+def _attach_target(ctx: ServiceContext, item: ReviewItem) -> str:
+    """duplicate 的 attach 决定：命中条目必须仍无主文件且非网页，来源必须是普通 PDF 文件。"""
+    match = item.payload.get("match")
+    web = item.payload.get("source", {}).get("web")
+    src_name = str(item.payload.get("source", {}).get("path", ""))
+    if (
+        not match
+        or (web is not None and web.get("kind") == "webpage")
+        or not (src_name.lower().endswith(".pdf"))
+    ):
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            "这份文件不能挂到命中的条目上（需要是 PDF 文件，且审核里有命中条目）",
+            {"id": item.id},
+        )
+    state = attach.attachable(ctx, match)
+    if state != "attach":
+        why = {
+            "has_main": f"{match} 已有主文件",
+            "webpage": f"{match} 是网页条目",
+            "missing": f"找不到文献 {match}",
+        }[state]
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"不能挂到 {match}：{why}。",
+            {"id": item.id, "citekey": match, "state": state},
+        )
+    return str(match)
+
+
+def check_decision(ctx: ServiceContext, item: ReviewItem, dec: BaseModel) -> None:
+    """需要看库状态的决定体检查（预览与执行共用）：attach、rewrite。"""
+    if isinstance(dec, Attach):
+        _attach_target(ctx, item)
+    elif isinstance(dec, Rewrite):
+        ck = item.payload.get("citekey")
+        if not ck or not ctx.library.note_path(str(ck)).is_file():
+            raise PaperNestError(
+                ErrorCode.CITEKEY_NOT_FOUND,
+                f"找不到要重写的文献：{ck}",
+                {"id": item.id, "citekey": ck},
+            )
+
+
+def _resolve_attach(
+    ctx: ServiceContext, item: ReviewItem, dec: _Dec, decided_by: str
+) -> ResolveResult:
+    target = _attach_target(ctx, item)
+    path, sha, name = _source(item)
+    si = _si_refs(item)
+    _require_files([path, *(s.path for s in si)])
+    pdf = ctx.require_pdf_text().extract(path)
+    text = "" if pdf.is_scanned else pdf.text()
+    applied = apply_attached(
+        ctx,
+        MainItem(path, sha, name, si),
+        target,
+        text=text,
+        pages=pdf.page_count,
+        layer=str(item.payload.get("layer") or "title"),
+        job_id=item.job_id,
+    )
+    extra = (
+        [f"已开审核 {applied.review_id}（fulltext_rewrite）：笔记不是按全文写的，可按全文重写"]
+        if applied.review_id
+        else []
+    )
+    return _result(ctx, item, dec, decided_by, applied, citekey=target, warnings=extra)
+
+
+def _resolve_fulltext_rewrite(
+    ctx: ServiceContext,
+    item: ReviewItem,
+    dec: _Dec,
+    decided_by: str,
+    runner: JobRunner | None,
+) -> ResolveResult:
+    """keep / skip 只关条目；rewrite 先提交 regenerate 任务再关条目（任务失败不回滚审核）。"""
+    dumped = dec.model_dump(mode="json", exclude_none=True)
+    if not isinstance(dec, Rewrite):
+        closed = ctx.state.review_resolve(
+            item.id, dumped, decided_by, dismissed=isinstance(dec, Skip)
+        )
+        return ResolveResult(item=closed)
+    check_decision(ctx, item, dec)
+    ck = str(item.payload["citekey"])
+    params = RegenParams(
+        selection=PaperSelection(citekeys=[ck]), include_read=True, force=True
+    ).model_dump(mode="json")
+    active = runner or current_runner()
+    if active is not None:
+        job_id = active.submit("regenerate", params)
+    else:  # 没有后台执行器（CLI、测试）：在当前线程跑完；失败记在任务上，不抛
+        job_id = run_foreground(ctx, "regenerate", params, console=False).id
+    closed = ctx.state.review_resolve(item.id, dumped, decided_by)
+    return ResolveResult(item=closed, citekey=ck, job_id=job_id)
+
+
 def resolve(
-    ctx: ServiceContext, item_id: str, decision: dict[str, Any], decided_by: str
+    ctx: ServiceContext,
+    item_id: str,
+    decision: dict[str, Any],
+    decided_by: str,
+    *,
+    runner: JobRunner | None = None,
 ) -> ResolveResult:
     if decided_by not in DECIDERS:
         raise PaperNestError(ErrorCode.INVALID_ARGUMENT, f"decided_by 只能是 {', '.join(DECIDERS)}")
@@ -376,14 +505,12 @@ def resolve(
             f"审核条目已处理（{item.status}）：{item_id}",
             {"id": item_id, "status": item.status},
         )
-    if item.kind in NOT_YET_RESOLVABLE:
-        raise PaperNestError(
-            ErrorCode.NOT_SUPPORTED,
-            f"暂不支持裁决 {item.kind} 类型的审核条目。",
-            {"id": item_id, "kind": item.kind},
-        )
+    if item.kind == "fulltext_rewrite":  # 没有源文件，不走下面的台账与来源清理
+        return _resolve_fulltext_rewrite(ctx, item, dec, decided_by, runner)
     if item.kind == "meta_check":  # 题录条目没有源文件，不走下面的台账与来源清理
         return _resolve_meta_check(ctx, item, dec, decided_by)
+    if isinstance(dec, Attach):
+        return _resolve_attach(ctx, item, dec, decided_by)
     path, sha, name = _source(item)
 
     # ---- 不入库的裁决 ----

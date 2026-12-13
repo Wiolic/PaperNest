@@ -187,10 +187,13 @@ class Vocab:
             methods.append(d)
         return _dump({"prefixes": [p.model_dump() for p in self.prefixes], "methods": methods})
 
+    def render_tags(self) -> str:
+        return _dump({"tags": [t.model_dump() for t in self.tags]})
+
     def save(self) -> None:
         d = self.vocab_dir
         d.mkdir(parents=True, exist_ok=True)
-        atomic_write(d / "tags.yaml", _dump({"tags": [t.model_dump() for t in self.tags]}))
+        atomic_write(d / "tags.yaml", self.render_tags())
         atomic_write(d / "journals.yaml", self.render_journals())
         atomic_write(d / "characterization.yaml", self.render_characterization())
 

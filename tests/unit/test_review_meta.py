@@ -82,16 +82,10 @@ def n_notes(ctx: ServiceContext) -> int:
 # ---- 注册与解析 ----
 
 
-def test_meta_check_is_resolvable_but_fulltext_rewrite_still_placeholder(
-    ctx: ServiceContext,
-) -> None:
-    assert "meta_check" not in review.NOT_YET_RESOLVABLE
-    assert set(review.NOT_YET_RESOLVABLE) == {"fulltext_rewrite"}
+def test_meta_check_and_fulltext_rewrite_are_resolvable() -> None:
+    assert not hasattr(review, "NOT_YET_RESOLVABLE")
     assert review.ACTIONS["meta_check"] == ["ingest", "skip"]
-    ft = ctx.state.review_add("fulltext_rewrite", {"citekey": "x"})
-    with pytest.raises(PaperNestError) as ei:
-        decide(ctx, ft, action="keep")
-    assert ei.value.code == ErrorCode.NOT_SUPPORTED
+    assert review.ACTIONS["fulltext_rewrite"] == ["rewrite", "keep", "skip"]
 
 
 def test_decision_models(ctx: ServiceContext, tmp_path: Path) -> None:
@@ -256,6 +250,5 @@ def test_preview_suspect_and_fulltext_rewrite(ctx: ServiceContext) -> None:
     assert p.valid and p.will_ingest and "仍然入库" in p.description
     assert "LLM" not in p.description
     ft = ctx.state.review_add("fulltext_rewrite", {"citekey": "x"})
-    with pytest.raises(PaperNestError) as ei:
-        preview_resolve(ctx, ft.id, {"action": "keep"})
-    assert ei.value.code == ErrorCode.NOT_SUPPORTED
+    kept = preview_resolve(ctx, ft.id, {"action": "keep"})
+    assert kept.valid and not kept.will_ingest and "笔记不动" in kept.description

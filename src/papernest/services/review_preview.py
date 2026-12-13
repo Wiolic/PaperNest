@@ -11,7 +11,7 @@ from papernest.core.models import is_valid_doi, normalize_doi
 from papernest.services import review
 from papernest.services.context import ServiceContext
 
-_WILL_INGEST = {"ingest", "use_doi", "no_doi", "ingest_as_paper", "bind", "retry"}
+_WILL_INGEST = {"ingest", "use_doi", "no_doi", "ingest_as_paper", "bind", "retry", "attach"}
 _DESCRIPTIONS = {
     "skip": "跳过：不入库，源文件在 inbox/ 内则移入回收区，台账记为已跳过（重复条目记为重复）。",
     "exclude": "排除：不入库，源文件在 inbox/ 内则移入回收区，台账记为已排除，以后不再提示。",
@@ -22,6 +22,14 @@ _DESCRIPTIONS = {
     "bind": "把该文件绑定为已有文献的 SI。",
     "ingest_as_paper": "把该文件当作独立文献入库（需要抽取一次，会调用 LLM）。",
     "retry": "重新做内容识别并尝试归属。",
+    "attach": "把这份 PDF 挂到命中的条目上（没有主文件）：citekey 与笔记不变，"
+    "笔记不是全文笔记时另开「按全文重写」审核。",
+    "rewrite": "按全文重写笔记：提交重生成任务（会调用一次 LLM，覆盖抽取类字段与正文小节），"
+    "摘要与研究笔记保留。",
+}
+_FULLTEXT_DESCRIPTIONS = {
+    "keep": "保留现有笔记：关闭这条审核，笔记不动。",
+    "skip": "忽略：关闭这条审核，笔记不动。",
 }
 
 
@@ -34,6 +42,8 @@ _META_DESCRIPTIONS = {
 
 
 def _describe(kind: str, action: str, data: dict[str, Any], payload: dict[str, Any]) -> str:
+    if kind == "fulltext_rewrite" and action in _FULLTEXT_DESCRIPTIONS:
+        return _FULLTEXT_DESCRIPTIONS[action]
     if kind != "meta_check":
         return _DESCRIPTIONS[action]
     if action == "skip":
@@ -64,13 +74,8 @@ def preview_resolve(ctx: ServiceContext, item_id: str, decision: dict[str, Any])
             f"审核条目已处理（{item.status}）：{item_id}",
             {"id": item_id, "status": item.status},
         )
-    if item.kind in review.NOT_YET_RESOLVABLE:
-        raise PaperNestError(
-            ErrorCode.NOT_SUPPORTED,
-            f"暂不支持裁决 {item.kind} 类型的审核条目。",
-            {"id": item_id, "kind": item.kind},
-        )
     review.check_meta_decision(item, dec)
+    review.check_decision(ctx, item, dec)
     data = dec.model_dump(mode="json", exclude_none=True)
     action = str(data["action"])
     if action == "use_doi":

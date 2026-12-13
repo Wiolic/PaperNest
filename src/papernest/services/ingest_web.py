@@ -28,7 +28,7 @@ from papernest.core.library import sha256_file
 from papernest.core.models import normalize_doi, normalize_url
 from papernest.core.state import JobRecord
 from papernest.prompts import ingest_extract
-from papernest.services import web_extract
+from papernest.services import attach, web_extract
 from papernest.services.acquire_wanted import wanted_from_dois
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import (
@@ -382,14 +382,18 @@ def plan_ingest_urls(
             doi = normalize_doi(route.doi_hint) if route.doi_hint else None
             item.doi = doi
             owned = ctx.index.find_by_doi(doi) if doi else []
-            if owned:
-                item.in_library = owned[0]
-                item.reason = f"已在库中：{owned[0]}"
+            # 命中的条目没有主文件（非网页）时不算"已在库"：PDF 到手后自动挂回（10e 第 6.3 节）
+            settled = [ck for ck in owned if attach.attachable(ctx, ck) != "attach"]
+            if settled:
+                item.in_library = settled[0]
+                item.reason = f"已在库中：{settled[0]}"
             elif doi:
                 item.selectable = True
                 item.reason = (
                     "这是论文落地页，不当网页收；选中后加入「想要的文献」，请再去下载页取 PDF"
                 )
+                if owned:
+                    item.reason += f"（库里的 {owned[0]} 只有题录，下好后会自动挂回）"
             else:
                 item.reason = "这是论文落地页，但没有可识别的 DOI，无法加入「想要的文献」"
         items.append(item)
