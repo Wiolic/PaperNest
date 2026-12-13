@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +96,40 @@ def _paragraph_head(
     texts = iter(by_handle[h].text if h in by_handle else "" for h in p.controls)
     out = "".join(next(texts, "") if ch == OBJECT_MARK else ch for ch in p.text)
     return out[:PARA_HEAD_CHARS]
+
+
+def _char_before(ctl: ControlRef, paragraphs: Sequence[ParagraphText]) -> str:
+    """控件前紧邻的一个字符（段首为 ""；前面也是控件则为 OBJECT_MARK）。"""
+    if not 0 <= ctl.para_index < len(paragraphs):
+        return ""
+    p = paragraphs[ctl.para_index]
+    try:
+        nth = p.controls.index(ctl.handle)
+    except ValueError:
+        return ""
+    seen = -1
+    for i, ch in enumerate(p.text):
+        if ch == OBJECT_MARK:
+            seen += 1
+            if seen == nth:
+                return p.text[i - 1] if i > 0 else ""
+    return ""
+
+
+_NO_SPACE_AFTER = set(" \t 　([{“‘\"'—–-/")
+
+
+def with_leading_space(runs: Runs, before: str) -> Runs:
+    """正文里的非上标引用（APA 的 "(Tilton, 2025)"、IEEE 的 "[1]"）与前一个词之间要有空格；
+    上标引用紧贴。插入与自动建议都把控件放在词后/句末标点前，所以由刷新按前一字符补空格
+    （阶段 10b 验收：切到 APA 后出现 "limited(Tilton, 2025)"）。空格写在控件里，换回上标样式时随之消失。"""
+    if not runs or runs[0].superscript or not before or before in _NO_SPACE_AFTER:
+        return runs
+    if ord(before) >= 0x2E80 and before != OBJECT_MARK:
+        return runs  # 中日韩文字与全角标点后不加空格（中文排版习惯）
+    if runs[0].text.startswith((" ", " ")):
+        return runs
+    return [replace(runs[0], text=" " + runs[0].text), *runs[1:]]
 
 
 def _same_runs(current: ControlRef, new: Runs) -> bool:
@@ -232,7 +266,8 @@ def compute_refresh(
 
     # ---- 控件写回 ----
     changed = 0
-    for (c, r), runs in zip(placed, cite_runs, strict=True):
+    for (c, r), raw_runs in zip(placed, cite_runs, strict=True):
+        runs = with_leading_space(raw_runs, _char_before(c, paragraphs))
         touched = False
         if r.repaired_now:
             plan.tag_updates.append((c.handle, CITE_PREFIX + r.cite_id))

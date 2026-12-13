@@ -315,3 +315,16 @@ def test_gbt_english_items_use_et_al_and_chinese_use_deng() -> None:
         zh = next(t for t in texts if "中文论文" in t)
         assert "et al." in en and "等" not in en
         assert "等" in zh and "et al." not in zh
+
+
+def test_collapse_double_punctuation() -> None:
+    # 阶段 10b 验收：APA 网页标题以 ? 结尾时印出 "Production?."
+    runs = html_to_runs("Tilton, J. (2025). <i>Could AEM Be the Game-Changer?</i>. IEEE Spectrum.")
+    assert "".join(r.text for r in runs) == (
+        "Tilton, J. (2025). Could AEM Be the Game-Changer? IEEE Spectrum."
+    )
+    assert "".join(r.text for r in html_to_runs("Wow!. Done..")) == "Wow! Done."
+    assert "".join(r.text for r in html_to_runs("Wait... then")) == "Wait... then"  # 省略号不动
+    assert "".join(r.text for r in html_to_runs("<i>J. Am. Chem. Soc.</i>. 2020")) == (
+        "J. Am. Chem. Soc. 2020"
+    )

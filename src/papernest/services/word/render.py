@@ -125,7 +125,26 @@ def html_to_runs(html: str) -> Runs:
     p.close()
     if p.unknown:
         log.warning("CSL 输出含未识别的标签 %s，已按纯文本处理", sorted(p.unknown))
-    return _merge(p.runs)
+    return collapse_punct(_merge(p.runs))
+
+
+_DOUBLE_PUNCT_RE = re.compile(r"([?!])\.|(?<!\.)\.\.(?!\.)")
+
+
+def collapse_punct(runs: Runs) -> Runs:
+    """CSL 规定的标点合并 citeproc-py 没做：标题以 ?/! 结尾时后面又补句点
+    （阶段 10b 验收：APA 印出 "Production?."）。合并 "?." "!." 与单独的 ".."（不动省略号 "..."），
+    跨 run 边界也处理（斜体标题的 "?" 与后面正体的 "."）。"""
+    out: Runs = []
+    for r in runs:
+        text = _DOUBLE_PUNCT_RE.sub(lambda m: m.group(1) or ".", r.text)
+        if out and text.startswith(".") and not text.startswith(".."):
+            prev = out[-1].text
+            if prev.endswith(("?", "!")) or (prev.endswith(".") and not prev.endswith("..")):
+                text = text[1:]
+        if text:
+            out.append(replace(r, text=text))
+    return out
 
 
 _LABEL_RE = re.compile(r"^[(\[]?(\d+)[)\].]?")

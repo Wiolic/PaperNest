@@ -345,3 +345,26 @@ def test_set_style_rewrites_runs_and_stores_style(env) -> None:  # type: ignore[
     with pytest.raises(PaperNestError) as e:
         set_style(ctx, None, "no-such-style")
     assert e.value.code == ErrorCode.INVALID_ARGUMENT and "ieee" in e.value.details["available"]
+
+
+def test_leading_space_for_inline_citations() -> None:
+    # 阶段 10b 验收：APA 引用紧贴前词 "limited(Tilton, 2025)"
+    from papernest.services.word.refresh import with_leading_space
+    from papernest.services.word.render import Run
+
+    par = [Run("(Tilton, 2025)")]
+    assert runs_text(with_leading_space(par, "d")) == " (Tilton, 2025)"
+    assert runs_text(with_leading_space(par, " ")) == "(Tilton, 2025)"
+    assert runs_text(with_leading_space(par, "")) == "(Tilton, 2025)"  # 段首
+    assert runs_text(with_leading_space(par, "甲")) == "(Tilton, 2025)"  # 中文后不加
+    assert runs_text(with_leading_space(par, "（")) == "(Tilton, 2025)"
+    sup = [Run("1", superscript=True)]
+    assert with_leading_space(sup, "d") == sup  # 上标紧贴
+    assert runs_text(with_leading_space([Run(" [1]")], "d")) == " [1]"  # 不重复加
+
+
+def test_refresh_adds_space_before_bracket_after_latin_word() -> None:
+    doc = FakeDoc(paragraphs=[["limited", cite(ID1), "."]])
+    store = DocStore(cites=[CiteEntry(ID1, (K1,))])
+    plan = plan_for(doc, store, view())
+    assert [runs_text(r) for _, r in plan.run_updates] == [" [1]"]
