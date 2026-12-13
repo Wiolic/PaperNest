@@ -219,6 +219,15 @@ def _split_authors(raw: str | None) -> list[str]:
     return [p.strip() for p in raw.split(";") if p.strip()]
 
 
+def _verbatim_authors(names: list[str], html: str) -> list[str]:
+    """trafilatura 的作者是启发式猜的，会把正文代码规范化成"人名"
+    （验收：Python 文档的 set_authorizer(authorizer_callback)
+    → "Set Authorizer Authorizer Callback"）。
+    只保留在网页原文里能逐字找到的名字。"""
+    low = html.casefold()
+    return [n for n in names if n.casefold() in low]
+
+
 def _doi_hint(scan: _MetaScan) -> str | None:
     for key in ("citation_doi", "dc.identifier", "dc.identifier.doi", "prism.doi"):
         for v in scan.meta.get(key, []):
@@ -244,9 +253,9 @@ def extract_web(page: FetchedPage) -> WebExtract:
         or host
     )
 
+    # 每个来源都去站点名尾缀（不一致时不动）：og:title 也常带"| 站点名"（如 NIST）
     title = (
-        scan.first("citation_title", "og:title")
-        # trafilatura 的标题常常就是 <title> 原文，同样去站点名尾缀（不一致时不动）
+        strip_site_suffix(scan.first("citation_title", "og:title") or "", site_name)
         or strip_site_suffix((tfd.get("title") or "").strip(), site_name)
         or (strip_site_suffix(scan.title, site_name) if scan.title else None)
     ) or None
@@ -256,7 +265,7 @@ def extract_web(page: FetchedPage) -> WebExtract:
     authors = (
         scan.meta.get("citation_author")
         or ([scan.first("author")] if scan.first("author") else None)
-        or _split_authors(tfd.get("author"))
+        or _verbatim_authors(_split_authors(tfd.get("author")), html)
     )
 
     year = (

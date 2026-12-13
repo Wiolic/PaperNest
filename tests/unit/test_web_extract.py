@@ -122,6 +122,33 @@ def test_title_priority() -> None:
     assert ex.title == "Only Title"
 
 
+def test_og_title_site_suffix_stripped() -> None:
+    # 真实验收：NIST 的 og:title 带 "| NIST"
+    h = (
+        "<meta property='og:title' content='Standards Released | NIST'>"
+        "<meta property='og:site_name' content='NIST'>"
+    )
+    assert extract_web(page(doc(h))).title == "Standards Released"
+    # 尾缀不是站点名时不动
+    h = "<meta property='og:title' content='A | B'><meta property='og:site_name' content='NIST'>"
+    assert extract_web(page(doc(h))).title == "A | B"
+
+
+def test_trafilatura_author_must_appear_verbatim(monkeypatch: pytest.MonkeyPatch) -> None:
+    import papernest.services.web_extract as we
+
+    real = we._tf_fields
+
+    def fake(tf: Any, html: str, url: str) -> dict[str, str | None]:
+        d = real(tf, html, url)
+        d["author"] = "Set Authorizer Authorizer Callback; Jane Writer"
+        return d
+
+    monkeypatch.setattr(we, "_tf_fields", fake)
+    ex = extract_web(page(doc("", "<p>By JANE WRITER. Call set_authorizer(cb).</p>")))
+    assert ex.authors == ["Jane Writer"]  # 猜出来的"人名"原文里没有，丢掉
+
+
 def test_title_missing_warns() -> None:
     ex = extract_web(page("<html><head></head><body></body></html>"))
     assert ex.title is None and ex.warnings
@@ -150,7 +177,8 @@ def test_authors_trafilatura_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
         text = "t"
 
     monkeypatch.setattr(trafilatura, "bare_extraction", lambda *a, **k: Doc())
-    assert extract_web(page(doc(""))).authors == ["X Y", "Z W"]
+    # 作者须在原文里逐字出现才采用（验收裁决）
+    assert extract_web(page(doc("", "<p>By X Y and Z W</p>"))).authors == ["X Y", "Z W"]
     monkeypatch.setattr(trafilatura, "bare_extraction", real)
 
 

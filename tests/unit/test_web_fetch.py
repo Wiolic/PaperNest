@@ -200,6 +200,26 @@ def test_blocked_by_resolution() -> None:
     assert _fail(f3, "https://v6.example.org/").reason == "blocked_address"
 
 
+def test_proxy_fake_ip_resolution_allowed() -> None:
+    # 代理 fake-ip 模式：域名解析到 198.18.0.0/15，应放行
+    f = _fetcher(lambda r: _ok(), table={"docs.example.org": ["198.18.0.68"]})
+    assert f.fetch("https://docs.example.org/").status == 200
+    f2 = _fetcher(lambda r: _ok(), table={"b.example.org": ["198.19.255.1"]})
+    assert f2.fetch("https://b.example.org/").status == 200
+    # 字面 IP 不豁免；fake-ip 与真实内网混合仍拒绝
+    assert _fail(_fetcher(lambda r: _ok()), "http://198.18.0.1/").reason == "blocked_address"
+    f3 = _fetcher(lambda r: _ok(), table={"m.example.org": ["198.18.0.9", "10.0.0.1"]})
+    assert _fail(f3, "https://m.example.org/").reason == "blocked_address"
+
+
+def test_network_error_message_is_chinese() -> None:
+    def boom(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=req)
+
+    err = _fail(_fetcher(boom), "https://example.org/")
+    assert err.reason == "network_error" and "连不上" in str(err)
+
+
 def test_redirect_to_internal_is_blocked() -> None:
     hits: list[str] = []
 

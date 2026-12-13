@@ -112,18 +112,45 @@ def check_address(url: str, resolve: Resolver = default_resolver) -> None:
     h = host.lower().rstrip(".")
     if h == "localhost" or h.endswith(".localhost"):
         raise WebFetchError("blocked_address", "不允许访问本机或内网地址", url=url)
+    literal = True
     try:
         ipaddress.ip_address(h)
         addrs = [h]
     except ValueError:
+        literal = False
         try:
             addrs = resolve(h)
         except OSError as e:
             raise WebFetchError("network_error", f"无法解析主机名 {h}", url=url) from e
     if not addrs:
         raise WebFetchError("network_error", f"无法解析主机名 {h}", url=url)
-    if any(_ip_blocked(a) for a in addrs):
+    # 代理软件的 fake-ip 模式（Clash、sing-box 等）把所有域名解析到 198.18.0.0/15，
+    # 真实连接由代理按域名完成；该网段公网上不存在真实主机，所以主机名解析到这里放行。
+    # 字面写 198.18.x.x 的网址不豁免。
+    if any(_ip_blocked(a) and (literal or not _is_fake_ip(a)) for a in addrs):
         raise WebFetchError("blocked_address", "不允许访问本机或内网地址", url=url)
+
+
+_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _network_message(e: Exception) -> str:
+    """把 httpx 异常类名换成用户看得懂的中文（验收时界面直接显示了 ConnectError）。"""
+    if isinstance(e, httpx.TimeoutException):
+        return "抓取失败：连接超时"
+    if isinstance(e, httpx.ConnectError):
+        return "抓取失败：连不上该网站"
+    if isinstance(e, httpx.TooManyRedirects):
+        return "抓取失败：重定向次数过多"
+    return f"抓取失败：网络错误（{type(e).__name__}）"
+
+
+def _is_fake_ip(raw: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(raw.split("%", 1)[0])
+    except ValueError:
+        return False
+    return isinstance(ip, ipaddress.IPv4Address) and ip in _FAKE_IP_NET
 
 
 def _split_content_type(raw: str) -> tuple[str, str | None]:
@@ -174,9 +201,7 @@ class HttpWebFetcher:
                 except WebFetchError:
                     raise
                 except (httpx.HTTPError, OSError, ValueError) as e:
-                    raise WebFetchError(
-                        "network_error", f"抓取失败：{type(e).__name__}", url=cur
-                    ) from e
+                    raise WebFetchError("network_error", _network_message(e), url=cur) from e
         raise WebFetchError("too_many_redirects", f"重定向超过 {MAX_REDIRECTS} 次", url=cur)
 
     def _read(self, resp: httpx.Response, url: str) -> FetchedPage:
