@@ -4365,6 +4365,21 @@
             "title": "Methods",
             "type": "string"
           },
+          "note_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "abstract",
+                  "metadata"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Basis"
+          },
           "pages": {
             "anyOf": [
               {
@@ -4642,6 +4657,21 @@
             "title": "Methods",
             "type": "string"
           },
+          "note_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "abstract",
+                  "metadata"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Basis"
+          },
           "pages": {
             "anyOf": [
               {
@@ -4795,6 +4825,18 @@
               }
             ],
             "title": "Keyword Regex"
+          },
+          "note_basis": {
+            "items": {
+              "enum": [
+                "fulltext",
+                "abstract",
+                "metadata"
+              ],
+              "type": "string"
+            },
+            "title": "Note Basis",
+            "type": "array"
           },
           "status": {
             "items": {
@@ -6160,7 +6202,9 @@
               "si_pairing",
               "metadata_missing",
               "non_journal",
-              "needs_ocr"
+              "needs_ocr",
+              "meta_check",
+              "fulltext_rewrite"
             ],
             "title": "Kind",
             "type": "string"
@@ -6254,7 +6298,9 @@
               "si_pairing",
               "metadata_missing",
               "non_journal",
-              "needs_ocr"
+              "needs_ocr",
+              "meta_check",
+              "fulltext_rewrite"
             ],
             "title": "Kind",
             "type": "string"
@@ -10679,6 +10725,24 @@
             }
           },
           {
+            "description": "笔记来历，逗号分隔：fulltext（全文笔记）、abstract（仅据摘要）、metadata（只有题录）",
+            "in": "query",
+            "name": "basis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "笔记来历，逗号分隔：fulltext（全文笔记）、abstract（仅据摘要）、metadata（只有题录）",
+              "title": "Basis"
+            }
+          },
+          {
             "in": "query",
             "name": "sort",
             "required": false,
@@ -11013,6 +11077,24 @@
                 }
               ],
               "title": "Has Pdf"
+            }
+          },
+          {
+            "description": "笔记来历，逗号分隔：fulltext（全文笔记）、abstract（仅据摘要）、metadata（只有题录）",
+            "in": "query",
+            "name": "basis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "笔记来历，逗号分隔：fulltext（全文笔记）、abstract（仅据摘要）、metadata（只有题录）",
+              "title": "Basis"
             }
           }
         ],
@@ -11714,7 +11796,9 @@
                     "si_pairing",
                     "metadata_missing",
                     "non_journal",
-                    "needs_ocr"
+                    "needs_ocr",
+                    "meta_check",
+                    "fulltext_rewrite"
                   ],
                   "type": "string"
                 },

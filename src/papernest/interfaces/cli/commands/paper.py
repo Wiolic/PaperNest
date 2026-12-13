@@ -74,6 +74,10 @@ def paper_list(
     has_pdf: Annotated[
         bool | None, typer.Option("--has-pdf/--no-pdf", help="有 / 无主文件")
     ] = None,
+    basis: Annotated[
+        str | None,
+        typer.Option("--basis", help="笔记来历，逗号分隔：fulltext、abstract、metadata"),
+    ] = None,
     sort: Annotated[SortKey, typer.Option("--sort", help="排序")] = SortKey.ADDED_DESC,
     offset: Annotated[int, typer.Option("--offset", min=0)] = 0,
     limit: Annotated[int, typer.Option("--limit", min=1)] = 50,
@@ -94,6 +98,7 @@ def paper_list(
                 types=paper_type or [],
                 status=status or [],
                 has_pdf=has_pdf,
+                note_basis=papers.parse_note_basis(basis),
                 sort=sort.value,
                 offset=offset,
                 limit=limit,

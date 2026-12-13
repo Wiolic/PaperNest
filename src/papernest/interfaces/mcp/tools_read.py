@@ -4,7 +4,7 @@
 """
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
@@ -55,6 +55,10 @@ def register(server: MCPServer, ctx: ServiceContext) -> None:
         type: list[PaperType] | None = None,
         status: list[Status] | None = None,
         has_pdf: bool | None = None,
+        note_basis: Annotated[
+            list[Literal["fulltext", "abstract", "metadata"]] | None,
+            Field(description="笔记来历：fulltext 全文笔记、abstract 仅据摘要、metadata 只有题录"),
+        ] = None,
         sort: SortKey = "added_desc",
         offset: Annotated[int, Field(ge=0)] = 0,
         limit: Annotated[int, Field(ge=1, le=500)] = 50,
@@ -78,6 +82,7 @@ def register(server: MCPServer, ctx: ServiceContext) -> None:
                     types=type or [],
                     status=status or [],
                     has_pdf=has_pdf,
+                    note_basis=note_basis or None,
                     sort=sort,
                     offset=offset,
                     limit=limit,

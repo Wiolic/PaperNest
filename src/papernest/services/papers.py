@@ -175,6 +175,32 @@ def rebuild_index(ctx: ServiceContext) -> SyncReport:
 
 MAX_REGEX_LEN = 300
 
+NoteBasisName = Literal["fulltext", "abstract", "metadata"]
+
+
+def parse_note_basis(text: str | None) -> list[NoteBasisName] | None:
+    """`abstract,metadata` 形式的逗号分隔值 → 列表；空返回 None，未知值报 INVALID_ARGUMENT。"""
+    if text is None or not text.strip():
+        return None
+    out: list[NoteBasisName] = []
+    for part in text.split(","):
+        p = part.strip().lower()
+        if not p:
+            continue
+        if p == "fulltext":
+            out.append("fulltext")
+        elif p == "abstract":
+            out.append("abstract")
+        elif p == "metadata":
+            out.append("metadata")
+        else:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT,
+                f"未知的笔记来历：{p}（可选 fulltext、abstract、metadata）",
+                {"basis": p},
+            )
+    return out or None
+
 
 class PaperSelection(BaseModel):
     """多个服务共用的文献选择条件（规格 07 第 1.1 节）；各条件取交集。"""
@@ -187,6 +213,8 @@ class PaperSelection(BaseModel):
     keyword_regex: str | None = None  # 匹配 title + system + keywords 拼接
     years: tuple[int, int] | None = None
     status: list[Status] = Field(default_factory=list)
+    # 笔记来历（10e）：fulltext 匹配全文笔记；空 = 不按来历筛
+    note_basis: list[Literal["fulltext", "abstract", "metadata"]] = Field(default_factory=list)
 
     def is_empty(self) -> bool:
         """没有任何条件（空字符串的正则视为未给）。"""
@@ -199,6 +227,7 @@ class PaperSelection(BaseModel):
             or self.keyword_regex
             or self.years
             or self.status
+            or self.note_basis
         )
 
 
@@ -242,6 +271,7 @@ def select_papers(ctx: ServiceContext, sel: PaperSelection) -> list[PaperRow]:
         year_from=sel.years[0] if sel.years else None,
         year_to=sel.years[1] if sel.years else None,
         status=sel.status,
+        note_basis=sel.note_basis or None,
         limit=10_000_000,
     )
     rows = ctx.index.search(query).items

@@ -36,6 +36,7 @@ def _filters(
     type: list[PaperType] | None,
     status: list[Status] | None,
     has_pdf: bool | None,
+    basis: str | None = None,
 ) -> SearchQuery:
     return SearchQuery(
         text=text,
@@ -49,7 +50,11 @@ def _filters(
         types=type or [],
         status=status or [],
         has_pdf=has_pdf,
+        note_basis=papers_service.parse_note_basis(basis),
     )
+
+
+_BASIS_DOC = "笔记来历，逗号分隔：fulltext（全文笔记）、abstract（仅据摘要）、metadata（只有题录）"
 
 
 @router.get("/papers", response_model=SearchResult)
@@ -66,12 +71,24 @@ def list_papers(
     type: Annotated[list[PaperType] | None, Query()] = None,
     status: Annotated[list[Status] | None, Query()] = None,
     has_pdf: bool | None = None,
+    basis: Annotated[str | None, Query(description=_BASIS_DOC)] = None,
     sort: SortKey = "added_desc",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1)] = 50,
 ) -> SearchResult:
     query = _filters(
-        text, fulltext, tag, tag_all, journal, top_only, year_from, year_to, type, status, has_pdf
+        text,
+        fulltext,
+        tag,
+        tag_all,
+        journal,
+        top_only,
+        year_from,
+        year_to,
+        type,
+        status,
+        has_pdf,
+        basis,
     )
     query.sort, query.offset, query.limit = sort, offset, limit
     return papers_service.list_papers(ctx, query)
@@ -92,6 +109,7 @@ def paper_facets(
     type: Annotated[list[PaperType] | None, Query()] = None,
     status: Annotated[list[Status] | None, Query()] = None,
     has_pdf: bool | None = None,
+    basis: Annotated[str | None, Query(description=_BASIS_DOC)] = None,
 ) -> Facets:
     """参数同 GET /papers 的筛选部分；返回当前筛选下各维度的计数。"""
     return papers_service.facets(
@@ -108,6 +126,7 @@ def paper_facets(
             type,
             status,
             has_pdf,
+            basis,
         ),
     )
 
