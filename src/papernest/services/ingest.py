@@ -35,6 +35,7 @@ from papernest.services.ingest_commit import (
 )
 from papernest.services.ingest_plan import (
     CANDIDATE_EXTS,
+    AttachedItem,
     DuplicateItem,
     ErrorItem,
     InboxFile,
@@ -57,6 +58,7 @@ from papernest.services.jobs import JobHandle, JobKind, register, scrub_text
 __all__ = [
     "CANDIDATE_EXTS",
     "UPLOAD_EXTS",
+    "AttachedItem",
     "DuplicateItem",
     "ErrorItem",
     "IngestParams",
@@ -154,6 +156,14 @@ def _local_doi_match(ctx: ServiceContext, page1: str) -> str | None:
             ):
                 return hit
     return None
+
+
+def _local_ambiguous(ctx: ServiceContext, match: str) -> bool:
+    """命中的条目没有主文件、且同一 DOI 对应多篇：不能自动挂，也不能直接丢，交给完整流程开审核。"""
+    row = ctx.index.get(match)
+    if row is None or not row.doi or row.entry_type == "webpage":
+        return False
+    return ctx.library.main_file(match) is None and len(ctx.index.find_by_doi(row.doi)) > 1
 
 
 def _usable_si(si: Sequence[SiRef]) -> list[SiRef]:
@@ -299,8 +309,15 @@ def prepare_main(
     text = pdf.text()
     if check_local_duplicate:
         match = _local_doi_match(ctx, pdf.pages[0] if pdf.pages else "")
-        if match is not None:
-            return Prepared(item=item, kind="duplicate_local", match=match)
+        if match is not None and not _local_ambiguous(ctx, match):
+            return Prepared(
+                item=item,
+                kind="duplicate_local",
+                match=match,
+                text=text,  # 命中的条目没有主文件时，这份 PDF 会被挂回去（规格 10e 第 6.1 节）
+                page_count=pdf.page_count,
+                char_count=pdf.char_count,
+            )
     model = cfg.llm.model_summarize
     ref = {
         "sha256": extraction_cache_key(item.sha256, item.si),
@@ -409,6 +426,20 @@ class _ReportBuilder:
                     warnings=a.warnings,
                 )
             )
+        elif a.outcome == "attached":
+            r.attached.append(
+                AttachedItem(
+                    source=name,
+                    path=str(path),
+                    citekey=a.citekey or "",
+                    layer=a.layer or "doi",
+                    si=a.si_files,
+                    review_id=a.review_id,
+                    warnings=a.warnings,
+                )
+            )
+            if a.review_id:
+                r.review.append(a.review_id)
         elif a.outcome == "duplicate":
             r.duplicates.append(
                 DuplicateItem(source=name, path=str(path), match=a.match, layer=a.layer or "title")

@@ -26,7 +26,7 @@ from papernest.core.note_io import dump_note
 from papernest.core.textsim import is_missing_title
 from papernest.core.vocab import Vocab
 from papernest.prompts.ingest_extract import IngestExtraction
-from papernest.services import dedupe
+from papernest.services import attach, dedupe
 from papernest.services.context import ServiceContext
 from papernest.services.ingest_resolve import Resolved, clean_year
 from papernest.services.jobs import scrub_text
@@ -93,6 +93,7 @@ class PaperRequest:
     text: str
     job_id: str | None = None
     extract_ref: dict[str, Any] | None = None
+    pages: int = 0  # 页数；挂回 PDF 时写进 fulltext_rewrite 审核（审核裁决重建的请求里为 0）
 
 
 @dataclass
@@ -110,7 +111,7 @@ class Overrides:
 
 @dataclass
 class Finalized:
-    outcome: Literal["ingested", "duplicate", "review"]
+    outcome: Literal["ingested", "duplicate", "review", "attached"]
     citekey: str | None = None
     si_files: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -140,7 +141,7 @@ class Prepared:
 
 @dataclass
 class Applied:
-    outcome: Literal["ingested", "duplicate", "review", "error"]
+    outcome: Literal["ingested", "duplicate", "review", "error", "attached"]
     citekey: str | None = None
     review_id: str | None = None
     review_kind: str | None = None
@@ -376,14 +377,20 @@ def cleanup_sources(ctx: ServiceContext, paths: Iterable[Path]) -> list[str]:
     except (OSError, PaperNestError) as e:
         return [f"清理 inbox 里的来源文件失败：{e}"]
     for p in targets:
-        parent = p.parent
-        while parent.resolve() != inbox and inbox in parent.resolve().parents:
-            try:
-                os.rmdir(parent)  # 只删空目录
-            except OSError:
-                break
-            parent = parent.parent
+        prune_empty_parents(ctx, p)
     return []
+
+
+def prune_empty_parents(ctx: ServiceContext, path: Path) -> None:
+    """文件离开 inbox 后，顺着它的上级目录删空目录（到 inbox/ 为止，inbox 本身不删）。"""
+    inbox = (ctx.library.root / "inbox").resolve()
+    parent = Path(path).parent
+    while parent.resolve() != inbox and inbox in parent.resolve().parents:
+        try:
+            os.rmdir(parent)  # 只删空目录
+        except OSError:
+            break
+        parent = parent.parent
 
 
 # ---- 单篇提交（9.2） ----
@@ -430,6 +437,23 @@ def finalize_paper(
             ctx, doi=res.doi, title=res.title, exclude=ov.exclude, url=req.item.url
         )
         if verdict.verdict == "duplicate":
+            if verdict.layer == "doi" and verdict.match and _attachable_file(req.item):
+                # 命中的条目没有主文件：这份 PDF 是它缺的那份（规格 10e 第 6.1 节）
+                target = _attach_decision(ctx, verdict.match, res.doi)
+                if target == "attach":
+                    return Finalized(outcome="attached", citekey=verdict.match, layer="doi")
+                if target == "ambiguous":
+                    return review(
+                        "duplicate",
+                        f"{verdict.reason}，而且这个 DOI 对应多篇、命中的没有主文件，"
+                        "请选择这份 PDF 的去向。",
+                        match=verdict.match,
+                        similarity=None,
+                        layer="doi",
+                        new_doi=res.doi,
+                        match_doi=res.doi,
+                        crossref={},
+                    )
             return Finalized(
                 outcome="duplicate", match=verdict.match, layer=verdict.layer or "title"
             )
@@ -529,9 +553,80 @@ def _si_rows(ctx: ServiceContext, item: MainItem, outcome: str, **kw: Any) -> No
             ctx.state.ledger_put(s.sha256, s.path.name, outcome, **kw)  # type: ignore[arg-type]
 
 
+def _attachable_file(item: MainItem) -> bool:
+    """只有普通 PDF 文件能挂回（网页快照、docx 不行）。"""
+    return item.kind == "file" and item.path.suffix.lower() == ".pdf"
+
+
+def _attach_decision(
+    ctx: ServiceContext, citekey: str, doi: str | None
+) -> Literal["attach", "ambiguous", "none"]:
+    """命中的条目是否该自动挂回：没有主文件且不是网页才挂；同 DOI 多篇时不自动挂。
+
+    必须在写锁内调用（与 `attach_pdf` 同锁），保证"判断"和"挂"之间主文件不会被别人补上。
+    """
+    if attach.attachable(ctx, citekey) != "attach":
+        return "none"
+    if doi and len(ctx.index.find_by_doi(doi)) > 1:
+        return "ambiguous"
+    return "attach"
+
+
+def apply_attached(
+    ctx: ServiceContext,
+    item: MainItem,
+    citekey: str,
+    *,
+    text: str,
+    pages: int,
+    layer: str,
+    job_id: str | None,
+) -> Applied:
+    """入库流水线里的挂回：PDF 从 inbox 移成主文件（库外来源改为复制），SI 一并挂上。"""
+    inbox = (ctx.library.root / "inbox").resolve()
+    in_inbox = inbox in item.path.resolve().parents
+    done = attach.attach_pdf(
+        ctx,
+        citekey,
+        item.path,
+        move=in_inbox,
+        sha256=item.sha256,
+        source_name=item.name,
+        text=text,
+        pages=pages,
+        char_count=len(text),
+        si=[(s.path, s.sha256) for s in item.si],
+        job_id=job_id,
+    )
+    if in_inbox:
+        prune_empty_parents(ctx, item.path)
+    warnings = cleanup_sources(ctx, [s.path for s in item.si])
+    return Applied(
+        outcome="attached",
+        citekey=citekey,
+        ledger_outcome="attached",
+        si_files=done.si_files,
+        warnings=warnings,
+        layer=layer,
+        review_id=done.review_id,
+        review_kind="fulltext_rewrite" if done.review_id else None,
+    )
+
+
 def apply_finalized(ctx: ServiceContext, req: PaperRequest, fin: Finalized) -> Applied:
     item = req.item
     state = ctx.state
+    if fin.outcome == "attached":
+        assert fin.citekey is not None
+        return apply_attached(
+            ctx,
+            item,
+            fin.citekey,
+            text=req.text,
+            pages=req.pages,
+            layer=fin.layer or "doi",
+            job_id=req.job_id,
+        )
     if fin.outcome == "ingested":
         state.ledger_put(item.sha256, item.name, "ingested", fin.citekey)
         _si_rows(ctx, item, "ingested", citekey=fin.citekey, detail="si_of")
@@ -603,6 +698,21 @@ def apply_prepared(
         if prep.kind == "error":
             raise PaperNestError(prep.error_code or ErrorCode.INTERNAL, prep.error_message)
         if prep.kind == "duplicate_local":
+            if prep.match and _attachable_file(item):
+                with ctx.library.write_lock():
+                    ctx.index.sync()  # 同批里先挂上的文件对这里可见
+                    row = ctx.index.get(prep.match)
+                    verdict = _attach_decision(ctx, prep.match, row.doi if row else None)
+                    if verdict == "attach":
+                        return apply_attached(
+                            ctx,
+                            item,
+                            prep.match,
+                            text=prep.text,
+                            pages=prep.page_count,
+                            layer="doi_local",
+                            job_id=job_id,
+                        )
             state.ledger_put(item.sha256, item.name, "duplicate", prep.match, "doi_local")
             _si_rows(ctx, item, "delete")
             return Applied(
@@ -651,6 +761,7 @@ def apply_prepared(
             text=prep.text,
             job_id=job_id,
             extract_ref=prep.extract_ref,
+            pages=prep.page_count,
         )
         return apply_finalized(ctx, req, finalize_paper(ctx, req))
     except Exception as e:  # noqa: BLE001 - 一篇出错不中断批次

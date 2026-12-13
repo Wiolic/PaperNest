@@ -114,7 +114,7 @@ def handle_leftover_si(ctx: ServiceContext, f: PlanFile, job_id: str) -> Applied
         if f.role == "weak_si":
             entry = state.ledger_get(f.main_sha256 or "")
             cands: list[tuple[str, float]] = []
-            if entry and entry.citekey and entry.outcome in ("ingested", "duplicate"):
+            if entry and entry.citekey and entry.outcome in ("ingested", "duplicate", "attached"):
                 cands = [(entry.citekey, title_similarity(Path(f.main or "").stem, f.path.stem))]
             return open_si_review(
                 ctx,
@@ -128,7 +128,7 @@ def handle_leftover_si(ctx: ServiceContext, f: PlanFile, job_id: str) -> Applied
             )
         if f.role == "si" and f.main_sha256:
             entry = state.ledger_get(f.main_sha256)
-            if entry and entry.outcome == "ingested" and entry.citekey:
+            if entry and entry.outcome in ("ingested", "attached") and entry.citekey:
                 return bind_to_existing(ctx, entry.citekey, f.path, f.sha256, f.name)
         return review_orphan(ctx, f.path, f.sha256, f.name, job_id)
     except PaperNestError as e:

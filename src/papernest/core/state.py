@@ -1110,6 +1110,7 @@ class State:
         landing_url: str | None = None,
         oa_url: str | None = None,
         source_run: str | None = None,
+        citekey: str | None = None,
     ) -> WantedItem:
         if status not in _WANTED_STATUSES:
             raise _bad(f"未知的待下载状态：{status!r}", status=status)
@@ -1121,7 +1122,8 @@ class State:
             conn.execute(
                 "INSERT INTO wanted(id, doi, title, journal, year, category, source_field, "
                 "status, detail, created_at, updated_at, openalex_id, authors_json, landing_url, "
-                "oa_url, source_run, attempts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                "oa_url, source_run, citekey, attempts) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
                 (
                     wid,
                     normalize_doi(doi),
@@ -1139,6 +1141,7 @@ class State:
                     landing_url,
                     oa_url,
                     source_run,
+                    citekey,
                 ),
             )
             row = conn.execute("SELECT * FROM wanted WHERE id=?", (wid,)).fetchone()

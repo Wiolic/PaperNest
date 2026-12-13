@@ -75,6 +75,18 @@ class DuplicateItem(_Model):
     layer: str  # doi_local | doi | title
 
 
+class AttachedItem(_Model):
+    """这份 PDF 被挂到了库里已有但没有主文件的条目上（规格 10e 第 6.1 节）。"""
+
+    source: str
+    path: str
+    citekey: str
+    layer: str  # doi_local | doi
+    si: list[str] = Field(default_factory=list)
+    review_id: str | None = None  # 条目的笔记不是全文笔记时开的 fulltext_rewrite 审核
+    warnings: list[str] = Field(default_factory=list)
+
+
 class SkippedItem(_Model):
     source: str
     path: str
@@ -100,6 +112,7 @@ class IngestReport(_Model):
     ingested: list[IngestedItem] = Field(default_factory=list)
     si_bound: list[SiBoundItem] = Field(default_factory=list)  # 单独绑定到已有文献的孤儿 SI
     duplicates: list[DuplicateItem] = Field(default_factory=list)
+    attached: list[AttachedItem] = Field(default_factory=list)  # 挂回已有条目（"已挂到 <citekey>"）
     review: list[str] = Field(default_factory=list)  # 新建的审核条目 id
     skipped: list[SkippedItem] = Field(default_factory=list)
     errors: list[ErrorItem] = Field(default_factory=list)
@@ -178,7 +191,7 @@ def _ledger_status(ctx: ServiceContext, sha: str) -> tuple[PlanStatus, str]:
     entry = ctx.state.ledger_get(sha)
     if entry is None:
         return "pending", ""
-    if entry.outcome in ("ingested", "duplicate", "excluded"):
+    if entry.outcome in ("ingested", "duplicate", "excluded", "attached"):
         return "processed", entry.outcome
     if entry.outcome == "pending_review":
         return "awaiting_review", entry.outcome
@@ -242,7 +255,7 @@ def plan_ingest(ctx: ServiceContext, params: IngestParams) -> IngestPlan:
             if main_file.status == "pending":
                 continue
             ledger = ctx.state.ledger_get(main_file.sha256)
-            if not (ledger and ledger.outcome == "ingested" and ledger.citekey):
+            if not (ledger and ledger.outcome in ("ingested", "attached") and ledger.citekey):
                 f.role, f.main, f.main_sha256 = "orphan_si", None, None
 
     # 同批内容相同的第二份文件：预览阶段就合并（STATUS 第 62 条裁决）

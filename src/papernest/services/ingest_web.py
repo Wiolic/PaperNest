@@ -123,7 +123,9 @@ class IngestUrlParams(_Model):
     selected: list[int] | None = None  # None = 全部可入库的条目
 
 
-UrlOutcome = Literal["ingested", "duplicate", "review", "wanted", "in_library", "skipped", "error"]
+UrlOutcome = Literal[
+    "ingested", "duplicate", "attached", "review", "wanted", "in_library", "skipped", "error"
+]
 
 
 class UrlResultItem(_Model):
@@ -568,6 +570,16 @@ def _result(it: UrlPlanItem, outcome: UrlOutcome, message: str = "", **kw: Any) 
 def _from_applied(it: UrlPlanItem, a: Applied) -> UrlResultItem:
     if a.outcome == "ingested":
         return _result(it, "ingested", citekey=a.citekey, warnings=a.warnings)
+    if a.outcome == "attached":
+        return _result(
+            it,
+            "attached",
+            f"已挂到 {a.citekey}",
+            citekey=a.citekey,
+            review_id=a.review_id,
+            review_kind=a.review_kind,
+            warnings=a.warnings,
+        )
     if a.outcome == "duplicate":
         return _result(
             it,

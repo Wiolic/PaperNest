@@ -1201,9 +1201,12 @@ def _hits_dismiss(ctx: Any, rows: list[InboxRow]) -> str:
 
 def _skip_text(status: str, reason: str) -> str:
     if status == "processed":
-        return {"ingested": "已入库", "duplicate": "重复", "excluded": "已排除"}.get(
-            reason, "已处理"
-        )
+        return {
+            "ingested": "已入库",
+            "duplicate": "重复",
+            "excluded": "已排除",
+            "attached": "已挂到已有条目",
+        }.get(reason, "已处理")
     return {
         "awaiting_review": "待审核",
         "claimed": "正在入库",
