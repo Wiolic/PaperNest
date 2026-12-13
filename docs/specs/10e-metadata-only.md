@@ -15,6 +15,7 @@
 - ◆ 文件导入（RIS/BibTeX，一次可能几百条）**默认只存题录、不调 LLM**；预览里可勾"按摘要写简版笔记"。粘贴 DOI 与查新"只入题录"默认写简版笔记。
 - ◆ 题录带来的原文摘要存进笔记的**保留小节"摘要"**（同"研究笔记"的做法），LLM 不改它。
 - ◆ "仅据摘要"的标记是 frontmatter 的一个键，界面与可读版导出画横幅；正文里不插提示行。
+- ◆ 查新之后两条路任选（用户 2026-12-13 补）：**"只入题录（无 PDF）"**直接建条目，或**"下载 PDF 入库"**（加入待下载，接住后照常入库）；查新结果还可**导出 RIS/BibTeX 文件**（给 Zotero/EndNote 用）。
 - ◆ 只有题录的条目可在文献页一键"找 PDF"（加入待下载，下好后自动挂回），也可"附上 PDF…"选本机文件直接挂。
 
 架构档细化与顺带裁决：
@@ -289,6 +290,7 @@ def apply_attach_pdf(ctx, plan: AttachPlan) -> AttachResult
 - **引文献**：候选照常参与；结果行带 `note_basis`，界面标"仅据摘要"。P06/P07 不改。
 - **性能数据**：`note_basis` 非缺省且无 `text/` 的条目计划里跳过（原因"只有题录"），不调 LLM。
 - **主题综述、Word**：不受影响（Word 只要题录）。
+- **查新结果导出 RIS/BibTeX**：`discovery_export.export_refs(ctx, run_id, fmt, keys=None) -> Path`，写到 `exports/discovery/<领域>-<日期>.ris|.bib`（经 `Library.atomic_write`）；条目由候选题录（OpenAlex：标题、作者、年、出处、DOI、落地页网址、摘要）转成 `PaperRow` 形状后复用 `services/exports.py` 的 `render_ris_entry`/BibTeX 渲染（不另写一套；BibTeX 键用 `doi` 或 `openalex` 号，候选还没有 citekey），RIS 另写 `AB`、BibTeX 另写 `abstract`。导出的文件能被本阶段的 `refparse` 读回（测试往返）。
 - **`paper_edit.clear_note_basis(ctx, citekey)`**：删掉 `note_basis` 键（用户自己读完全文、手改过笔记时用）；走现有 `paper_edit` 的写法与预览约定。
 - **overview / inbox_feed**：总览计数加 `metadata_only`；收件"待审核"含两种新审核。
 
@@ -305,7 +307,8 @@ def apply_attach_pdf(ctx, plan: AttachPlan) -> AttachResult
   - 添加条：拖入 `.ris`/`.bib`（或内容可判定的 `.txt`）不再当普通文件，而是打开"导入题录"对话框；"选择文件"旁加"导入题录…"按钮。
   - "导入题录"对话框：顶部"共 N 条，新 X，已在库 Y，无效 Z"；表格（勾选、标题、年、出处、DOI、判定与原因）；勾选框"按摘要写简版笔记（约 N 次 LLM）"（文件来源默认不勾）；"入库"按钮；超过 20 次 LLM 时再确认一次。
   - 粘贴 DOI 的预览对话框加单选："加入待下载"（默认，现状）/"只入题录（直接入库）"；后者下方同样有"按摘要写简版笔记"勾选框（默认勾）。
-  - 查新详情与批量面板：在"加入待下载"旁加"只入题录"（同上对话框，来源为候选）。待下载条目没有这个按钮。
+  - 查新详情与批量面板：两个并列主按钮"只入题录（无 PDF）"（打开同上对话框，来源为候选）与"下载 PDF 入库"（即现有"加入待下载"，改名；加入后详情里直接给"协助下载"）。批量面板两个按钮都显示所选条数。待下载条目没有"只入题录"。
+  - 查新"⋯"菜单与批量面板加"导出 RIS/BibTeX…"（整次运行或所选条目，选格式与保存位置）。
   - 待审核：`meta_check` 两栏对照（文件题录 / 查到的题录，或候选 / 命中条目），按钮"按查到的入库""按文件的入库""跳过"（`suspect_duplicate` 只有"仍然入库""跳过"）；`fulltext_rewrite` 显示条目标题、PDF 页数，按钮"按全文重写"/"保留现有笔记"。
   - 入库结果里 `attached` 显示"已挂到 <标题>"，点击跳到文献页该条。
 - **任务对话框**：`ingest_meta` 中文名"导入题录"，结果摘要"新建 X、重复 Y、待审核 Z、失败 W"。
@@ -322,6 +325,7 @@ def apply_attach_pdf(ctx, plan: AttachPlan) -> AttachResult
 | `wanted_for_paper` | `POST /papers/{ck}/wanted` | 现有 `papernest acquire add` 加 `--citekey <ck>` | 现有 `wanted_add` 加参数 `citekey` |
 | `clear_note_basis` | `POST /papers/{ck}/clear-basis` | `papernest paper edit <ck> --clear-basis` | `paper_clear_basis` |
 | 审核 `meta_check`、`fulltext_rewrite` | 现有 `POST /review/{id}/resolve` | 现有 `papernest review resolve` | 现有 `review_resolve` |
+| 查新结果导出 RIS/BibTeX（第 7.3 节） | `POST /discover/runs/{id}/export-refs`（`format`、`keys` 可选）→ 文件路径 | `papernest discover export <run> --format ris\|bibtex [--keys …]` | `discover_export_refs` |
 | 列表筛选 `note_basis` | `GET /papers?basis=abstract,metadata` | `papernest paper list --basis …` | 现有 `paper_list` 加参数 `note_basis` |
 
 - OpenAPI 快照 `docs/openapi.json` 再导出；`test_openapi_snapshot` 过。
@@ -359,7 +363,7 @@ def apply_attach_pdf(ctx, plan: AttachPlan) -> AttachResult
 
 1. 从 Zotero 或 EndNote 导出一份 ≥ 30 条的 RIS 或 BibTeX（含 ≥ 3 条已在库、≥ 1 条会议论文、≥ 1 条没有 DOI），导入：预览计数对，已在库的判重复；不勾"写笔记"入库，条目出现在文献页"仅题录"筛选里，标题、作者、卷期页正确（抽 5 条对照出版商页面）。
 2. 粘贴 3 个 DOI 选"只入题录"（写笔记）：笔记有"摘要"小节与简版总结，横幅"仅据摘要，未读全文"，标签合理；不编造摘要里没有的数据。
-3. 查新里对 2 条候选点"只入题录"：候选状态变"已在库"。
+3. 查新里对 2 条候选点"只入题录（无 PDF）"：候选状态变"已在库"；另 1 条点"下载 PDF 入库"并协助下载接住入库；把这次查新导出 RIS，Zotero 或 EndNote 能读入。
 4. 在 Word 里引用第 1、2 步的条目各一篇，切 ACS 与 GB/T 7714，参考文献表正确。
 5. 对一条题录条目点"找 PDF"→ 协助下载（或扩展自动下载）接住：挂到原条目，citekey 不变，收件"待审核"出现"按全文重写"；选"按全文重写"后横幅消失、笔记七节齐全、"摘要"小节仍在。
 6. 对另一条用"附上 PDF…"选本机文件：本机原文件仍在；选"先不"，横幅仍在，详情出现"按全文重写笔记"按钮。
@@ -373,5 +377,5 @@ def apply_attach_pdf(ctx, plan: AttachPlan) -> AttachResult
 | 0 | 第 1 节数据模型（`note_basis`、保留小节"摘要"、`Library.attach_main`、v3 迁移、index 新列与筛选、state 枚举）；第 2 节解析器与样例文件、回归用例；第 10 节 `serve.open_browser` | — | 纯本地，先做 |
 | 1 | 第 3、4、5 节：核对、摘要、查重、P12、计划与任务、`meta_check` | 0 | P12 提示词由架构档审读后合入 |
 | 2 | 第 6、7 节：自动挂回、手动附上、找 PDF、`fulltext_rewrite`、重生成/doctor/导出/性能数据适配 | 1 | 改动入库提交路径，全量测试必须过 |
-| 3 | 第 9 节三入口与 OpenAPI；第 8 节桌面界面与使用说明 | 2 | 界面由架构档复核、截图 `docs/screens/10e-*.png` |
+| 3 | 第 9 节三入口与 OpenAPI；第 7.3 节查新结果导出 RIS/BibTeX；第 8 节桌面界面与使用说明 | 2 | 界面由架构档复核、截图 `docs/screens/10e-*.png` |
 | 4 | ★ 第 12 节手工验收 | 3 | 架构档主持 |
