@@ -143,6 +143,7 @@ describe("Word 页", () => {
     renderWithProviders(<Word />);
     const warns = await screen.findByTestId("word-warnings");
     expect(warns.textContent).toContain("修订模式");
+    expect(warns.textContent).toContain("不记为修订"); // 第 5 段裁决后的口径
     expect(warns.textContent).toContain("有 1 篇引用的文献已不在库里");
     expect(warns.textContent).toContain("有 1 处引用无法识别");
     expect(within(warns).getAllByRole("alert")).toHaveLength(3);

@@ -3,6 +3,7 @@
 /** 后端任务种类（services/job_kinds.py 的 JOB_KIND_NAMES）→ 中文名。 */
 export const JOB_KIND_LABELS: Record<string, string> = {
   ingest: "入库",
+  ingest_url: "网址入库",
   cite: "引文献",
   topic_draft: "综述草拟",
   performance: "成效统计",
@@ -10,6 +11,7 @@ export const JOB_KIND_LABELS: Record<string, string> = {
   discover: "查新",
   acquire: "下载文献",
   acquire_assist: "协助下载",
+  word_autocite: "Word 自动建议",
 };
 
 export function jobKindLabel(kind: string): string {
@@ -297,7 +299,8 @@ export const WORD_TEXT = {
   styleNone: "尚未插入过引用",
   redetectHint: "打开 Word 文档后点“重新检测”，或保持本页打开会自动检测。",
   countsLine: (cites: number, refs: number) => `${cites} 处引用 · ${refs} 篇文献`,
-  warnTrack: "文档开着修订模式，改动会被记为修订",
+  // 与后端 REVISION_WARNING 一致（第 5 段裁决：本软件写入期间临时关修订）
+  warnTrack: "修订模式开着：引用编号与参考文献表由软件生成，这些改动不记为修订",
   warnUnknown: (n: number) => `有 ${n} 处引用无法识别`,
   warnMissing: (n: number) => `有 ${n} 篇引用的文献已不在库里`,
   warnOtherStory: (n: number) => `脚注或尾注里有 ${n} 处引用`,
