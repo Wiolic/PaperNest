@@ -22,6 +22,7 @@ interfaces/   api  cli  mcp  gui(PySide6，阶段 10c)
 services/     ingest dedupe si_pairing review acquire discovery citations topics
               performance regenerate exports maintenance enrich doctor word jobs
               overview（阶段 9：总览页的只读汇总）
+              refparse ingest_meta（阶段 10e：RIS/BibTeX 解析、只有题录的条目入库）
      │  调用 adapters 和 core
 adapters/     base http llm crossref openalex unpaywall pdf_text secrets browser receiver web
      │  只依赖 core 的纯模块与第三方库；除 base、http 外互不依赖
@@ -77,6 +78,8 @@ papernest/                      仓库根
 | `citekey` | 生成（年份-期刊缩写-提炼标题）、校验、撞名加后缀。 |
 | `textsim` | 标题与文件名的归一化和相似度。全系统只有这一份实现，阈值来自库配置。 |
 
+`Library` 的主文件写入只有两条路：入库提交与 `attach_main`（阶段 10e：给原本没有主文件的条目挂 PDF，见 `specs/10e-metadata-only.md` 第 1.3 节）。
+
 ## 5. 适配层
 
 | 模块 | 说明 |
@@ -103,6 +106,7 @@ papernest/                      仓库根
 - 修改库的操作分两步：`plan_*` 返回将要发生的变更清单（预览），`apply_*` 执行。API 与 CLI 默认只预览，显式确认才执行。
 - 写操作在库级写锁内完成；一组相关文件变更先写临时文件，全部成功后再逐个替换；删除一律移动到回收区。
 - 需要人判断的情况不抛错、不猜：生成 `ReviewItem` 进审核队列，任务继续处理下一项。裁决由 `services.review.resolve(item_id, decision)` 完成，UI、CLI、MCP 都走它。
+- 外来题录文件（RIS/BibTeX）的解析只在 `services/refparse.py`（纯函数，不触网）；导出写 bib/RIS 仍在 `services/exports.py`。题录入库与 PDF 入库共用 `dedupe`、`ingest_commit` 的 citekey 与笔记组装，不另写一套（阶段 10e）。
 
 ## 7. 入口层约定
 
@@ -139,6 +143,7 @@ papernest/                      仓库根
 - 官方 `mcp` Python SDK，stdio 传输。工具与 CLI 命令一一对应，返回结构化 JSON。破坏性工具同样有 `apply` 参数，默认 false。
 - 阶段 8：MCP 不能发起机构下载、不能开登录窗口或清除浏览器会话（需用户在场看着窗口）；agent 可查新、勾选待下载、下载开放获取文献。
 - 阶段 8b：MCP 不能发起协助下载，也拿不到扩展配对令牌；`acquire_status` 只报是否已配对。
+- 阶段 10e：MCP 可以导入题录（`ingest_meta_plan`/`ingest_meta_apply`，`file` 为本机路径）、给条目附上 PDF（复制，不动原文件）；与其他写工具一样默认只预览。
 - 阶段 10：MCP 可以操作用户已打开的 Word 文档（插入、刷新、换样式、自动建议写入），这些改动在 Word 里一次 Ctrl+Z 可撤销；生成纯文本副本、旧文档升级仍需 `apply=true`。工具描述写明会修改用户文档。
 
 ### Word（阶段 10）
@@ -163,7 +168,7 @@ papernest/                      仓库根
 
 ### Web（已退役，阶段 10c）
 
-- 阶段 9–10b 的 React 单页前端已于 2026-12-13 按 `specs/10c-frontend-redo.md` 第 9 节删除（`web/`、`web_dist`、CI `web` 作业）；源码见 git 历史。`papernest serve` 只提供 REST API，不再开浏览器。
+- 阶段 9–10b 的 React 单页前端已于 2026-12-13 按 `specs/10c-frontend-redo.md` 第 9 节删除（`web/`、`web_dist`、CI `web` 作业）；源码见 git 历史。`papernest serve` 只提供 REST API，不再开浏览器；用户配置的 `serve.open_browser` 已删（读入旧配置时静默丢弃），`--no-browser` 为隐藏的无效选项（`specs/10e-metadata-only.md` 第 10 节）。
 
 ## 8. 技术选型
 

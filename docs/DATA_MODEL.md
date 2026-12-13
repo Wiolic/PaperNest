@@ -1,4 +1,4 @@
-# PaperNest 数据模型（库格式 v2）
+# PaperNest 数据模型（库格式 v3）
 
 本文件是数据格式的唯一权威定义。
 
@@ -9,7 +9,7 @@
   papernest.toml            库配置 + format_version
   profile.md                 课题背景（注入 LLM 提示词）
   notes/<citekey>.md         ★真源：元数据 (YAML frontmatter) + 精读笔记正文
-  papers/<citekey>.<ext>     ★真源：主文件（pdf；网页条目为抓取到的 html 快照，v2）
+  papers/<citekey>.<ext>     ★真源：主文件（pdf；网页条目为抓取到的 html 快照，v2）；可以没有（v3，只有题录的条目）
   papers/<citekey>_SI.<ext>  ★真源：补充材料；多个时 _SI2、_SI3 …
   text/<citekey>.txt         全文文字缓存（可由 papers/ 重新抽取，但保留以省时间）
   topics/<名称>.md           主题综述，用 [[citekey]] 引用
@@ -38,12 +38,13 @@
 - 文本文件一律 UTF-8 无 BOM、LF 换行。
 - `library.bib`、`INDEX.md`、`KEYWORDS.md`、`notes-readable/` 在 v1 中不存在于库内，需要时由 `exports` 生成到 `exports/`。
 - 扩展名统一小写。
+- 主文件可以没有（v3，`specs/10e-metadata-only.md`）：`note_basis` 非缺省（第 3.2 节）的条目通常只有笔记；`note_basis` 缺省的条目没有主文件由 doctor 报 `missing_main_file`。之后拿到 PDF 时挂成 `papers/<ck>.pdf`，citekey 不变。
 
 ## 2. papernest.toml
 
 ```toml
 [library]
-format_version = 2                  # 阶段 10 起为 2（见第 10 节）
+format_version = 3                  # 阶段 10e 起为 3（见第 10 节）
 name = "我的文献库"
 
 [llm]
@@ -131,6 +132,8 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 - 小节内容允许为空字符串。
 - 切分小节时，围栏代码块（以 ```` ``` ```` 或 `~~~` 开头的行到对应的闭合行）里的 `## ` 行不算小节标题。
 - 配置里有、文件里没有的小节不补空节；同一标题重复出现时，只有第一个对应配置的 `id`，其余作为未知小节保留。
+- **摘要**（阶段 10e，v3）：标题固定为 `摘要` 的二级小节，放题录带来的原文摘要（清洗后的纯文本），只由题录入库写；LLM 生成、`regenerate`、重新入库、挂回 PDF 一律不写、不删、不移动它。与研究笔记一样按未知小节读写、并入全文检索。顺序：配置小节 → 其他未知小节 → `摘要` → `研究笔记`。
+- `[note].sections` 的 `heading` 不得是保留标题 `摘要`、`研究笔记`（`config_invalid`）。
 - **研究笔记**（阶段 10c）：标题固定为 `研究笔记` 的二级小节，归用户所有，放在正文最后。它不在 `[note].sections` 里，按"未知小节"读写（因此旧版本读写也不会丢，**不改 `format_version`**）；但代码把它作为保留标题特殊对待：LLM 生成、`regenerate`、重新入库一律不写、不删、不移动它；`services/paper_edit.py` 是唯一写它的服务。索引把它的文本并入全文检索，并记 `has_research_note`（index `schema_version` 加 1）。
 
 ### 3.2 frontmatter 字段（固定顺序）
@@ -161,8 +164,9 @@ API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键�
 | `related` | list[str] | 是 | citekey 列表 | related |
 | `si_files` | list[str] | 是 | `papers/` 下的文件名 | si_files |
 | `added` | datetime | 是 | ISO 8601 本地时间，秒精度，如 `2026-07-18T14:03:22` | added（日期）+ 旧文件 mtime 的时间部分 |
+| `note_basis` | str \| null | 否（可选键，v3） | `abstract`（笔记仅据摘要）\| `metadata`（只有题录、正文空模板）；缺省 = 全文笔记，此时不写出（读入 `fulltext` 也按缺省）。写入方见 `specs/10e-metadata-only.md` 第 1.1 节 | 新增 |
 
-- 可选键（`url`、`accessed`）缺失时按 null 读入，为 null 时不写出；其余键必须出现。`entry_type = webpage` 而缺 `url` 或 `accessed` 时笔记读入不拒绝，由 doctor 报 `webpage_incomplete`（warning）。
+- 可选键（`url`、`accessed`、`note_basis`）缺失时按 null 读入，为 null 时不写出；其余键必须出现。`entry_type = webpage` 而缺 `url` 或 `accessed` 时笔记读入不拒绝，由 doctor 报 `webpage_incomplete`（warning）。
 - 模型禁止未知键（`extra="forbid"`）。读到未知键时报校验错误而不是静默丢弃。
 - `tags` 1–4、`keywords` 5–10 是**入库时**对 LLM 输出的要求，不是文件校验规则；文件校验只要求类型正确。
 - `doi` 的唯一归一化函数是 `core.models.normalize_doi`：URL 解码；去 `https://doi.org/`、`http://dx.doi.org/`、`doi:` 等前缀；去首尾空白与尾随的 `.,;:`（以及不成对的尾随 `)`、`]`）；转小写；R05 的缺失占位值（`textsim.is_missing_doi`）→ null。不符合 `^10\.\d{4,9}/\S+$` 的值：笔记校验**不**拒绝（避免手写或旧数据整篇读不进来），由 doctor 报 `doi_invalid`（warning）；入库与查新入口按 null 处理并记警告。
@@ -309,11 +313,12 @@ source_overrides: {}         # 可选：期刊名 → OpenAlex source id
 ## 7. index.db（可重建）
 
 ```sql
-meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version（当前 3，不符即删库重建）, built_at
+meta(key TEXT PRIMARY KEY, value TEXT)                 -- schema_version（不符即删库重建；阶段 10e 加 note_basis 列时加 1）, built_at
 papers(citekey TEXT PRIMARY KEY, title, year INT, journal, journal_norm, doi,
        url, accessed,                                  -- v2（阶段 10 第 0b 段），schema_version 随之加 1
        volume, issue, pages, entry_type, type, methods, system, status, rating INT,
        added TEXT, has_pdf INT, si_count INT, is_top_journal INT,
+       note_basis TEXT,                                -- 阶段 10e：全文笔记为 NULL
        note_size INT, note_mtime REAL, note_hash TEXT)
 paper_authors(citekey, position INT, name)
 paper_tags(citekey, tag)
@@ -345,10 +350,10 @@ jobs(id TEXT PRIMARY KEY, kind, params_json, status,    -- queued|running|succee
      heartbeat_at,                                      -- 运行中每 ≤10 秒刷新；超过 60 秒未刷新的 running 视为 interrupted
      live_json)                                         -- 阶段 9 新增，可空：任务的结构化实时状态（如 acquire_assist 的 AssistLive），给界面看
 job_logs(job_id, seq INT, at, text)
-review_items(id TEXT PRIMARY KEY, kind,                 -- duplicate|doi_unverified|si_pairing|metadata_missing|non_journal|needs_ocr
+review_items(id TEXT PRIMARY KEY, kind,                 -- duplicate|doi_unverified|si_pairing|metadata_missing|non_journal|needs_ocr|meta_check|fulltext_rewrite（10e）
              job_id, payload_json, status,              -- open|resolved|dismissed
              decision_json, decided_by, created_at, decided_at)
-ingest_ledger(sha256 TEXT PRIMARY KEY, original_name, outcome,  -- ingested|duplicate|skipped|excluded|error|pending_review|in_progress
+ingest_ledger(sha256 TEXT PRIMARY KEY, original_name, outcome,  -- ingested|duplicate|skipped|excluded|error|pending_review|in_progress|attached（10e）
               citekey, detail, at)                      -- in_progress 时 detail 为占用它的 job_id
 extract_cache(sha256 TEXT, prompt_version TEXT, model TEXT,     -- LLM 抽取结果缓存，续跑与审核裁决后复用
               result_json, at, PRIMARY KEY (sha256, prompt_version, model))
@@ -388,7 +393,9 @@ research_note_meta(citekey TEXT PRIMARY KEY,            -- 阶段 10c：研究�
 ```
 
 - `ingest_ledger.outcome`：`excluded` 是用户明确排除（旧系统 `excluded_by_user`），同一文件以后不再入库；`in_progress` 是任务占用标记，占用它的任务已不在运行（见 `jobs.heartbeat_at`）时视为空闲。
-- `review_items.kind` 的 `needs_ocr`：疑似扫描件，抽不出文字。
+- `review_items.kind` 的 `needs_ocr`：疑似扫描件，抽不出文字。`meta_check`：题录入库时 DOI 与标题对不上或疑似重复；`fulltext_rewrite`：只有题录的条目挂上 PDF 后问是否按全文重写（阶段 10e，纯增量）。
+- `ingest_ledger.outcome` 的 `attached`：这个文件被挂到已有的、原本没有主文件的条目上（`citekey` 为目标，阶段 10e，纯增量）。
+- `wanted.citekey`：为库内没有 PDF 的条目找 PDF 时预先填上目标（阶段 10e）。
 - `wanted.status` 的 `downloading` 是任务占用标记，`detail` 为 job_id；占用它的任务已不在运行时视为 `wanted`（同 `ingest_ledger.in_progress`）。
 - `acquire_log`：机构日限额与每主机每小时上限按 route ∈ {`institutional`, `extension`} 合计（08b 第 6 节）；`assist`、`oa` 不计。`handoff` 表示扩展交给浏览器下载且浏览器已下完一个 PDF（阶段 9 第 0 段起扩展用 `downloads.onChanged` 确认；被中断或不是 PDF 时报 `not_pdf`）；文件在下载目录的 `PaperNest/` 子文件夹被接住时就地把这一行更新为 `ok`，不另记 `assist` 行（8b ★ 验收改）；在下载目录本身接住的仍另记 `assist`/`user`，这一行保持 `handoff`。
 - `jobs.live_json`：阶段 9 新增，纯增量（递增 state `schema_version`）。只放界面要看的状态，不含令牌、cookie、带查询串的 URL、文件内容；结构由写它的任务定义（`specs/09-frontend.md` 第 4.2、8.3 节）。
@@ -411,4 +418,5 @@ research_note_meta(citekey TEXT PRIMARY KEY,            -- 阶段 10c：研究�
 - 例外：`papernest.toml` 新增**带默认值**的配置键（如 `max_si_chars`、`max_upload_mb`）不递增 `format_version`：缺这个键的旧文件按默认值读。删除键或改键含义仍按第一条处理。
 - `index.db` 的任何改动只递增其 `schema_version`（不符即重建），不算格式改动。
 - **v2**（阶段 10）：`entry_type` 新增 `conference`、`chapter`；`journals.yaml` 新增可选键 `iso_abbr`；`[ingest] skip_non_journal` 改为只跳过 `other`；`entry_type` 新增 `webpage`，frontmatter 新增可选键 `url`、`accessed`，主文件可为 `html`（网页条目，`specs/10b-web-ingest.md`）。`migrate_v1_to_v2` 不改笔记，只给 `journals.yaml` 各条从 `aliases` 里第一个含句点且不等于全名的写法回填 `iso_abbr`。
+- **v3**（阶段 10e，`specs/10e-metadata-only.md`）：frontmatter 新增可选键 `note_basis`；保留小节 `摘要`；主文件可以没有。`migrate_v2_to_v3` 只改版本号，不碰笔记（缺 `note_basis` 即全文笔记）。
 - 例外（阶段 8，一次性）：`vocab/discovery.yaml` 在阶段 8 首次被代码读写，其新增键全部可选、旧内容 `fields: []` 仍合法，因此第一次定义它不递增 `format_version`。此后对它的改动按第一条处理。
