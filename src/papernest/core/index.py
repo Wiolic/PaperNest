@@ -804,6 +804,16 @@ class Index:
             )
             return int(row[0])
 
+    def count_metadata_only(self) -> int:
+        """笔记不是按全文写的（note_basis 非空）且没有主文件的条目数。"""
+        with self._lock:
+            row = (
+                self._connect()
+                .execute("SELECT count(*) FROM papers WHERE note_basis IS NOT NULL AND has_pdf=0")
+                .fetchone()
+            )
+            return int(row[0])
+
     def keyword_counts(self) -> list[FacetCount]:
         """关键词计数：次数降序，次数相同按字典序，结果稳定。"""
         with self._lock:

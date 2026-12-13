@@ -2355,6 +2355,11 @@
             "title": "Items",
             "type": "array"
           },
+          "no_pdf": {
+            "default": 0,
+            "title": "No Pdf",
+            "type": "integer"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -2770,6 +2775,21 @@
               }
             ],
             "title": "Title"
+          },
+          "use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "found",
+                  "candidate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use"
           },
           "year": {
             "anyOf": [
@@ -4152,6 +4172,11 @@
           "llm_key_set": {
             "title": "Llm Key Set",
             "type": "boolean"
+          },
+          "metadata_only": {
+            "default": 0,
+            "title": "Metadata Only",
+            "type": "integer"
           },
           "papers_total": {
             "title": "Papers Total",

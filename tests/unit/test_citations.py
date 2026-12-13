@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.core.note_io import dump_note, read_note
 from papernest.prompts import cite_judge as P6
 from papernest.prompts import cite_segment as P7
 from papernest.services import citations as C
@@ -355,6 +356,35 @@ def test_judged_uses_index_title_not_model_title(lib: Path) -> None:
     j = res.claims[0].judged[0]
     assert j.title == "Ruthenium acid stability: a short study"
     assert (j.journal, j.year) == ("Journal of the American Chemical Society", 2021)
+
+
+def test_judged_carries_note_basis(lib: Path) -> None:
+    """只据摘要写的笔记也参与引文献，结果行带 note_basis 供界面标注（规格 10e 第 7.3 节）。"""
+    note = lib / "notes" / f"{CK1}.md"
+    ctx0 = ServiceContext.open(lib)
+    n = read_note(note, ctx0.library.config.note.sections)
+    ctx0.library.atomic_write(
+        note,
+        dump_note(
+            n.model_copy(update={"paper": n.paper.model_copy(update={"note_basis": "abstract"})})
+        ),
+    )
+
+    def judge(batch: list[str]) -> dict[str, Any]:
+        return {
+            "judgments": [
+                {"citekey": ck, "title": "t", "verdict": "support", "reason": "r"} for ck in batch
+            ]
+        }
+
+    ctx = make(lib, StubLLM(segment=SEG_ONE, judge=judge))
+    res = run_cite(
+        ctx,
+        CiteParams(text="x", mode="paragraph", selection=PaperSelection(citekeys=[CK1, CK2])),
+        NullJob(),
+    )
+    basis = {j.citekey: j.note_basis for j in res.claims[0].judged}
+    assert basis[CK1] == "abstract" and basis[CK2] is None
 
 
 # ---- P07 ----

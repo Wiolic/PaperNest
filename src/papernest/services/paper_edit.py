@@ -201,3 +201,47 @@ def apply_edit_paper(ctx: ServiceContext, citekey: str, edit: PaperEdit) -> Pape
         new_tags=plan.new_tags,
         warnings=plan.warnings,
     )
+
+
+# ---- 去掉"仅据摘要"标记（10e 第 7.3 节） ----
+
+
+class ClearBasisPlan(BaseModel):
+    citekey: str
+    note_basis_before: str | None = None  # None：本来就是全文笔记，没有标记可去
+    changed: bool = False
+
+
+class ClearBasisResult(BaseModel):
+    citekey: str
+    changed: bool
+
+
+def plan_clear_note_basis(ctx: ServiceContext, citekey: str) -> ClearBasisPlan:
+    """用户自己读完全文、手改过笔记时，去掉 frontmatter 的 `note_basis`。只预览，不写盘。"""
+    path = ctx.library.note_path(citekey)
+    if not path.is_file():
+        raise PaperNestError(
+            ErrorCode.CITEKEY_NOT_FOUND, f"找不到文献：{citekey}", {"citekey": citekey}
+        )
+    basis = read_note(path, ctx.library.config.note.sections).paper.note_basis
+    return ClearBasisPlan(citekey=citekey, note_basis_before=basis, changed=basis is not None)
+
+
+def apply_clear_note_basis(ctx: ServiceContext, citekey: str) -> ClearBasisResult:
+    lib = ctx.library
+    with lib.write_lock():
+        plan = plan_clear_note_basis(ctx, citekey)
+        if not plan.changed:
+            return ClearBasisResult(citekey=citekey, changed=False)
+        path = lib.note_path(citekey)
+        note = read_note(path, lib.config.note.sections)
+        cleared = note.model_copy(
+            update={"paper": note.paper.model_copy(update={"note_basis": None})}
+        )
+        lib.atomic_write(path, dump_note(cleared))
+    ctx.index.sync()
+    return ClearBasisResult(citekey=citekey, changed=True)
+
+
+clear_note_basis = apply_clear_note_basis

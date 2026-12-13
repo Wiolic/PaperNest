@@ -101,10 +101,34 @@ def check(ctx: ServiceContext) -> DoctorReport:
             continue
         orphan_papers.append(name)
 
-    # 2. missing_main_file
-    missing_main = [ck for ck in notes if not mains.get(ck)]
+    # 2. missing_main_file —— 题录/摘要来历的条目通常没有主文件（有意的），另行归类（10e 7.2）
+    missing_main = [ck for ck in notes if not mains.get(ck) and notes[ck].paper.note_basis is None]
     if missing_main:
         add("missing_main_file", "warning", f"{len(missing_main)} 篇笔记没有主文件", missing_main)
+    metadata_only = [
+        ck
+        for ck, n in notes.items()
+        if not mains.get(ck)
+        and n.paper.note_basis is not None
+        and n.paper.entry_type != EntryType.WEBPAGE
+    ]
+    if metadata_only:
+        add(
+            "metadata_only",
+            "info",
+            f"{len(metadata_only)} 篇只有题录（没有 PDF）",
+            metadata_only,
+        )
+    abstract_with_pdf = [
+        ck for ck, n in notes.items() if mains.get(ck) and n.paper.note_basis is not None
+    ]
+    if abstract_with_pdf:
+        add(
+            "abstract_note_with_pdf",
+            "info",
+            f"{len(abstract_with_pdf)} 篇已有 PDF，但笔记仅据摘要，可按全文重写",
+            abstract_with_pdf,
+        )
 
     # 3. orphan_file
     orphan_texts = [

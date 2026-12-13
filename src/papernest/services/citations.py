@@ -53,6 +53,7 @@ class Judged(BaseModel):
     reason: str
     contradicts_clause: str | None = None
     rank: int = 0  # 检索排名，从 1 起（1 = 最相关）
+    note_basis: Literal["abstract", "metadata"] | None = None  # 非 None：笔记不是按全文写的
 
 
 class ClaimResult(BaseModel):
@@ -355,6 +356,7 @@ def _judge_claim(
                 reason=item.reason if item else fail,
                 contradicts_clause=item.contradicts_clause if item else None,
                 rank=start + offset + 1,
+                note_basis=row.note_basis,
             )
         if missing and fail == MISSING_REASON:
             job.log(f"[P06] 模型漏判 {len(missing)} 篇，已补 unclear：{', '.join(missing)}")

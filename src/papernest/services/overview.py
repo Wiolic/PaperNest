@@ -21,6 +21,7 @@ class Overview(BaseModel):
     library: LibraryInfo
     papers_total: int
     papers_with_pdf: int
+    metadata_only: int = 0  # 只有题录、没有 PDF 的条目数（10e）
     inbox_files: int  # 与 GET /inbox 同口径
     reviews_open: int
     keywords_total: int  # 索引里不同关键词数（精确值）
@@ -44,6 +45,7 @@ def overview(ctx: ServiceContext, *, now: datetime | None = None) -> Overview:
         library=settings.library_info(ctx),
         papers_total=total,
         papers_with_pdf=with_pdf,
+        metadata_only=ctx.index.count_metadata_only(),
         inbox_files=len(list_inbox(ctx)),
         reviews_open=len(review.list_items(ctx, status="open")),
         keywords_total=len(ctx.index.keyword_counts()),

@@ -273,6 +273,7 @@ class ExportFolderPlan(BaseModel):
     dest: Path
     items: list[FolderItem] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    no_pdf: int = 0  # 没有主文件的篇数（只有题录的条目照常出可读笔记，只计数、不报缺文件）
 
 
 def _check_dest(ctx: ServiceContext, dest: Path) -> Path:
@@ -305,7 +306,9 @@ def plan_export_folder(ctx: ServiceContext, sel: PaperSelection, dest: Path) -> 
     for r in select_papers(ctx, sel):
         main = ctx.library.main_file(r.citekey)
         if main is None:
-            plan.warnings.append(f"{r.citekey}：缺少主文件，已跳过")
+            plan.no_pdf += 1
+            if r.note_basis is None:  # 题录条目本来就没有 PDF，不算缺文件
+                plan.warnings.append(f"{r.citekey}：缺少主文件，已跳过")
         else:
             plan.items.append(
                 FolderItem(citekey=r.citekey, kind="main", source=main, target=d / main.name)
@@ -316,6 +319,8 @@ def plan_export_folder(ctx: ServiceContext, sel: PaperSelection, dest: Path) -> 
             )
         else:
             plan.warnings.append(f"{r.citekey}：缺少笔记，已跳过可读笔记")
+    if plan.no_pdf:
+        plan.warnings.append(f"{plan.no_pdf} 篇没有 PDF")
     return plan
 
 
@@ -383,9 +388,22 @@ def make_readable(text: str, width: int) -> str:
     return "\n".join(out)
 
 
+_BASIS_BANNER = {"abstract": "> 仅据摘要，未读全文", "metadata": "> 只有题录，还没有笔记"}
+
+
 def _readable_text(ctx: ServiceContext, citekey: str) -> str:
     note = read_note(ctx.library.note_path(citekey), ctx.library.config.note.sections)
-    return make_readable(dump_note(note), ctx.library.config.note.readable_wrap)
+    text = dump_note(note)
+    banner = _BASIS_BANNER.get(note.paper.note_basis or "")
+    if banner:
+        # 横幅放在 frontmatter 之后、第一个小节之前（正文本身没有一级标题）
+        lines = text.split("\n")
+        for i in range(1, len(lines)):
+            if lines[i].rstrip() == "---":
+                lines[i + 1 : i + 1] = ["", banner]
+                break
+        text = "\n".join(lines)
+    return make_readable(text, ctx.library.config.note.readable_wrap)
 
 
 def export_readable(ctx: ServiceContext, sel: PaperSelection) -> list[Path]:

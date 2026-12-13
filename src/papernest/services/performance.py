@@ -198,7 +198,9 @@ def plan_performance(ctx: ServiceContext, params: PerfParams) -> PerfPlan:
         ck = paper.citekey
         text = _read_text(lib, ck)
         if text is None or not text.strip():
-            skipped.append(PerfSkip(citekey=ck, reason="no_text", detail=f"缺少 text/{ck}.txt"))
+            # 只有题录的条目本来就没有全文：原因写"只有题录"（10e 第 7.3 节），仍用 no_text 这个码
+            detail = "只有题录" if paper.note_basis is not None else f"缺少 text/{ck}.txt"
+            skipped.append(PerfSkip(citekey=ck, reason="no_text", detail=detail))
             continue
         digest = task_input_hash(text[: cfg.max_fulltext_chars], P.PROMPT_VERSION, model)
         reason: TargetReason
