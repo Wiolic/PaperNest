@@ -54,6 +54,7 @@ def swap_library(request: Request, path: Path, *, force: bool) -> ServiceContext
 
 def get_ctx(request: Request) -> ServiceContext:
     ctx: ServiceContext = request.app.state.ctx
+    ctx.reload_vocab_if_changed()
     return ctx
 
 

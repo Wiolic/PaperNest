@@ -121,9 +121,13 @@ _log = logging.getLogger(__name__)
 class PaperNestServer(MCPServer):
     """SDK 自己产生的失败（未知工具、参数不符 schema）也按 {"error": {...}} 返回。"""
 
+    papernest_ctx: ServiceContext | None = None
+
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
+        if self.papernest_ctx is not None:
+            self.papernest_ctx.reload_vocab_if_changed()  # 同 REST：外部改了 vocab/ 要能看到
         try:
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError:
@@ -150,6 +154,7 @@ def build_server(ctx: ServiceContext, runner: JobRunner) -> MCPServer:
     server = PaperNestServer(
         name="papernest", instructions=INSTRUCTIONS, version=__version__, log_level="WARNING"
     )
+    server.papernest_ctx = ctx
     tools_read.register(server, ctx)
     tools_write.register(server, ctx, runner)
     tools_export.register(server, ctx)
