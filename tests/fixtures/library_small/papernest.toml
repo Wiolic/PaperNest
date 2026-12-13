@@ -1,5 +1,5 @@
 [library]
-format_version = 2
+format_version = 3
 name = "示例库"
 
 [llm]

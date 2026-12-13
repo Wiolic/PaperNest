@@ -275,13 +275,13 @@ def test_upgrade_runs_migrations_with_backup(
     def m3(lib: Library) -> None:
         calls.append(3)
 
-    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 4)
-    monkeypatch.setitem(library_mod.MIGRATIONS, 2, m2)
-    monkeypatch.setitem(library_mod.MIGRATIONS, 3, m3)
+    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 5)
+    monkeypatch.setitem(library_mod.MIGRATIONS, 3, m2)
+    monkeypatch.setitem(library_mod.MIGRATIONS, 4, m3)
     reopened = Library.open(small_lib_path)  # 打开时自动升级
     assert calls == [2, 3]
-    assert reopened.config.library.format_version == 4
-    assert Library.open(small_lib_path).config.library.format_version == 4
+    assert reopened.config.library.format_version == 5
+    assert Library.open(small_lib_path).config.library.format_version == 5
     assert calls == [2, 3]
     (backup,) = list((lib.state_dir / "backups").iterdir())
     assert len(list((backup / "notes").glob("*.md"))) == 12
@@ -289,7 +289,7 @@ def test_upgrade_runs_migrations_with_backup(
 
 
 def test_upgrade_missing_migration(small_lib_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 3)
+    monkeypatch.setattr(library_mod, "FORMAT_VERSION", 4)
     with pytest.raises(PaperNestError) as ei:
         Library.open(small_lib_path)
     assert ei.value.code == "not_supported"
@@ -297,13 +297,13 @@ def test_upgrade_missing_migration(small_lib_path: Path, monkeypatch: pytest.Mon
 
 def test_new_library_writes_current_format(tmp_path: Path) -> None:
     lib = Library.create(tmp_path / "l", "n")
-    assert library_mod.FORMAT_VERSION == 2
-    assert Library.open(lib.root).config.library.format_version == 2
+    assert library_mod.FORMAT_VERSION == 3
+    assert Library.open(lib.root).config.library.format_version == 3
 
 
-def test_open_format_3_too_new(tmp_path: Path) -> None:
+def test_open_format_4_too_new(tmp_path: Path) -> None:
     lib = Library.create(tmp_path / "l", "n")
-    lib.config.library.format_version = 3
+    lib.config.library.format_version = 4
     lib.save_config()
     with pytest.raises(PaperNestError) as ei:
         Library.open(lib.root)
@@ -342,7 +342,7 @@ def test_migrate_v1_to_v2_backfills_iso_abbr(small_lib_path: Path) -> None:
 
     toml = small_lib_path / "papernest.toml"
     toml.write_text(
-        toml.read_text(encoding="utf-8").replace("format_version = 2", "format_version = 1"),
+        toml.read_text(encoding="utf-8").replace("format_version = 3", "format_version = 1"),
         encoding="utf-8",
     )
     (small_lib_path / "vocab" / "journals.yaml").write_text(_V1_JOURNALS, encoding="utf-8")
@@ -354,8 +354,8 @@ def test_migrate_v1_to_v2_backfills_iso_abbr(small_lib_path: Path) -> None:
 
     lib = Library.open(small_lib_path)  # 打开时自动升级
 
-    assert lib.config.library.format_version == 2
-    assert "format_version = 2" in toml.read_text(encoding="utf-8")
+    assert lib.config.library.format_version == 3  # v1 → v2 → v3 一路升上来
+    assert "format_version = 3" in toml.read_text(encoding="utf-8")
     vocab = Vocab.load(small_lib_path / "vocab")
     by_name = {j.name: j for j in vocab.journals}
     assert by_name["Journal of the American Chemical Society"].iso_abbr == "J. Am. Chem. Soc."
@@ -374,6 +374,107 @@ def test_migrate_v1_to_v2_backfills_iso_abbr(small_lib_path: Path) -> None:
     # 迁移前的词表与配置原样备份
     assert (backups[0] / "vocab" / "journals.yaml").read_text(encoding="utf-8") == _V1_JOURNALS
     assert "format_version = 1" in (backups[0] / "papernest.toml").read_text(encoding="utf-8")
+
+
+def test_migrate_v2_to_v3_only_bumps_version(small_lib_path: Path) -> None:
+    """v3（10e）：新增可选键 note_basis；旧笔记缺键即全文笔记，字节不变，备份在。"""
+    import hashlib
+
+    toml = small_lib_path / "papernest.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace("format_version = 3", "format_version = 2"),
+        encoding="utf-8",
+    )
+
+    def digests() -> dict[str, str]:
+        return {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in (small_lib_path / "notes").glob("*.md")
+        }
+
+    notes_before = digests()
+    vocab_before = (small_lib_path / "vocab" / "journals.yaml").read_bytes()
+    assert notes_before
+
+    lib = Library.open(small_lib_path)  # 打开时自动升级
+
+    assert lib.config.library.format_version == 3
+    assert "format_version = 3" in toml.read_text(encoding="utf-8")
+    assert digests() == notes_before
+    assert (small_lib_path / "vocab" / "journals.yaml").read_bytes() == vocab_before
+    (backup,) = (small_lib_path / ".papernest" / "backups").iterdir()
+    assert len(list((backup / "notes").glob("*.md"))) == len(notes_before)
+    assert "format_version = 2" in (backup / "papernest.toml").read_text(encoding="utf-8")
+
+
+# ---- attach_main（10e 第 1.3 节） ----
+
+PDF_BYTES = b"%PDF-1.4\n% fake\n"
+
+
+def _bare_ck(lib: Library) -> str:
+    """样例库里一个没有主文件的 citekey。"""
+    for ck in lib.list_citekeys():
+        if lib.main_file(ck) is None:
+            return ck
+    ck = lib.list_citekeys()[0]
+    for p in lib.papers_dir.glob(f"{ck}.*"):
+        p.unlink()
+    return ck
+
+
+def test_attach_main_copies_outside_file(small_lib_path: Path, tmp_path: Path) -> None:
+    lib = Library.open(small_lib_path)
+    ck = _bare_ck(lib)
+    src = tmp_path / "x.pdf"
+    src.write_bytes(PDF_BYTES)
+    dest = lib.attach_main(ck, src, move=False)
+    assert dest == lib.papers_dir / f"{ck}.pdf" and dest.read_bytes() == PDF_BYTES
+    assert src.exists()  # 复制不删源
+    assert lib.main_file(ck) == dest
+    assert not list(lib.papers_dir.glob(".*.tmp"))
+
+
+def test_attach_main_move_from_inbox_deletes_source(small_lib_path: Path) -> None:
+    lib = Library.open(small_lib_path)
+    ck = _bare_ck(lib)
+    src = lib.root / "inbox" / "dl.pdf"
+    src.write_bytes(PDF_BYTES)
+    lib.attach_main(ck, src, move=True)
+    assert not src.exists() and (lib.papers_dir / f"{ck}.pdf").read_bytes() == PDF_BYTES
+
+
+def test_attach_main_move_outside_inbox_rejected(small_lib_path: Path, tmp_path: Path) -> None:
+    lib = Library.open(small_lib_path)
+    ck = _bare_ck(lib)
+    src = tmp_path / "x.pdf"
+    src.write_bytes(PDF_BYTES)
+    with pytest.raises(PaperNestError) as ei:
+        lib.attach_main(ck, src, move=True)
+    assert ei.value.code == "invalid_argument"
+    assert src.exists() and lib.main_file(ck) is None
+
+
+def test_attach_main_rejects_non_pdf_and_existing(small_lib_path: Path, tmp_path: Path) -> None:
+    lib = Library.open(small_lib_path)
+    ck = _bare_ck(lib)
+    txt = tmp_path / "x.txt"
+    txt.write_bytes(b"hi")
+    with pytest.raises(PaperNestError) as ei:
+        lib.attach_main(ck, txt, move=False)
+    assert ei.value.code == "invalid_argument"
+    src = tmp_path / "x.pdf"
+    src.write_bytes(PDF_BYTES)
+    lib.attach_main(ck, src, move=False)
+    with pytest.raises(PaperNestError) as ei:
+        lib.attach_main(ck, src, move=False)  # 已有主文件
+    assert ei.value.code == "file_exists"
+    # 已有非 pdf 主文件也算
+    ck2 = next(c for c in lib.list_citekeys() if lib.main_file(c) is None)
+    (lib.papers_dir / f"{ck2}.html").write_text("<p>x</p>", encoding="utf-8")
+    with pytest.raises(PaperNestError) as ei:
+        lib.attach_main(ck2, src, move=False)
+    assert ei.value.code == "file_exists"
 
 
 # ---- commit_files ----

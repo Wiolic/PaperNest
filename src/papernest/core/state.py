@@ -24,7 +24,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import Library
 from papernest.core.models import normalize_doi
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8  # 8：枚举纯增量（attached、meta_check、fulltext_rewrite；10e）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -108,6 +108,7 @@ LedgerOutcome = Literal[
     "error",
     "pending_review",
     "in_progress",
+    "attached",  # 这个文件被挂到已有条目上（citekey 为目标）
 ]
 ReviewKind = Literal[
     "duplicate",
@@ -116,6 +117,8 @@ ReviewKind = Literal[
     "metadata_missing",
     "non_journal",
     "needs_ocr",
+    "meta_check",
+    "fulltext_rewrite",
 ]
 TaskName = Literal["performance", "regenerate"]
 TaskOutcome = Literal["done", "empty", "error"]

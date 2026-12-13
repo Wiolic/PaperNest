@@ -34,7 +34,7 @@ from papernest.core.models import (
 from papernest.core.note_io import read_note, research_note_text
 from papernest.core.vocab import Vocab
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6  # 6：papers 加 note_basis（10e）
 
 _SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -43,7 +43,8 @@ CREATE TABLE papers(
   url TEXT, accessed TEXT, volume TEXT, issue TEXT, pages TEXT, entry_type TEXT, type TEXT,
   methods TEXT, system TEXT,
   status TEXT, rating INT, added TEXT, has_pdf INT, si_count INT, is_top_journal INT,
-  note_size INT, note_mtime REAL, note_hash TEXT, has_research_note INT DEFAULT 0);
+  note_size INT, note_mtime REAL, note_hash TEXT, has_research_note INT DEFAULT 0,
+  note_basis TEXT);
 CREATE INDEX papers_doi ON papers(doi);
 CREATE INDEX papers_year ON papers(year);
 CREATE INDEX papers_journal ON papers(journal_norm);
@@ -153,6 +154,7 @@ class PaperRow(_Model):
     si_count: int
     is_top_journal: bool
     has_research_note: bool = False
+    note_basis: Literal["abstract", "metadata"] | None = None  # None = 全文笔记
 
 
 SortKey = Literal["added_desc", "year_desc", "title", "relevance"]
@@ -171,6 +173,8 @@ class SearchQuery(_Model):
     status: list[Status] = Field(default_factory=list)
     has_pdf: bool | None = None  # 主文件是 PDF；网页条目（主文件 html）不算
     has_research_note: bool | None = None
+    # 笔记来历；fulltext 匹配 NULL（全文笔记）
+    note_basis: list[Literal["fulltext", "abstract", "metadata"]] | None = None
     min_rating: int | None = Field(default=None, ge=1, le=5)
     sort: SortKey = "added_desc"
     offset: int = Field(default=0, ge=0)
@@ -446,14 +450,14 @@ class Index:
         ck = p.citekey
         journal_norm = vocab.journal_key(p.journal) if p.journal else None
         cur = tx.execute(
-            "INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO papers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ck, p.title, p.year, p.journal, journal_norm, p.doi, p.url,
                 p.accessed.isoformat() if p.accessed else None, p.volume, p.issue, p.pages,
                 p.entry_type.value, p.type.value if p.type else None, p.methods, p.system,
                 p.status.value, p.rating, p.added.isoformat(timespec="seconds"),
                 0, 0, int(vocab.is_top_journal(p.journal)), size, mtime, digest,
-                int(bool(research_note_text(note).strip())),
+                int(bool(research_note_text(note).strip())), p.note_basis,
             ),
         )  # fmt: skip
         rowid = cur.lastrowid
@@ -621,6 +625,7 @@ class Index:
                     has_pdf=bool(r["has_pdf"]), si_count=r["si_count"],
                     is_top_journal=bool(r["is_top_journal"]),
                     has_research_note=bool(r["has_research_note"]),
+                    note_basis=r["note_basis"],
                 )
             )  # fmt: skip
         return out
@@ -708,6 +713,16 @@ class Index:
         if query.has_research_note is not None:
             params["hrn"] = int(query.has_research_note)
             where.append("p.has_research_note = :hrn")
+        if query.note_basis:
+            wanted = set(query.note_basis)
+            vals = sorted(wanted - {"fulltext"})
+            parts = []
+            for i, b in enumerate(vals):
+                params[f"nb{i}"] = b
+                parts.append(f"p.note_basis = :nb{i}")
+            if "fulltext" in wanted:
+                parts.append("p.note_basis IS NULL")
+            where.append("(" + " OR ".join(parts) + ")")
         if query.min_rating is not None:
             params["mr"] = query.min_rating
             where.append("p.rating >= :mr")

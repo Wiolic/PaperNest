@@ -168,6 +168,14 @@ class Paper(_Model):
     related: list[str]
     si_files: list[str]
     added: datetime
+    # 可选键（v3）：笔记的来历；缺省 None = 全文笔记，只在非空时写出
+    note_basis: Literal["abstract", "metadata"] | None = None
+
+    @field_validator("note_basis", mode="before")
+    @classmethod
+    def _note_basis(cls, v: Any) -> Any:
+        # 读入时 "fulltext" 等同缺省（写回时不写出）
+        return None if v == "fulltext" else v
 
     @model_validator(mode="before")
     @classmethod
@@ -228,6 +236,12 @@ class Paper(_Model):
         if v.tzinfo is not None:
             v = v.astimezone().replace(tzinfo=None)
         return v.replace(microsecond=0)
+
+
+# 保留小节标题（DATA_MODEL 3.1；10e 第 1.2 节）：按"未知小节"读写，代码特殊对待
+RESEARCH_NOTE_HEADING = "研究笔记"
+ABSTRACT_HEADING = "摘要"
+RESERVED_HEADINGS: frozenset[str] = frozenset({RESEARCH_NOTE_HEADING, ABSTRACT_HEADING})
 
 
 class SectionCfg(_Model):
@@ -401,6 +415,15 @@ class NoteCfg(_Model):
     readable_wrap: int = 60
     sections: list[SectionCfg] = Field(default_factory=_default_sections)
 
+    @field_validator("sections")
+    @classmethod
+    def _no_reserved_headings(cls, v: list[SectionCfg]) -> list[SectionCfg]:
+        # 保留小节由代码特殊对待，不允许配置占用（10e 第 1.2 节）
+        for s in v:
+            if s.heading in RESERVED_HEADINGS:
+                raise ValueError(f"小节标题不能用保留标题“{s.heading}”")
+        return v
+
 
 class NetworkCfg(_Model):
     contact_email: str = ""
@@ -454,11 +477,19 @@ class LibraryConfig(_Model):
 
 class ServeCfg(_Model):
     port: int = Field(default=8765, ge=1, le=65535)
-    open_browser: bool = True
 
 
 class UserConfig(_Model):
     """用户级配置（不属于任何一个库，不含密钥）。"""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_keys(cls, data: Any) -> Any:
+        # 网页前端退役后 serve.open_browser 已无意义：旧文件里的静默丢弃（10e 第 10 节）
+        if isinstance(data, dict) and isinstance(data.get("serve"), dict):
+            serve = {k: v for k, v in data["serve"].items() if k != "open_browser"}
+            return {**data, "serve": serve}
+        return data
 
     default_library: str | None = None
     recent_libraries: list[str] = Field(default_factory=list, max_length=10)

@@ -27,7 +27,7 @@ from papernest.core.models import CITEKEY_RE, PERFORMANCE_COLUMNS, LibraryConfig
 
 _log = logging.getLogger(__name__)
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 CONFIG_NAME = "papernest.toml"
 
 
@@ -52,8 +52,15 @@ def migrate_v1_to_v2(library: Library) -> None:
         vocab.save()
 
 
+def migrate_v2_to_v3(library: Library) -> None:
+    """v3：新增可选键 note_basis 与保留小节"摘要"；缺键即全文笔记，笔记与词表都不动。"""
+
+
 # 登记 v→v+1 的迁移函数（DATA_MODEL 第 10 节）
-MIGRATIONS: dict[int, Callable[[Library], None]] = {1: migrate_v1_to_v2}
+MIGRATIONS: dict[int, Callable[[Library], None]] = {
+    1: migrate_v1_to_v2,
+    2: migrate_v2_to_v3,
+}
 
 _DIRS = (
     "notes",
@@ -455,6 +462,52 @@ class Library:
 
     def atomic_write(self, path: Path, data: str | bytes) -> None:
         atomic_write(path, data)
+
+    def attach_main(self, citekey: str, src: Path, *, move: bool) -> Path:
+        """把一份 PDF 挂成 papers/<ck>.pdf（10e 第 1.3 节）。
+
+        该条目已有任何主文件（含非 pdf）或目标已存在 → FILE_EXISTS。`move=True` 只许源在库的
+        inbox/ 内（成功后删源），否则 INVALID_ARGUMENT；库外文件一律复制。
+        """
+        self._check_citekey(citekey)
+        src = Path(src)
+        if src.suffix.lower() != ".pdf":
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "只能挂 PDF 文件。", {"path": str(src)}
+            )
+        if not src.is_file():
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, f"找不到文件：{src}", {"path": str(src)}
+            )
+        if move:
+            inbox = (self.root / "inbox").resolve()
+            if not src.resolve().is_relative_to(inbox):
+                raise PaperNestError(
+                    ErrorCode.INVALID_ARGUMENT,
+                    "只有收件箱里的文件才能移动挂入。",
+                    {"path": str(src)},
+                )
+        dest = self.papers_dir / f"{citekey}.pdf"
+        with self.write_lock():
+            existing = self.main_file(citekey)
+            if existing is not None or dest.exists():
+                raise PaperNestError(
+                    ErrorCode.FILE_EXISTS,
+                    f"{citekey} 已有主文件：{(existing or dest).name}",
+                    {"citekey": citekey, "path": str(existing or dest)},
+                )
+            self.papers_dir.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f".{dest.name}.tmp")
+            try:
+                shutil.copyfile(src, tmp)
+                _replace_with_retry(tmp, dest)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+                raise
+            if move:
+                src.unlink()
+        return dest
 
     def commit_files(
         self, items: Sequence[tuple[Path, bytes | Path] | CommitItem], operation: str

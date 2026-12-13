@@ -14,7 +14,27 @@ from pydantic import ValidationError
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.library import atomic_write
-from papernest.core.models import Note, Paper, Section, SectionCfg
+from papernest.core.models import (
+    ABSTRACT_HEADING,
+    RESEARCH_NOTE_HEADING,
+    Note,
+    Paper,
+    Section,
+    SectionCfg,
+)
+
+__all__ = [
+    "ABSTRACT_HEADING",
+    "RESEARCH_NOTE_HEADING",
+    "abstract_text",
+    "dump_note",
+    "order_new_sections",
+    "parse_note",
+    "read_note",
+    "research_note_text",
+    "with_research_note",
+    "write_note",
+]
 
 _RISKY_CHARS = set(':,#[]{}"')
 _RISKY_FIRST = set("-?:,[]{}#&*!|>'\"%@`")
@@ -22,7 +42,31 @@ _ESCAPE_EXTRA = {"\x7f": "\\u007f", "\x85": "\\u0085", " ": "\\u2028", " ": 
 
 
 # 研究笔记：用户所有的保留小节（DATA_MODEL 3.1），LLM 流程一律不写
-RESEARCH_NOTE_HEADING = "研究笔记"
+# 摘要：题录带来的原文摘要，只有题录入库写（10e 第 1.2 节）；标题常量在 core.models
+def abstract_text(note: Note) -> str:
+    """保留小节"摘要"的正文；没有返回空串。"""
+    for s in note.sections:
+        if s.id is None and s.heading == ABSTRACT_HEADING:
+            return s.content
+    return ""
+
+
+def order_new_sections(sections: list[Section]) -> list[Section]:
+    """新建笔记用：配置小节 → 其他未知小节 → 摘要 → 研究笔记（稳定排序，其余相对顺序不变）。
+
+    已有笔记读写不调用它：位置不对不纠正。
+    """
+
+    def rank(s: Section) -> int:
+        if s.id is None and s.heading == RESEARCH_NOTE_HEADING:
+            return 3
+        if s.id is None and s.heading == ABSTRACT_HEADING:
+            return 2
+        if s.id is None and s.heading != "":
+            return 1
+        return 0  # 配置小节与前置内容
+
+    return sorted(sections, key=rank)
 
 
 def research_note_text(note: Note) -> str:
@@ -42,7 +86,7 @@ def with_research_note(note: Note, text: str) -> Note:
 
 
 # 可选键：为 null 时不写出（DATA_MODEL 3.2）
-_OPTIONAL_KEYS = frozenset({"url", "accessed"})
+_OPTIONAL_KEYS = frozenset({"url", "accessed", "note_basis"})
 
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
