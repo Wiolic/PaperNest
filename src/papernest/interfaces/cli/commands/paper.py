@@ -195,7 +195,8 @@ def paper_enrich(
             plan = enrich_service.plan_enrich(
                 sc, None if all_ else citekeys, find_doi=find_doi, overwrite=overwrite, job=job
             )
-            result = enrich_service.apply_enrich(sc, plan) if apply and plan.changes else None
+            do_apply = apply and bool(plan.changes or plan.journal_abbrs)
+            result = enrich_service.apply_enrich(sc, plan) if do_apply else None
 
             def render() -> str:
                 lines = [f"可补齐 {len(plan.changes)} 篇，跳过 {len(plan.skipped)} 篇"]
@@ -204,10 +205,15 @@ def paper_enrich(
                     lines.append(f"  {c.citekey}  {items}")
                 for sk in plan.skipped:
                     lines.append(f"  [跳过] {sk.citekey}：{sk.reason} {sk.detail}".rstrip())
+                if plan.journal_abbrs:
+                    lines.append(f"将回填 {len(plan.journal_abbrs)} 个期刊缩写")
+                    lines += [f"  {a.journal} → {a.iso_abbr}" for a in plan.journal_abbrs]
                 if result is not None:
+                    if plan.journal_abbrs:
+                        lines.append(f"已回填 {len(result.journal_abbrs)} 个期刊缩写")
                     lines.append(f"已写入 {len(result.written)} 篇，失败 {len(result.failed)} 篇")
                     lines += [f"  [失败] {f.citekey}：{f.detail}" for f in result.failed]
-                elif plan.changes:
+                elif plan.changes or plan.journal_abbrs:
                     lines.append("（预览；加 --apply 写入）")
                 return "\n".join(lines)
 

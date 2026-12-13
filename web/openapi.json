@@ -2148,6 +2148,14 @@
             "title": "Changes",
             "type": "array"
           },
+          "journal_abbrs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JournalAbbrFill"
+            },
+            "title": "Journal Abbrs",
+            "type": "array"
+          },
           "skipped": {
             "items": {
               "$ref": "#/components/schemas/EnrichSkip"
@@ -2208,6 +2216,14 @@
               "$ref": "#/components/schemas/EnrichSkip"
             },
             "title": "Failed",
+            "type": "array"
+          },
+          "journal_abbrs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JournalAbbrFill"
+            },
+            "title": "Journal Abbrs",
             "type": "array"
           },
           "written": {
@@ -3246,6 +3262,26 @@
           "created_at"
         ],
         "title": "JobView",
+        "type": "object"
+      },
+      "JournalAbbrFill": {
+        "additionalProperties": false,
+        "description": "期刊缩写回填：journals.yaml 里该期刊条目的 iso_abbr 为空，Crossref 给了缩写。",
+        "properties": {
+          "iso_abbr": {
+            "title": "Iso Abbr",
+            "type": "string"
+          },
+          "journal": {
+            "title": "Journal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal",
+          "iso_abbr"
+        ],
+        "title": "JournalAbbrFill",
         "type": "object"
       },
       "JournalAbbrRequest": {

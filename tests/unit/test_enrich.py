@@ -179,3 +179,142 @@ def test_apply_skips_when_edited_meanwhile(ctx: ServiceContext) -> None:
     assert res.written == [] and res.failed[0].citekey == SOLID
     assert res.failed[0].reason == "changed"
     assert note_of(ctx, SOLID).paper.volume == "88" and note_of(ctx, SOLID).paper.pages is None
+
+
+# ---- 期刊缩写回填 ----
+
+COPPER = "2022-AdvMater-Copper-Silver-Interface"
+SOLID_DOI = "10.1000/fix.0009"
+COPPER_DOI = "10.1000/fix.0003"
+SOLID_TITLE = "Solid-state battery interfaces"
+COPPER_TITLE = "Copper-silver interface engineering"
+
+
+def _journal_name(ctx: ServiceContext, ck: str) -> str:
+    j = note_of(ctx, ck).paper.journal
+    assert j
+    return j
+
+
+def _entry(ctx: ServiceContext, ck: str):  # type: ignore[no-untyped-def]
+    e = ctx.vocab.journal(_journal_name(ctx, ck))
+    assert e is not None
+    return e
+
+
+def test_journal_abbr_planned_and_applied(ctx: ServiceContext) -> None:
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short="Nat. Energy")
+    plan = plan_enrich(ctx, [SOLID])
+    entry = _entry(ctx, SOLID)
+    assert [(a.journal, a.iso_abbr) for a in plan.journal_abbrs] == [(entry.name, "Nat. Energy")]
+    res = apply_enrich(ctx, plan)
+    assert [a.iso_abbr for a in res.journal_abbrs] == ["Nat. Energy"]
+    assert ctx.vocab.journal(entry.name).iso_abbr == "Nat. Energy"  # type: ignore[union-attr]
+    # 已落盘：重新加载词表能读到
+    from papernest.core.vocab import Vocab
+
+    reloaded = Vocab.load(ctx.library.root / "vocab")
+    assert reloaded.journal(entry.name).iso_abbr == "Nat. Energy"  # type: ignore[union-attr]
+
+
+def test_journal_abbr_planned_even_when_nothing_else_to_fill(ctx: ServiceContext) -> None:
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, journal_short="Nat. Energy")
+    plan = plan_enrich(ctx, [SOLID])
+    assert plan.changes == [] and len(plan.journal_abbrs) == 1
+    res = apply_enrich(ctx, plan)
+    assert len(res.journal_abbrs) == 1
+
+
+def test_existing_iso_abbr_not_overwritten(ctx: ServiceContext) -> None:
+    _entry(ctx, SOLID).iso_abbr = "Mine"
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short="Nat. Energy")
+    plan = plan_enrich(ctx, [SOLID])
+    assert plan.journal_abbrs == []
+    # 计划生成后词表才被填上：apply 也不覆盖
+    _entry(ctx, SOLID).iso_abbr = None
+    plan = plan_enrich(ctx, [SOLID])
+    _entry(ctx, SOLID).iso_abbr = "Mine"
+    res = apply_enrich(ctx, plan)
+    assert res.journal_abbrs == [] and _entry(ctx, SOLID).iso_abbr == "Mine"
+
+
+def test_journal_without_entry_not_created(ctx: ServiceContext) -> None:
+    name = _entry(ctx, SOLID).name
+    ctx.vocab.journals = [j for j in ctx.vocab.journals if j.name != name]
+    ctx.vocab._reindex()  # type: ignore[reportPrivateUsage]
+    n = len(ctx.vocab.journals)
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short="Nat. Energy")
+    plan = plan_enrich(ctx, [SOLID])
+    assert plan.journal_abbrs == []
+    apply_enrich(ctx, plan)
+    assert len(ctx.vocab.journals) == n
+
+
+def test_short_equal_to_full_name_not_filled(ctx: ServiceContext) -> None:
+    name = _entry(ctx, SOLID).name
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short=name.upper())
+    assert plan_enrich(ctx, [SOLID]).journal_abbrs == []
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short=" ")
+    assert plan_enrich(ctx, [SOLID]).journal_abbrs == []
+
+
+def test_same_journal_recorded_once_majority_wins(ctx: ServiceContext) -> None:
+    # 把两篇的期刊都指到同一词表条目：用别名查找，造出同刊多篇
+    a, b = _entry(ctx, SOLID), _entry(ctx, COPPER)
+    a.aliases.append(_journal_name(ctx, COPPER))
+    ctx.vocab._reindex()  # type: ignore[reportPrivateUsage]
+    assert ctx.vocab.journal(_journal_name(ctx, COPPER)) is a and a is not b
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, journal_short="X. A")
+    fake(ctx).by[COPPER_DOI] = work(COPPER_TITLE, COPPER_DOI, journal_short="X. B")
+    plan = plan_enrich(ctx, [SOLID, COPPER])
+    assert [(x.journal, x.iso_abbr) for x in plan.journal_abbrs] == [
+        (a.name, "X. A")
+    ]  # 平局取第一次
+    pull = plan_enrich(ctx, [SOLID, COPPER, SOLID])
+    assert pull.journal_abbrs[0].iso_abbr == "X. A"
+    fake(ctx).by[COPPER_DOI] = work(COPPER_TITLE, COPPER_DOI, journal_short="X. B")
+    plan3 = plan_enrich(ctx, [COPPER, SOLID, COPPER])
+    assert plan3.journal_abbrs[0].iso_abbr == "X. B"  # 多数
+
+
+def test_non_iso_short_titles_rejected(ctx: ServiceContext) -> None:
+    # 真实验收：Wiley 的 short-container-title 不是 ISO 4 缩写
+    for bad in ("Adv Funct Materials", "Angew Chem Int Ed"):
+        fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short=bad)
+        assert plan_enrich(ctx, [SOLID]).journal_abbrs == []
+
+
+def test_looks_like_iso_abbr() -> None:
+    from papernest.services.enrich import looks_like_iso_abbr
+
+    assert looks_like_iso_abbr("ACS Catal.", "ACS Catalysis")
+    assert looks_like_iso_abbr("2D Mater.", "2D Materials")
+    assert not looks_like_iso_abbr("Angew Chem Int Ed", "Angewandte Chemie International Edition")
+    assert not looks_like_iso_abbr("Advanced Energy Materials", "Adv. Energy Mater.")
+    assert not looks_like_iso_abbr("", "X")
+
+
+def test_add_iso_periods() -> None:
+    from papernest.services.enrich import add_iso_periods
+
+    assert add_iso_periods("Nat Catal", "Nature Catalysis") == "Nat. Catal."
+    assert (
+        add_iso_periods("Angew Chem Int Ed", "Angewandte Chemie International Edition")
+        == "Angew. Chem. Int. Ed."
+    )
+    assert add_iso_periods("Sci Rep", "Scientific Reports") == "Sci. Rep."
+    assert add_iso_periods("Nature Chem", "Nature Chemistry") == "Nature Chem."
+    assert add_iso_periods("ACS Catal.", "ACS Catalysis") == "ACS Catal."  # 已有句点不动
+    # Wiley 截断：长词原样未缩 → 原样返回（随后被拒）
+    assert add_iso_periods("Adv Funct Materials", "Advanced Functional Materials") == (
+        "Adv Funct Materials"
+    )
+    assert add_iso_periods(
+        "Intl J of Energy Research", "International Journal of Energy Research"
+    ) == ("Intl J of Energy Research")
+
+
+def test_periodless_crossref_short_gets_periods(ctx: ServiceContext) -> None:
+    fake(ctx).by[SOLID_DOI] = work(SOLID_TITLE, SOLID_DOI, volume="7", journal_short="Nat Energy")
+    abbrs = plan_enrich(ctx, [SOLID]).journal_abbrs
+    assert [a.iso_abbr for a in abbrs] == ["Nat. Energy"]

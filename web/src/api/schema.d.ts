@@ -2573,6 +2573,11 @@ export interface components {
         EnrichPlan: {
             /** Changes */
             changes: components["schemas"]["EnrichChange"][];
+            /**
+             * Journal Abbrs
+             * @default []
+             */
+            journal_abbrs: components["schemas"]["JournalAbbrFill"][];
             /** Skipped */
             skipped: components["schemas"]["EnrichSkip"][];
         };
@@ -2603,6 +2608,11 @@ export interface components {
         EnrichResult: {
             /** Failed */
             failed: components["schemas"]["EnrichSkip"][];
+            /**
+             * Journal Abbrs
+             * @default []
+             */
+            journal_abbrs: components["schemas"]["JournalAbbrFill"][];
             /** Written */
             written: string[];
         };
@@ -2996,6 +3006,16 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+        };
+        /**
+         * JournalAbbrFill
+         * @description 期刊缩写回填：journals.yaml 里该期刊条目的 iso_abbr 为空，Crossref 给了缩写。
+         */
+        JournalAbbrFill: {
+            /** Iso Abbr */
+            iso_abbr: string;
+            /** Journal */
+            journal: string;
         };
         /** JournalAbbrRequest */
         JournalAbbrRequest: {
