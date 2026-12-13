@@ -27,6 +27,7 @@ from papernest.interfaces.cli.commands.ingest import _finish, _job_json, _render
 from papernest.services import acquire as svc
 from papernest.services import acquire_assist as assist_svc
 from papernest.services import acquire_extension as ext_svc
+from papernest.services import acquire_wanted as wanted_svc
 from papernest.services.ingest import IngestParams, IngestReport
 from papernest.services.jobs import run_foreground
 
@@ -110,14 +111,30 @@ def acquire_add(
         list[str] | None, typer.Option("--doi", help="DOI（可多次，或空格分隔）")
     ] = None,
     field: Annotated[str | None, typer.Option("--field", help="贴 DOI 时记下所属领域")] = None,
+    citekey: Annotated[
+        str | None,
+        typer.Option(
+            "--citekey", help="为库内没有 PDF 的条目找 PDF（下好后自动挂回，不能与其他来源同用）"
+        ),
+    ] = None,
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """把查新候选（--run + --key）或一批 DOI（--doi）加进待下载清单。"""
+    """把查新候选（--run + --key）、一批 DOI（--doi）或库内条目（--citekey）加进待下载清单。"""
     with _guard(as_json):
+        if citekey:
+            if doi or run or key:
+                raise PaperNestError(
+                    ErrorCode.INVALID_ARGUMENT, "--citekey 不能与 --run、--key、--doi 同用"
+                )
+            with _context(ctx, library) as sc:
+                res = wanted_svc.wanted_for_paper(sc, citekey)
+            _emit(res, as_json, lambda: "\n".join(add_lines(res)))
+            return
         if bool(doi) == bool(run or key):
             raise PaperNestError(
-                ErrorCode.INVALID_ARGUMENT, "请二选一：`--run R --key K …` 或 `--doi D …`"
+                ErrorCode.INVALID_ARGUMENT,
+                "请三选一：`--run R --key K …`、`--doi D …` 或 `--citekey CK`",
             )
         if doi:
             with _context(ctx, library, "online") as sc:

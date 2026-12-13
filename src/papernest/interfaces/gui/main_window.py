@@ -76,6 +76,7 @@ class MainWindow(DottedBackground):
         library = self.pages["library"]
         assert isinstance(library, LibraryPage)
         library.navigate.connect(self.navigate_to)
+        library.open_review.connect(self.open_review_in_inbox)
         library.library_count.connect(
             lambda n: self.sidebar.brand.set_library(session.library_name, n)
         )
@@ -208,11 +209,24 @@ class MainWindow(DottedBackground):
         assert isinstance(counts, inbox_feed.InboxCounts)
         self.sidebar.nav["inbox"].set_dot(counts.total > 0)
 
+    def _open_from_jobs(self, citekey: str) -> None:
+        self.open_paper(citekey)
+        if self._jobs_dialog is not None:
+            self._jobs_dialog.hide()
+
+    def open_review_in_inbox(self, review_id: str) -> None:
+        """文献页"按全文重写笔记"：切到收件页并选中那条 fulltext_rewrite 审核。"""
+        self.show_page("inbox")
+        inbox = self.pages["inbox"]
+        assert isinstance(inbox, InboxPage)
+        inbox.select_review(review_id)
+
     def open_jobs_dialog(self) -> None:
         if self.session is None:
             return
         if self._jobs_dialog is None:
             self._jobs_dialog = JobsDialog(self.session, self.bridge, self)
+            self._jobs_dialog.open_paper.connect(self._open_from_jobs)
         self._jobs_dialog.show()
         self._jobs_dialog.raise_()
         self._jobs_dialog.activateWindow()

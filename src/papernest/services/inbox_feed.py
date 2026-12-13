@@ -56,8 +56,10 @@ class InboxCounts(BaseModel):
 def _review_title(payload: dict[str, Any]) -> str:
     resolved = payload.get("resolved") or {}
     source = payload.get("source") or {}
+    candidate = payload.get("candidate") or {}  # meta_check：来源题录
     for cand in (
         resolved.get("title"),
+        candidate.get("title") if isinstance(candidate, dict) else None,
         payload.get("title"),
         source.get("original_name"),
         payload.get("message"),

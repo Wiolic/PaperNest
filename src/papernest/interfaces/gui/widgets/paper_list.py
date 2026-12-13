@@ -57,7 +57,22 @@ from papernest.interfaces.gui.widgets.chips import (
     paint_tags,
     stars_width,
 )
+from papernest.interfaces.gui.widgets.inbox_list import BadgeStyle, badge_width, paint_badge
 from papernest.interfaces.gui.widgets.text import draw_centered_text, text_width
+
+# 只有题录的条目：标题前的灰色小标（规格 10e 第 8 节；abstract 与 metadata 同一个标）
+BASIS_TAG = "题录"
+BASIS_STYLE = BadgeStyle("#EFECE4", "#6B6A63")
+BASIS_GAP = 6
+
+
+def paint_basis_tag(p: QPainter, x: float, top: float, height: float) -> float:
+    """在 (x, 行顶) 画"题录"小标，竖向在 height 内居中；返回标题文字该从哪里开始。"""
+    w = badge_width(BASIS_TAG)
+    y = math.floor(top + (height - 20) / 2)
+    paint_badge(p, QRectF(x, y, w, 20), BASIS_TAG, BASIS_STYLE)
+    return x + w + BASIS_GAP
+
 
 ROW_ROLE = Qt.ItemDataRole.UserRole + 1
 _Index = QModelIndex | QPersistentModelIndex
@@ -472,9 +487,12 @@ class FullRowDelegate(QStyledItemDelegate):
 
     def _paint_title(self, p: QPainter, cell: QRectF, row: RowData) -> None:
         top = math.floor(cell.top()) + 9
+        left = cell.left()
+        if row.note_basis:
+            left = paint_basis_tag(p, left, top, 20)
         draw_centered_text(
             p,
-            QRectF(cell.left(), top, cell.width(), 20),
+            QRectF(left, top, cell.right() - left, 20),
             row.title,
             title_font(row.title),
             theme.INK,
@@ -578,9 +596,12 @@ class CompactDelegate(QStyledItemDelegate):
         top = math.floor(inner.top())
         stars_w = stars_width(10.5, 0.5) if row.rating else 0
         right_col = stars_w + 12 if row.rating else 0
+        left = inner.left()
+        if row.note_basis:
+            left = paint_basis_tag(p, left, top, COMPACT_TITLE_H)
         draw_centered_text(
             p,
-            QRectF(inner.left(), top, inner.width() - right_col, COMPACT_TITLE_H),
+            QRectF(left, top, inner.right() - right_col - left, COMPACT_TITLE_H),
             row.title,
             title_font(row.title),
             theme.INK,

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel
@@ -14,6 +15,7 @@ from papernest.interfaces.api.schemas import JobAccepted
 from papernest.interfaces.shared import DiscoveryExportPaths, export_paths
 from papernest.services import discovery as svc
 from papernest.services.discovery import DiscoverParams, DiscoverPlan, FieldInfo, WatermarkPlan
+from papernest.services.discovery_export import export_refs
 
 router = APIRouter(tags=["discovery"])
 
@@ -69,6 +71,31 @@ def list_hits(
 @router.post("/discovery/runs/{run_id}/export", response_model=DiscoveryExportPaths)
 def export_run(run_id: str, ctx: CtxDep) -> DiscoveryExportPaths:
     return export_paths(ctx, svc.export_run(ctx, run_id))
+
+
+class ExportRefsBody(BaseModel):
+    format: Literal["ris", "bibtex"]
+    keys: list[str] | None = None  # 缺省 = 整次运行
+
+
+class ExportRefsResult(BaseModel):
+    run_id: str
+    format: Literal["ris", "bibtex"]
+    path: str  # 相对库根，正斜杠
+    url: str  # GET /api/v1/exports/... 可下载
+
+
+@router.post("/discovery/runs/{run_id}/export-refs", response_model=ExportRefsResult)
+def export_run_refs(run_id: str, body: ExportRefsBody, ctx: CtxDep) -> ExportRefsResult:
+    """把候选导出成 RIS/BibTeX（含摘要），给 Zotero/EndNote 读入。"""
+    path = export_refs(ctx, run_id, body.format, body.keys)
+    rel = path.resolve().relative_to(ctx.library.root.resolve()).as_posix()
+    return ExportRefsResult(
+        run_id=run_id,
+        format=body.format,
+        path=rel,
+        url="/api/v1/exports/" + quote(rel.removeprefix("exports/")),
+    )
 
 
 @router.get("/discovery/watermarks", response_model=list[Watermark])

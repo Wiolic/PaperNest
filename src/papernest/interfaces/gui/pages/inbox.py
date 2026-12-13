@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QMenu,
+    QMessageBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -31,10 +32,12 @@ from PySide6.QtWidgets import (
 
 from papernest.core.errors import PaperNestError
 from papernest.core.state import DiscoveryHit, JobRecord
-from papernest.interfaces.gui import theme
+from papernest.interfaces.gui import meta_data, theme
 from papernest.interfaces.gui.dialogs.discover import DiscoverDialog, RunsDialog
+from papernest.interfaces.gui.dialogs.meta_import import DoiAddChoice, MetaImportDialog
 from papernest.interfaces.gui.dialogs.tags import PlanDialog, menu_stylesheet
 from papernest.interfaces.gui.inbox_data import (
+    DIRECT_DECISIONS,
     KIND_LABEL,
     ErrorView,
     InboxRow,
@@ -72,7 +75,16 @@ from papernest.interfaces.gui.widgets.inbox_list import (
 )
 from papernest.interfaces.gui.widgets.paper_list import EmptyState, SkeletonRows
 from papernest.interfaces.gui.worker import run_in_thread
-from papernest.services import acquire, acquire_wanted, discovery, inbox_errors, review, triage
+from papernest.services import (
+    acquire,
+    acquire_wanted,
+    discovery,
+    discovery_export,
+    inbox_errors,
+    ingest_meta,
+    review,
+    triage,
+)
 from papernest.services.acquire import AcquireParams, AcquirePlan
 from papernest.services.acquire_assist import AssistParams, AssistPlan, plan_assist
 from papernest.services.discovery import DiscoverParams
@@ -132,6 +144,7 @@ class InboxPage(PaperDetailPage):
         self.loading = False
         self.error: str | None = None
         self.busy = False
+        self.doi_choice: DoiAddChoice | None = None
         self._gen = 0
         self._detail_gen = 0
         self.assist_live: dict[str, Any] | None = None
@@ -231,9 +244,10 @@ class InboxPage(PaperDetailPage):
         # ---- 信号与快捷键 ----
         self.list.current_row_changed.connect(self._row_changed)
         self.list.selection_changed.connect(self._selection_changed)
-        self.add_bar.files_dropped.connect(self.add_files)
+        self.add_bar.files_dropped.connect(self.dropped_files)
         self.add_bar.text_dropped.connect(self.add_text)
         self.add_bar.choose_clicked.connect(self.choose_and_add)
+        self.add_bar.refs_clicked.connect(self.choose_and_import_refs)
         self._shortcut(Qt.Key.Key_Return, lambda: self.act("enter"))
         self._shortcut(Qt.Key.Key_Enter, lambda: self.act("enter"))
         self._shortcut(Qt.Key.Key_S, lambda: self.act("later"))
@@ -280,6 +294,12 @@ class InboxPage(PaperDetailPage):
         menu.addAction("新查新…").triggered.connect(self.new_discover)
         menu.addAction("运行历史…").triggered.connect(self.show_runs)
         menu.addAction("导出最近一次（xlsx）…").triggered.connect(self.export_latest)
+        menu.addAction("导出最近一次（RIS）…").triggered.connect(
+            lambda: self.export_latest_refs("ris")
+        )
+        menu.addAction("导出最近一次（BibTeX）…").triggered.connect(
+            lambda: self.export_latest_refs("bibtex")
+        )
         return menu
 
     def set_category(self, key: str) -> None:
@@ -547,7 +567,7 @@ class InboxPage(PaperDetailPage):
         if key == "enter":
             key = {
                 "new": "approve",
-                "review": "submit",
+                "review": self.review_panel.primary,
                 "hit": "want",
                 "want": "assist",
                 "error": "retry",
@@ -559,6 +579,13 @@ class InboxPage(PaperDetailPage):
         handler = getattr(self, f"_{row.kind}_{key}", None)
         if handler is not None:
             handler(row)
+
+    def select_review(self, review_id: str) -> None:
+        """选中某条审核（先切到"全部"，免得被分类过滤掉）。"""
+        self.category = "all"
+        self.categories.set_active("all")
+        self._pending_select = ("review", review_id)
+        self.reload()
 
     def later(self) -> None:
         row = self.current_row()
@@ -622,22 +649,51 @@ class InboxPage(PaperDetailPage):
     # 待审核
 
     def _review_submit(self, row: InboxRow) -> None:
-        assert self.session is not None
-        ctx = self.session.ctx
         try:
             decision = self.review_panel.decision()
         except ValueError as e:
             self.review_panel.show_error(str(e))
             return
+        self._review_decide(row, decision)
+
+    # 题录核对与"按全文重写"：每个决定一个按钮（规格 10e 第 8 节）
+    def _review_direct(self, row: InboxRow, key: str) -> None:
+        self._review_decide(row, dict(DIRECT_DECISIONS[key]))
+
+    def _review_ingest_found(self, row: InboxRow) -> None:
+        self._review_direct(row, "ingest_found")
+
+    def _review_ingest_candidate(self, row: InboxRow) -> None:
+        self._review_direct(row, "ingest_candidate")
+
+    def _review_ingest(self, row: InboxRow) -> None:
+        self._review_direct(row, "ingest")
+
+    def _review_skip(self, row: InboxRow) -> None:
+        self._review_direct(row, "skip")
+
+    def _review_rewrite(self, row: InboxRow) -> None:
+        self._review_direct(row, "rewrite")
+
+    def _review_keep(self, row: InboxRow) -> None:
+        self._review_direct(row, "keep")
+
+    def _review_decide(self, row: InboxRow, decision: dict[str, Any]) -> None:
+        assert self.session is not None
+        ctx = self.session.ctx
+        runner = self.session.runner
         self.review_panel.show_error("")
 
         def work() -> review.ResolveResult:
             preview_resolve(ctx, row.key, decision)  # plan：校验决定与条目状态
-            return review.resolve(ctx, row.key, decision, "user:gui")
+            return review.resolve(ctx, row.key, decision, "user:gui", runner=runner)
 
         def done(res: object) -> None:
             assert isinstance(res, review.ResolveResult)
-            notes = [f"已入库：{res.citekey}"] if res.citekey else ["已处理"]
+            if res.job_id:
+                notes = ["已开始按全文重写笔记，进度见左下角任务卡"]
+            else:
+                notes = [f"已入库：{res.citekey}"] if res.citekey else ["已处理"]
             notes += res.warnings
             self.done_and_next("；".join(notes))
 
@@ -876,6 +932,23 @@ class InboxPage(PaperDetailPage):
         if kind == "error" and key == "discard":
             self._batch_discard(rows)
             return
+        if kind == "hit" and key == "meta":
+            by_run = hits_by_run(rows)
+            if len(by_run) != 1:
+                self.notify("只入题录一次只能处理同一次查新的结果，请分开选")
+                return
+            run_id, keys = next(iter(by_run.items()))
+            self.start_meta_import(
+                ingest_meta.HitSource(kind="hit", run_id=run_id, keys=list(keys)), write_notes=True
+            )
+            return
+        if kind == "hit" and key == "export":
+            by_run = hits_by_run(rows)
+            run_id, keys = next(iter(by_run.items()))
+            self.export_refs(
+                run_id, [k for ks in by_run.values() for k in ks] if len(by_run) == 1 else keys
+            )
+            return
         specs: dict[tuple[str, str], tuple[str, str, Callable[[], str]]] = {
             ("new", "approve"): (
                 "全部通过",
@@ -987,6 +1060,7 @@ class InboxPage(PaperDetailPage):
         notes: list[str] | None = None,
         ok_text: str = "确认",
         danger: bool = False,
+        extra: QWidget | None = None,
     ) -> bool:
         dlg = PlanDialog(
             title,
@@ -996,6 +1070,7 @@ class InboxPage(PaperDetailPage):
             ok_text=ok_text,
             danger=danger,
             notes=notes,
+            extra=extra,
             parent=self,
         )
         return dlg.exec() == PlanDialog.DialogCode.Accepted
@@ -1010,6 +1085,104 @@ class InboxPage(PaperDetailPage):
         files = self.choose_files()
         if files:
             self.add_files(files)
+
+    def dropped_files(self, files: list[Path]) -> None:
+        """拖入：题录文件（.ris/.bib，或内容认得出的 .txt）走导入题录，其余照旧入库。"""
+        if self.session is None or not files:
+            return
+
+        def work() -> tuple[list[Path], list[Path]]:
+            return meta_data.classify_drop(list(files))
+
+        def done(res: object) -> None:
+            assert isinstance(res, tuple)
+            refs, others = res
+            if others:
+                self.add_files(others)
+            for f in refs:
+                self.import_refs_file(f)
+
+        run_in_thread(work, done, self.report_error)
+
+    # ---- 导入题录（规格 10e 第 8 节） ----
+
+    def choose_refs_file(self) -> Path | None:
+        name, _f = QFileDialog.getOpenFileName(self, "选择题录文件", "", meta_data.REF_FILTER)
+        return Path(name) if name else None
+
+    def choose_and_import_refs(self) -> None:
+        f = self.choose_refs_file()
+        if f is not None:
+            self.import_refs_file(f)
+
+    def import_refs_file(self, path: Path) -> None:
+        from papernest.services.ingest_meta import FileSource
+
+        self.start_meta_import(
+            FileSource(kind="file", path=str(path)), write_notes=False, name=path.name
+        )
+
+    def start_meta_import(self, source: Any, *, write_notes: bool, name: str = "") -> None:
+        """题录来源 → plan（工作线程）→ 导入题录对话框 → apply（提交 ingest_meta 任务）。"""
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+
+        def planned(plan: object) -> None:
+            assert isinstance(plan, ingest_meta.MetaPlan)
+            if not plan.items and not plan.parse_errors:
+                self.notify("没有读到任何题录")
+                return
+            dlg = self.make_meta_dialog(plan, name)
+            if dlg.exec() != MetaImportDialog.DialogCode.Accepted:
+                return
+            selected, notes = dlg.selected_keys(), dlg.write_notes()
+            confirm = False
+            if dlg.needs_llm_confirm():
+                if not self.confirm_plan(
+                    "导入题录",
+                    f"将调用 LLM 约 {dlg.llm_calls()} 次，确认继续？",
+                    [],
+                    ok_text="继续",
+                ):
+                    return
+                confirm = True
+            self.apply_meta(plan.plan_id, selected, notes, confirm)
+
+        run_in_thread(
+            lambda: ingest_meta.plan_ingest_meta(ctx, source, write_notes=write_notes),
+            planned,
+            self.report_error,
+        )
+
+    def make_meta_dialog(self, plan: Any, name: str) -> MetaImportDialog:
+        """测试里替换成不弹窗的版本。"""
+        return MetaImportDialog(plan, source_name=name, parent=self)
+
+    def apply_meta(self, plan_id: str, selected: list[str], notes: bool, confirm: bool) -> None:
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+
+        def done(_rec: object) -> None:
+            self.notify(f"已开始导入题录，{JOB_TEXT}")
+            self.reload()
+
+        run_in_thread(
+            lambda: ingest_meta.apply_ingest_meta(
+                ctx, plan_id, selected, write_notes=notes, confirm=confirm, runner=session.runner
+            ),
+            done,
+            self.report_error,
+        )
+
+    def _hit_meta(self, row: InboxRow) -> None:
+        run_id, key = self._hit_ids(row)
+        self.start_meta_import(
+            ingest_meta.HitSource(kind="hit", run_id=run_id, keys=[key]), write_notes=True
+        )
 
     def add_files(self, files: list[Path]) -> None:
         """拖入或选择的文件：原地入库（库外文件不复制、入库后不动），先预览。"""
@@ -1091,22 +1264,40 @@ class InboxPage(PaperDetailPage):
                 notes.append(f"网页入库预计调用 LLM {plan.llm_calls} 次。")
                 notes += plan.warnings
             if dois:
-                notes.append("DOI 会先向 Crossref 核实题录，再加入待下载。")
+                notes.append("DOI 会先向 Crossref 核实题录；可选加入待下载，或只入题录。")
             if not dois and not selectable:
                 self.notify("这些网址都不能入库：" + "；".join(items))
                 return
+            choice = DoiAddChoice(len(dois)) if dois else None
+            if choice is not None:
+                self.doi_choice = choice  # 测试里取来改选项
             if not self.confirm_plan(
                 "添加文献",
                 f"添加 {len(dois) + selectable} 项？",
                 items,
                 notes=notes,
                 ok_text="添加",
+                extra=choice,
             ):
                 return
+            meta_mode = choice is not None and choice.mode() == DoiAddChoice.META
+            meta_notes = choice is not None and choice.write_notes()
 
             def apply() -> str:
                 parts: list[str] = []
-                if dois:
+                if dois and meta_mode:
+                    mplan = ingest_meta.plan_ingest_meta(
+                        ctx, ingest_meta.DoiSource(kind="doi", dois=dois), write_notes=meta_notes
+                    )
+                    ingest_meta.apply_ingest_meta(
+                        ctx,
+                        mplan.plan_id,
+                        write_notes=meta_notes,
+                        confirm=True,
+                        runner=session.runner,
+                    )
+                    parts.append(f"已开始导入 {len(dois)} 个 DOI 的题录，{JOB_TEXT}")
+                elif dois:
                     res = acquire_wanted.wanted_from_dois(ctx, dois)
                     parts.append(f"{len(res.added)} 个 DOI 已加入待下载")
                     if res.skipped:
@@ -1159,6 +1350,69 @@ class InboxPage(PaperDetailPage):
             self.export_run(runs[0].id)
 
         run_in_thread(lambda: discovery.list_runs(ctx, limit=1), done, self.report_error)
+
+    def choose_save_path(self, fmt: str, default_name: str) -> Path | None:
+        """导出 RIS/BibTeX 时选存放位置；测试里替换。"""
+        flt = "RIS（*.ris）" if fmt == "ris" else "BibTeX（*.bib）"
+        name, _f = QFileDialog.getSaveFileName(self, "导出题录", default_name, flt)
+        return Path(name) if name else None
+
+    def choose_format(self) -> str | None:
+        """选 RIS 还是 BibTeX；测试里替换。"""
+        box = QMessageBox(self)
+        box.setWindowTitle("导出题录")
+        box.setText("导出为哪种格式？")
+        ris = box.addButton("RIS", QMessageBox.ButtonRole.AcceptRole)
+        bib = box.addButton("BibTeX", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return (
+            "ris"
+            if box.clickedButton() is ris
+            else "bibtex"
+            if box.clickedButton() is bib
+            else None
+        )
+
+    def export_refs(
+        self, run_id: str, keys: list[str] | None = None, fmt: str | None = None
+    ) -> None:
+        """整次或选中的查新结果导出为 RIS/BibTeX：生成在库内导出目录，再复制到用户选的位置。"""
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+        fmt = fmt or self.choose_format()
+        if fmt not in ("ris", "bibtex"):
+            return
+        dest = self.choose_save_path(fmt, f"discovery.{'ris' if fmt == 'ris' else 'bib'}")
+        if dest is None:
+            return
+
+        def work() -> Path:
+            made = discovery_export.export_refs(ctx, run_id, fmt, keys)  # type: ignore[arg-type]
+            return discovery_export.copy_export_to(ctx, made, dest)
+
+        run_in_thread(
+            work, lambda p: self.notify(f"已导出：{Path(str(p)).name}"), self.report_error
+        )
+
+    def export_latest_refs(self, fmt: str) -> None:
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def done(runs: object) -> None:
+            assert isinstance(runs, list)
+            if not runs:
+                self.notify("还没有查新运行")
+                return
+            self.export_refs(runs[0].id, None, fmt)
+
+        run_in_thread(lambda: discovery.list_runs(ctx, limit=1), done, self.report_error)
+
+    def _hit_export(self, row: InboxRow) -> None:
+        run_id, key = self._hit_ids(row)
+        self.export_refs(run_id, [key])
 
     def export_run(self, run_id: str) -> None:
         if self.session is None:

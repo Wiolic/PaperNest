@@ -287,7 +287,9 @@ class FilterChip(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        if self._checked:
+        if not self.isEnabled():
+            bg, line, ink = theme.PANEL_2, theme.LINE_2, theme.INK_3  # 互斥的另一枚已选中：置灰
+        elif self._checked:
             bg, line, ink = theme.INK, theme.INK, "#FFFFFF"
         elif self._hover:
             bg, line, ink = theme.SEL_BG, theme.PRIMARY, theme.INK

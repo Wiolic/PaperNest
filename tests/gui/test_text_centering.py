@@ -137,7 +137,9 @@ def test_tag_chip(qtbot, text: str) -> None:  # type: ignore[no-untyped-def]
     _check(f"标签 {text}", diff, top, bottom)
 
 
-@pytest.mark.parametrize("text", ["全部", "★4 以上", "有研究笔记", "仅顶刊", "有 PDF", "年份 ▾"])
+@pytest.mark.parametrize(
+    "text", ["全部", "★4 以上", "有研究笔记", "仅顶刊", "有 PDF", "仅题录", "年份 ▾"]
+)
 @pytest.mark.parametrize("checked", [False, True])
 def test_filter_chip(qtbot, text: str, checked: bool) -> None:  # type: ignore[no-untyped-def]
     from papernest.interfaces.gui.widgets.chips import FilterChip
@@ -317,6 +319,11 @@ def test_add_tag_chip(qtbot, on: bool) -> None:  # type: ignore[no-untyped-def]
         ("已复制", False, False, True),
         ("保存", True, False, True),
         ("放弃", False, False, True),
+        ("找 PDF", True, False, True),
+        ("附上 PDF…", False, False, True),
+        ("按全文重写笔记", False, False, True),
+        ("导入题录…", False, False, True),
+        ("导出 RIS/BibTeX…", False, False, True),
     ],
 )
 def test_action_button(qtbot, text: str, primary: bool, caret: bool, enabled: bool) -> None:  # type: ignore[no-untyped-def]
@@ -457,6 +464,13 @@ def test_add_bar(qtbot, monkeypatch: pytest.MonkeyPatch, part: str) -> None:  # 
         ("删掉", "", "danger"),
         ("移到回收区", "", "danger"),
         ("加入待下载", "Enter", "go"),
+        ("下载 PDF 入库", "Enter", "go"),
+        ("只入题录（无 PDF）", "", "go"),
+        ("按查到的入库", "Enter", "go"),
+        ("按文件的入库", "", "normal"),
+        ("仍然入库", "", "normal"),
+        ("按全文重写", "Enter", "go"),
+        ("保留现有笔记", "", "normal"),
         ("忽略", "", "normal"),
     ],
 )

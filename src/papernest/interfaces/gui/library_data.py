@@ -41,6 +41,7 @@ class ListFilter:
     has_note: bool = False
     top_only: bool = False
     has_pdf: bool = False
+    basis_only: bool = False  # 仅题录：note_basis 为 abstract 或 metadata（规格 10e 第 8 节）
     year_from: int | None = None
     year_to: int | None = None
 
@@ -52,6 +53,7 @@ class ListFilter:
             year_from=self.year_from,
             year_to=self.year_to,
             has_pdf=True if self.has_pdf else None,
+            note_basis=["abstract", "metadata"] if self.basis_only else None,
             has_research_note=True if self.has_note else None,
             min_rating=self.min_rating,
             sort="added_desc",
@@ -73,6 +75,7 @@ class RowData:
     added: str  # ISO 时间
     note: str  # 研究笔记第一段（已平排），无则空
     has_pdf: bool
+    note_basis: str | None = None  # abstract | metadata；None = 全文笔记
 
 
 @dataclass
@@ -156,6 +159,7 @@ def _row(ctx: ServiceContext, r: PaperRow) -> RowData:
         added=r.added,
         note=note,
         has_pdf=r.has_pdf,
+        note_basis=r.note_basis,
     )
 
 
@@ -310,6 +314,9 @@ class DetailData:
     main_kind: str = ""  # pdf | html | other | ""（没有主文件）
     si_names: list[str] = field(default_factory=list)
     related: list[str] = field(default_factory=list)  # 笔记 related 里仍在库中的 citekey
+    note_basis: str | None = None  # abstract | metadata；None = 全文笔记
+    has_doi: bool = False
+    entry_type: str = "article"
 
 
 TYPE_LABELS = {
@@ -397,6 +404,9 @@ def load_detail(ctx: ServiceContext, citekey: str) -> DetailData:
         main_kind=_main_kind(d.main_file),
         si_names=[Path(str(f)).name for f in d.si_files],
         related=[ck for ck in p.related if _in_library(ctx, ck)],
+        note_basis=p.note_basis,
+        has_doi=bool(p.doi),
+        entry_type=str(getattr(p.entry_type, "value", p.entry_type)),
     )
 
 
@@ -412,3 +422,16 @@ def _main_kind(main: object) -> str:
         return ""
     suffix = Path(str(main)).suffix.lower()
     return {".pdf": "pdf", ".html": "html", ".htm": "html"}.get(suffix, "other")
+
+
+# ---- 只有题录的条目（规格 10e 第 8 节） ----
+
+BASIS_BANNER = {"abstract": "仅据摘要，未读全文", "metadata": "只有题录，还没有笔记"}
+
+
+def find_rewrite_review(ctx: ServiceContext, citekey: str) -> str | None:
+    """这篇条目开着的 `fulltext_rewrite` 审核的 id；没有返回 None。"""
+    for it in ctx.state.review_list("open", kind="fulltext_rewrite"):
+        if it.payload.get("citekey") == citekey:
+            return it.id
+    return None

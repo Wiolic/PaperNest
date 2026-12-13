@@ -54,7 +54,7 @@ from papernest.interfaces.gui.library_data import (
 from papernest.interfaces.gui.pages.paper_actions import PaperDetailPage
 from papernest.interfaces.gui.widgets.chips import FilterChip
 from papernest.interfaces.gui.widgets.common import LinkLine, TextLine
-from papernest.interfaces.gui.widgets.detail import DetailPanel
+from papernest.interfaces.gui.widgets.detail import DetailPanel, FlowLayout
 from papernest.interfaces.gui.widgets.paper_list import (
     CompactHeader,
     CompactList,
@@ -184,13 +184,16 @@ class LibraryPage(PaperDetailPage):
         head.addWidget(self.search, 1)
         lc.addLayout(head)
 
-        chips = QHBoxLayout()
-        chips.setSpacing(5)
+        # 筛选按钮多了，窄栏（详情打开时）一行放不下：用流式布局自动换行，不重叠
+        self.chips_box = QWidget()
+        chips = FlowLayout(self.chips_box, spacing=5)
         self.chip_all = FilterChip("全部", checked=True)
         self.chip_star = FilterChip("★4 以上")
         self.chip_note = FilterChip("有研究笔记")
         self.chip_top = FilterChip("仅顶刊")
         self.chip_pdf = FilterChip("有 PDF")
+        self.chip_basis = FilterChip("仅题录")
+        self.chip_basis.setToolTip("只看题录条目（没有 PDF 或笔记仅据摘要）；与“有 PDF”互斥")
         self.chip_year = FilterChip("年份 ▾")
         for c in (
             self.chip_all,
@@ -198,11 +201,11 @@ class LibraryPage(PaperDetailPage):
             self.chip_note,
             self.chip_top,
             self.chip_pdf,
+            self.chip_basis,
             self.chip_year,
         ):
             chips.addWidget(c)
-        chips.addStretch(1)
-        lc.addLayout(chips)
+        lc.addWidget(self.chips_box)
         self.count_line = TextLine("", theme.font(12), theme.INK_2, height=18)
         lc.addWidget(self.count_line)
 
@@ -245,6 +248,7 @@ class LibraryPage(PaperDetailPage):
         self.chip_note.clicked.connect(lambda: self._toggle("has_note"))
         self.chip_top.clicked.connect(lambda: self._toggle("top_only"))
         self.chip_pdf.clicked.connect(lambda: self._toggle("has_pdf"))
+        self.chip_basis.clicked.connect(lambda: self._toggle("basis_only"))
         self.chip_year.clicked.connect(self._year_menu)
         self.table.activated_row.connect(self._open_row)
         self.table.widths_changed.connect(self._save_widths)
@@ -480,6 +484,10 @@ class LibraryPage(PaperDetailPage):
         self.chip_note.set_checked(f.has_note)
         self.chip_top.set_checked(f.top_only)
         self.chip_pdf.set_checked(f.has_pdf)
+        self.chip_basis.set_checked(f.basis_only)
+        # 互斥：选了一个，另一个置灰（点灰的不响应）
+        self.chip_pdf.setEnabled(not f.basis_only)
+        self.chip_basis.setEnabled(not f.has_pdf)
         self.chip_year.set_checked(f.year_from is not None or f.year_to is not None)
         self.chip_all.set_checked(not _chips_on(f))
 
@@ -495,6 +503,7 @@ class LibraryPage(PaperDetailPage):
             has_note=False,
             top_only=False,
             has_pdf=False,
+            basis_only=False,
             year_from=None,
             year_to=None,
         )
@@ -869,6 +878,7 @@ def _chips_on(f: ListFilter) -> bool:
         or f.has_note
         or f.top_only
         or f.has_pdf
+        or f.basis_only
         or f.year_from is not None
         or f.year_to is not None
     )

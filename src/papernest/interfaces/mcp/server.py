@@ -66,6 +66,11 @@ TOOL_NAMES = (
     "ingest",
     "ingest_urls_plan",
     "ingest_urls_apply",
+    "ingest_meta_plan",
+    "ingest_meta_apply",
+    "paper_attach_plan",
+    "paper_attach_apply",
+    "paper_clear_basis",
     "inbox_add",
     "inbox_list",
     "review_list",
@@ -85,6 +90,7 @@ TOOL_NAMES = (
     "discover_runs",
     "discover_show",
     "discover_export",
+    "discover_export_refs",
     "discover_watermarks",
     "wanted_add",
     "wanted_list",
@@ -105,7 +111,10 @@ TOOL_NAMES = (
 
 INSTRUCTIONS = (
     "PaperNest 文献精读笔记库。典型流程：inbox_add 放入 PDF → ingest（先 apply=false 预览，"
-    "再 apply=true 提交后台任务；网页用 ingest_urls_plan → ingest_urls_apply）→ job_wait 等待 → "
+    "再 apply=true 提交后台任务；网页用 ingest_urls_plan → ingest_urls_apply；"
+    "只有题录没有 PDF 的条目用 "
+    "ingest_meta_plan → ingest_meta_apply，之后 paper_attach_apply 或 wanted_add(citekey) 补 PDF）"
+    "→ job_wait 等待 → "
     "review_list / review_resolve 处理待审核条目"
     " → paper_show 查看笔记。写论文时：cite 为一句话或一段文字找可引用的文献，"
     "topic_digest / topic_draft / topic_save 整理主题综述，perf_query 查性能数据。"

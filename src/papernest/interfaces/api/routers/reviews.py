@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query
 
 from papernest.core.state import ReviewItem
-from papernest.interfaces.api.deps import CtxDep
+from papernest.interfaces.api.deps import CtxDep, RunnerDep
 from papernest.services import review as review_service
 from papernest.services.review import AnyDecision, ResolveResult
 
@@ -45,6 +45,11 @@ def show_review(item_id: str, ctx: CtxDep) -> ReviewDetail:
 
 
 @router.post("/reviews/{item_id}/resolve", response_model=ResolveResult)
-def resolve_review(item_id: str, decision: AnyDecision, ctx: CtxDep) -> ResolveResult:
-    # 与 CLI 一致：不分预览与执行，立即裁决；只传调用方给了的字段
-    return review_service.resolve(ctx, item_id, decision.model_dump(exclude_unset=True), "user:web")
+def resolve_review(
+    item_id: str, decision: AnyDecision, ctx: CtxDep, runner: RunnerDep
+) -> ResolveResult:
+    # 与 CLI 一致：不分预览与执行，立即裁决；只传调用方给了的字段。
+    # 传入执行器：fulltext_rewrite 的 rewrite 要让 regenerate 在后台跑，不占请求线程
+    return review_service.resolve(
+        ctx, item_id, decision.model_dump(exclude_unset=True), "user:web", runner=runner
+    )

@@ -185,7 +185,7 @@ def _bib_author(name: str) -> str:
     return "{" + esc + "}" if re.search(r"\band\b", esc) else esc
 
 
-def render_bib_entry(r: PaperRow) -> str:
+def render_bib_entry(r: PaperRow, *, abstract: str | None = None) -> str:
     kind, venue_key = _BIB_MAP.get(r.entry_type, _BIB_MAP["article"])
     fields: list[tuple[str, str]] = [("title", "{" + bib_escape(r.title) + "}")]
     if r.authors:
@@ -207,6 +207,8 @@ def render_bib_entry(r: PaperRow) -> str:
         fields.append(("url", r.url))
     if r.accessed:
         fields.append(("urldate", r.accessed))
+    if abstract:
+        fields.append(("abstract", bib_escape(" ".join(abstract.split()))))
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{r.citekey},\n{body}\n}}\n"
 
@@ -222,7 +224,8 @@ def export_bib(ctx: ServiceContext, sel: PaperSelection, name: str | None = None
 # ---- RIS ----
 
 
-def render_ris_entry(r: PaperRow) -> str:
+def render_ris_entry(r: PaperRow, *, abstract: str | None = None, citekey_note: bool = True) -> str:
+    """`abstract` 只给查新候选导出用（PaperRow 不存摘要）；候选没有 citekey 时不写 N1。"""
     ris_type, venue_tag = _RIS_MAP.get(r.entry_type, _RIS_MAP["article"])
     lines = [f"TY  - {ris_type}"]
     lines += [f"AU  - {ris_author(a)}" for a in r.authors if a.strip()]
@@ -247,7 +250,10 @@ def render_ris_entry(r: PaperRow) -> str:
         lines.append(f"UR  - {r.url}")
     if r.accessed:
         lines.append(f"Y2  - {r.accessed.replace('-', '/')}")
-    lines.append(f"N1  - citekey: {r.citekey}")
+    if abstract:
+        lines.append(f"AB  - {' '.join(abstract.split())}")
+    if citekey_note:
+        lines.append(f"N1  - citekey: {r.citekey}")
     lines.append("ER  - ")
     return "\n".join(lines) + "\n"
 

@@ -13,9 +13,11 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.interfaces.api.deps import CtxDep, RunnerDep
 from papernest.interfaces.api.schemas import JobAccepted
 from papernest.services import ingest as ingest_service
+from papernest.services import ingest_meta as meta_service
 from papernest.services import ingest_web as web_service
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import IngestParams, IngestPlan
+from papernest.services.ingest_meta import FileSource, MetaPlan, MetaSource
 from papernest.services.ingest_plan import InboxFile
 from papernest.services.ingest_web import UrlIngestPlan
 
@@ -84,6 +86,49 @@ def apply_urls(
     body: UrlApplyRequest, ctx: CtxDep, runner: RunnerDep, response: Response
 ) -> JobAccepted:
     rec = web_service.apply_ingest_urls(ctx, body.plan_id, body.selected, runner=runner)
+    response.headers["Location"] = f"/api/v1/jobs/{rec.id}"
+    return JobAccepted(job_id=rec.id)
+
+
+class MetaPlanRequest(BaseModel):
+    source: MetaSource  # file 来源只许 data_b64 + filename，不收本机路径
+    write_notes: bool | None = None  # 缺省：文件否，DOI 与查新候选是
+
+
+class MetaApplyRequest(BaseModel):
+    plan_id: str
+    selected: list[str] | None = None  # 缺省 = 计划里默认勾选的条目
+    write_notes: bool | None = None
+    confirm: bool = False  # LLM 调用超过 20 次时必须为真，否则 409
+
+
+@router.post("/ingest/meta/plan", response_model=MetaPlan)
+def plan_meta(body: MetaPlanRequest, ctx: CtxDep) -> MetaPlan:
+    """题录入库预览（同步，不触网、不调 LLM）。文件用 data_b64 + filename，受 max_upload_mb。"""
+    src = body.source
+    if isinstance(src, FileSource):
+        if src.path is not None:
+            raise _bad("REST 不接受本机路径，请用 data_b64 与 filename 上传文件内容")
+        # base64 编码后约为原文的 4/3，先按编码长度粗挡一道，真正的大小在服务层再核
+        limit = ingest_service.max_upload_bytes(ctx)
+        if src.data_b64 is not None and len(src.data_b64) > limit * 4 // 3 + 8:
+            raise _too_big(limit, src.filename or "")
+    return meta_service.plan_ingest_meta(ctx, src, write_notes=body.write_notes)
+
+
+@router.post("/ingest/meta/apply", response_model=JobAccepted, status_code=202)
+def apply_meta(
+    body: MetaApplyRequest, ctx: CtxDep, runner: RunnerDep, response: Response
+) -> JobAccepted:
+    """提交任务 ingest_meta（后台）；LLM 调用 > 20 次且未 confirm 报 409。"""
+    rec = meta_service.apply_ingest_meta(
+        ctx,
+        body.plan_id,
+        body.selected,
+        write_notes=body.write_notes,
+        confirm=body.confirm,
+        runner=runner,
+    )
     response.headers["Location"] = f"/api/v1/jobs/{rec.id}"
     return JobAccepted(job_id=rec.id)
 

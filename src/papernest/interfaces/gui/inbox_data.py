@@ -19,7 +19,7 @@ from papernest.interfaces.gui.library_data import (
     load_detail,
     load_tags,
 )
-from papernest.services import acquire, inbox_errors, inbox_feed, review
+from papernest.services import acquire, attach, inbox_errors, inbox_feed, review
 from papernest.services.acquire import AcquireStatus
 from papernest.services.context import ServiceContext
 from papernest.services.inbox_feed import InboxCounts, InboxEntry
@@ -204,6 +204,7 @@ _ACTION_TEXT: dict[str, tuple[str, str]] = {
 _KIND_ACTION_TEXT: dict[tuple[str, str], tuple[str, str]] = {
     ("duplicate", "skip"): ("是同一篇，丢掉新文件", "新文件移到回收区，台账记为重复"),
     ("duplicate", "ingest"): ("不是同一篇，照常入库", ""),
+    ("duplicate", "attach"): ("挂到这一篇", "库里这篇还没有 PDF：把新文件挂给它，citekey 不变"),
     ("metadata_missing", "ingest"): ("保存并入库", "用下面填的元数据补上缺的字段"),
     ("non_journal", "ingest"): ("按非期刊材料入库", "手册、幻灯片、报告等也收进库里"),
     ("needs_ocr", "skip"): ("跳过，不入库", "源文件移到回收区"),
@@ -216,7 +217,37 @@ _HEADLINE = {
     "metadata_missing": "元数据缺失，补上再入库",
     "non_journal": "看起来不是期刊论文",
     "needs_ocr": "疑似扫描件：没有可用的文字层",
+    "fulltext_rewrite": "已挂上 PDF，要按全文重写笔记吗？",
 }
+_META_HEADLINE = {
+    "doi_mismatch": "文件里的 DOI 与查到的记录对不上",
+    "suspect_duplicate": "和库里的一篇很像，是同一篇吗？",
+}
+# 直接用按钮提交的决定（key → 决定体）；meta_check 与 fulltext_rewrite 不用选项卡
+DIRECT_DECISIONS: dict[str, dict[str, Any]] = {
+    "ingest_found": {"action": "ingest", "use": "found"},
+    "ingest_candidate": {"action": "ingest", "use": "candidate"},
+    "ingest": {"action": "ingest"},
+    "skip": {"action": "skip"},
+    "rewrite": {"action": "rewrite"},
+    "keep": {"action": "keep"},
+}
+ButtonSpec = tuple[str, str, str, str]  # (键, 字, 快捷键提示, variant)
+_META_BUTTONS: dict[str, list[ButtonSpec]] = {
+    "doi_mismatch": [
+        ("ingest_found", "按查到的入库", "Enter", "go"),
+        ("ingest_candidate", "按文件的入库", "", "normal"),
+        ("skip", "跳过", "", "normal"),
+    ],
+    "suspect_duplicate": [
+        ("ingest", "仍然入库", "", "normal"),
+        ("skip", "跳过", "Enter", "go"),
+    ],
+}
+_REWRITE_BUTTONS: list[ButtonSpec] = [
+    ("rewrite", "按全文重写", "Enter", "go"),
+    ("keep", "保留现有笔记", "", "normal"),
+]
 
 
 def action_text(kind: str, action: str) -> tuple[str, str]:
@@ -250,6 +281,10 @@ class ReviewView:
     current: dict[str, Any] = field(default_factory=dict)  # 元数据缺失：已识别的字段
     missing: str | None = None
     is_web: bool = False
+    # 10e：meta_check 与 fulltext_rewrite 直接给按钮（不用选项卡）；空 = 沿用选项卡 + 提交
+    buttons: list[ButtonSpec] = field(default_factory=list)
+    rewrite_lines: list[str] = field(default_factory=list)  # fulltext_rewrite 的说明行
+    meta_reason: str | None = None
 
 
 def _card_from(caption: str, data: dict[str, Any], citekey: str | None = None) -> CompareCard:
@@ -270,11 +305,16 @@ def load_review(ctx: ServiceContext, item_id: str, when: str = "") -> ReviewView
     resolved: dict[str, Any] = p.get("resolved") or {}
     name = _source_name(item)
     meta = " · ".join(x for x in (f"新文件 {name}" if name else "", relative_time(when)) if x)
+    reason = str(p.get("reason") or "")
     view = ReviewView(
         item=item,
         kind=item.kind,
         sub_kind=inbox_feed.REVIEW_SUB_KIND.get(item.kind, item.kind),
-        headline=_HEADLINE.get(item.kind, "需要你决定"),
+        headline=(
+            _META_HEADLINE.get(reason, "题录需要核对")
+            if item.kind == "meta_check"
+            else _HEADLINE.get(item.kind, "需要你决定")
+        ),
         meta=meta,
         message=str(p.get("message") or ""),
         actions=list(review.ACTIONS.get(item.kind, [])),
@@ -296,6 +336,22 @@ def load_review(ctx: ServiceContext, item_id: str, when: str = "") -> ReviewView
             view.lib_card = _card_from(f"库内已有 · {match}", data, match)
         sim = p.get("similarity")
         view.similarity = float(sim) if isinstance(sim, int | float) else None
+        if "attach" in view.actions and not (
+            isinstance(match, str) and attach.attachable(ctx, match) == "attach"
+        ):
+            view.actions.remove("attach")  # 命中的条目已有主文件（或是网页）：不能挂
+    elif item.kind == "meta_check":
+        _fill_meta_check(ctx, view, p, reason)
+    elif item.kind == "fulltext_rewrite":
+        basis = {"abstract": "仅据摘要，未读全文", "metadata": "只有题录，还没有笔记"}
+        pages = p.get("pages")
+        view.rewrite_lines = [
+            str(p.get("title") or p.get("citekey") or ""),
+            f"PDF：{p.get('pdf_name', '')}" + (f"（{pages} 页）" if pages else ""),
+            f"现有笔记：{basis.get(str(p.get('note_basis')), '不是按全文写的')}",
+            "按全文重写会调用 LLM；研究笔记、星级与标签保留，“摘要”小节也保留。",
+        ]
+        view.buttons = list(_REWRITE_BUTTONS)
     elif item.kind == "doi_unverified":
         ex = p.get("extracted_doi") or resolved.get("extracted_doi")
         found = p.get("found_doi") or resolved.get("found_doi")
@@ -314,6 +370,33 @@ def load_review(ctx: ServiceContext, item_id: str, when: str = "") -> ReviewView
             view.current.setdefault(k, resolved.get(k))
         view.missing = str(p.get("reason") or "") or None
     return view
+
+
+def _fill_meta_check(ctx: ServiceContext, view: ReviewView, p: dict[str, Any], reason: str) -> None:
+    """题录入库要人判断的两种：DOI 与查到的记录对不上、与库内条目疑似重复。"""
+    view.meta_reason = reason
+    view.buttons = list(_META_BUTTONS.get(reason, [("skip", "跳过", "", "normal")]))
+    cand = p.get("candidate") or {}
+    if reason == "doi_mismatch":
+        view.new_card = _card_from("文件里的题录", cand)
+        view.lib_card = _card_from("按 DOI 查到的题录", p.get("found") or {})
+    else:
+        view.new_card = _card_from("来源题录", cand)
+        match = p.get("match") or {}
+        ck = match.get("citekey") if isinstance(match, dict) else None
+        if isinstance(ck, str) and ck:
+            paper = ctx.index.get(ck)
+            data: dict[str, Any] = {}
+            if paper is not None:
+                data = {
+                    "title": paper.title,
+                    "journal": paper.journal,
+                    "year": paper.year,
+                    "doi": paper.doi,
+                }
+            view.lib_card = _card_from(f"库内已有 · {ck}", data, ck)
+        sim = p.get("similarity")
+        view.similarity = float(sim) if isinstance(sim, int | float) else None
 
 
 # ---- 查新、待下载、入库失败 ----
@@ -401,7 +484,12 @@ def timedelta_text(seconds: float) -> str:
 # 每类可批量做的操作：(键, 按钮字)。待审核要逐条看裁决，不给批量。
 BATCH_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "new": (("approve", "全部通过"),),
-    "hit": (("want", "加入待下载"), ("dismiss", "忽略")),
+    "hit": (
+        ("meta", "只入题录（无 PDF）"),
+        ("want", "下载 PDF 入库"),
+        ("export", "导出 RIS/BibTeX…"),
+        ("dismiss", "忽略"),
+    ),
     "want": (("assist", "协助下载"), ("dismiss", "忽略")),
     "error": (("discard", "移到回收区"),),
     "review": (),

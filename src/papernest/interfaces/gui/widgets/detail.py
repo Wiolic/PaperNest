@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from papernest.interfaces.gui import theme
-from papernest.interfaces.gui.library_data import DetailData
+from papernest.interfaces.gui.library_data import BASIS_BANNER, DetailData
 from papernest.interfaces.gui.widgets.buttons import ActionButton
 from papernest.interfaces.gui.widgets.chips import AddTagChip, StarRating, TagChip
 from papernest.interfaces.gui.widgets.common import LinkLine, TextLine
@@ -491,6 +491,37 @@ def _wrap_label(font: QFont, color: str) -> QLabel:
     return lab
 
 
+class BasisBanner(QFrame):
+    """笔记来历横幅（规格 10e 第 8 节）：主题色浅底；已有 PDF 时右侧有"按全文重写笔记"。"""
+
+    rewrite_clicked = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("basis-banner")
+        self.setStyleSheet(
+            f"#basis-banner {{ background: {theme.SEL_BG}; border: 1px solid #D3E4F4;"
+            f" border-radius: 10px; }}"
+        )
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 0, 8, 0)
+        row.setSpacing(10)
+        self.text_line = TextLine(
+            "", theme.font(13, weight=QFont.Weight.DemiBold), theme.DEEP_BLUE, height=42
+        )
+        row.addWidget(self.text_line, 1)
+        self.rewrite_btn = ActionButton("按全文重写笔记")
+        self.rewrite_btn.clicked.connect(self.rewrite_clicked)
+        row.addWidget(self.rewrite_btn)
+        self.setVisible(False)
+
+    def set_basis(self, basis: str | None, *, has_main: bool) -> None:
+        text = BASIS_BANNER.get(basis or "", "")
+        self.setVisible(bool(text))
+        self.text_line.set_text(text)
+        self.rewrite_btn.setVisible(bool(text) and has_main)
+
+
 class DetailPanel(QWidget):
     """详情：右上角"固定"与 ×；内容在滚动区里。"""
 
@@ -501,7 +532,7 @@ class DetailPanel(QWidget):
     tag_removed = Signal(str)
     add_tag_clicked = Signal()
     note_save = Signal(str)
-    action = Signal(str)  # pdf | si | copy | word | more
+    action = Signal(str)  # pdf | find | attach | si | copy | word | more | rewrite
 
     def __init__(self, parent: QWidget | None = None, *, tools: bool = True) -> None:
         super().__init__(parent)
@@ -555,6 +586,10 @@ class DetailPanel(QWidget):
         self.action_row = QHBoxLayout()
         self.action_row.setSpacing(6)
         self.btn_pdf = ActionButton("打开 PDF", primary=True)
+        self.btn_find = ActionButton("找 PDF", primary=True)
+        self.btn_attach = ActionButton("附上 PDF…")
+        self.btn_find.setVisible(False)
+        self.btn_attach.setVisible(False)
         self.btn_si = ActionButton("打开 SI")
         self.btn_copy = ActionButton("复制 citekey")
         self.btn_word = ActionButton("插入到 Word")
@@ -573,6 +608,9 @@ class DetailPanel(QWidget):
         bl = QVBoxLayout(body)
         bl.setContentsMargins(26, 14, 26, 24)
         bl.setSpacing(12)
+        self.banner = BasisBanner()
+        self.banner.rewrite_clicked.connect(lambda: self.action.emit("rewrite"))
+        bl.addWidget(self.banner)
         self.key = KeyBlock()
         bl.addWidget(self.key)
         self.note = NoteBlock()
@@ -644,6 +682,8 @@ class DetailPanel(QWidget):
     def buttons(self) -> dict[str, ActionButton]:
         return {
             "pdf": self.btn_pdf,
+            "find": self.btn_find,
+            "attach": self.btn_attach,
             "si": self.btn_si,
             "copy": self.btn_copy,
             "word": self.btn_word,
@@ -731,6 +771,15 @@ class DetailPanel(QWidget):
         self.scroller.verticalScrollBar().setValue(scroll if keep_scroll else 0)
 
     def _fill_buttons(self, d: DetailData) -> None:
+        # 没有主文件的非网页条目：“打开 PDF”换成“找 PDF”与“附上 PDF…”（规格 10e 第 8 节）
+        no_file = not d.has_main and d.entry_type != "webpage"
+        self.btn_pdf.setVisible(not no_file)
+        self.btn_find.setVisible(no_file)
+        self.btn_attach.setVisible(no_file)
+        self.btn_find.setEnabled(d.has_doi)
+        self.btn_find.setToolTip("" if d.has_doi else "没有 DOI，无法下载，请用“附上 PDF”")
+        self.btn_attach.setToolTip("选一份本机的 PDF 挂到这一篇上")
+        self.banner.set_basis(d.note_basis, has_main=d.has_main)
         self.btn_pdf.set_text("打开 PDF" if d.main_kind in ("pdf", "") else "打开原文")
         self.btn_pdf.setEnabled(d.has_main)
         self.btn_pdf.setToolTip("" if d.has_main else "这篇没有主文件")

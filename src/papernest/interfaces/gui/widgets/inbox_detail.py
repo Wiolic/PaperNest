@@ -101,6 +101,7 @@ class OkBar(QWidget):
 
     def set_status(self, text: str) -> None:
         self.status.set_text(text)
+        self.status.setVisible(bool(text))  # 没有状态文字时不占位，按钮才排得下
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         # 底色 + 上沿分隔线：和正文分开，一眼能看到（10c 第 7 段验收）
@@ -371,6 +372,7 @@ class ReviewPanel(KindPanel):
         self.view: ReviewView | None = None
         self.choices: dict[str, ChoiceCard] = {}
         self.chosen = ""
+        self.primary = "submit"  # Enter 触发的按钮键
         self.inputs: dict[str, QLineEdit] = {}
         self.citekey_box: QComboBox | None = None
         self.error_line = TextLine("", theme.font(12.5), theme.DANGER, height=20)
@@ -381,8 +383,15 @@ class ReviewPanel(KindPanel):
         self.inputs = {}
         self.citekey_box = None
         self.set_head([KindBadge.for_kind("review"), KindBadge.sub(v.sub_kind)], v.headline, v.meta)
-        if v.kind == "duplicate" and v.new_card is not None:
+        if v.kind in ("duplicate", "meta_check") and v.new_card is not None:
             self._compare(v)
+            if v.message and v.kind == "meta_check":
+                self.add_text(v.message, size=13, color=theme.INK_2)
+        elif v.kind == "fulltext_rewrite":
+            for i, line in enumerate(v.rewrite_lines):
+                self.add_text(
+                    line, size=13.5 if i == 0 else 13, color=theme.INK if i == 0 else theme.INK_2
+                )
         elif v.kind == "doi_unverified":
             for label, doi, title in v.dois:
                 self.add_text(f"{label}：{doi}" + (f"\n{title}" if title else ""), size=13)
@@ -395,12 +404,21 @@ class ReviewPanel(KindPanel):
             self._form(v)
         elif v.message:
             self.add_text(v.message, size=13, color=theme.INK_2)
-        self._choices(v)
+        if v.buttons:  # meta_check / fulltext_rewrite：每个决定一个按钮，不用选项卡
+            self.choices = {}
+            self.chosen = ""
+            self.primary = next((k for k, _t, hint, _v in v.buttons if hint == "Enter"), "")
+        else:
+            self._choices(v)
+            self.primary = "submit"
         self.error_line = TextLine("", theme.font(12.5), theme.DANGER, height=20)
         self.error_line.setVisible(False)
         self.body.addWidget(self.error_line)
         self.body.addStretch(1)
-        self.set_buttons([("submit", "提交", "Enter", "go"), ("later", "稍后", "S", "normal")])
+        if v.buttons:
+            self.set_buttons([*v.buttons, ("later", "稍后", "S", "normal")])
+        else:
+            self.set_buttons([("submit", "提交", "Enter", "go"), ("later", "稍后", "S", "normal")])
         self.ok.set_status(position)
 
     def _compare(self, v: ReviewView) -> None:
@@ -548,15 +566,19 @@ class HitPanel(KindPanel):
         else:
             self.add_text("这条候选没有摘要。", size=13, color=theme.INK_3)
         self.body.addStretch(1)
+        self.set_tools(
+            [("open", "打开原文"), ("export", "导出 RIS/BibTeX…")]
+        )  # 操作条放不下五个按钮
         self.set_buttons(
             [
-                ("want", "加入待下载", "Enter", "go"),
+                ("meta", "只入题录（无 PDF）", "", "go"),
+                ("want", "下载 PDF 入库", "", "go"),  # Enter 仍是它；提示省掉，操作条放不下
                 ("dismiss", "忽略", "", "normal"),
-                ("open", "打开原文", "", "normal"),
                 ("later", "稍后", "S", "normal"),
             ]
         )
-        self.ok.set_status(position)
+        self.ok.buttons["want"].setToolTip("Enter")
+        self.ok.set_status("")
 
 
 # ---- 待下载 ----

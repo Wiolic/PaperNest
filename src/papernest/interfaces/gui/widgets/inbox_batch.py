@@ -78,13 +78,22 @@ class BatchPanel(QWidget):
             top.addWidget(KindBadge.for_kind(kind))
             top.addWidget(TextLine(f"{len(picked)} 条", theme.font(13), theme.INK_2, height=38))
             top.addStretch(1)
+            btns = QHBoxLayout()  # 查新的按钮多，另起一行；其余类按钮留在色块同一行
+            btns.setSpacing(8)
             for n, (key, text) in enumerate(BATCH_ACTIONS.get(kind, ())):
                 variant = "danger" if key == "discard" else ("go" if n == 0 else "normal")
+                if kind == "hit":  # 两条入库路径并列为主按钮，按钮上写选中条数
+                    variant = "go" if key in ("meta", "want") else "normal"
+                    if key in ("meta", "want", "export"):
+                        text = f"{text}（{len(picked)}）" if key != "export" else text
                 b = BarButton(text, variant=variant, large=True)
                 b.clicked.connect(lambda _=False, k=kind, a=key: self.action.emit(k, a))
-                top.addWidget(b)
+                (btns if kind == "hit" else top).addWidget(b)
                 self.buttons[(kind, key)] = b
             cl.addLayout(top)
+            if kind == "hit":
+                btns.addStretch(1)
+                cl.addLayout(btns)
             note = BATCH_NOTE.get(kind)
             if note:
                 cl.addWidget(TextLine(note, theme.font(12), theme.INK_3, height=18))

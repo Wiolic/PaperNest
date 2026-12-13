@@ -17,6 +17,7 @@ from papernest.core.state import DiscoveryHit, DiscoveryRun
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
 from papernest.interfaces.cli.commands.ingest import _finish
 from papernest.services import discovery as svc
+from papernest.services.discovery_export import export_refs
 from papernest.services.jobs import run_foreground
 
 discover_app = typer.Typer(
@@ -204,10 +205,30 @@ def discover_show(
 
 @discover_app.command("export")
 def discover_export(
-    ctx: typer.Context, run_id: RunArg, library: LibraryOpt = None, as_json: JsonOpt = False
+    ctx: typer.Context,
+    run_id: RunArg,
+    fmt: Annotated[
+        str | None,
+        typer.Option(
+            "--format", help="ris 或 bibtex：导出题录文件（含摘要）；缺省导出 xlsx 与摘要"
+        ),
+    ] = None,
+    keys: Annotated[
+        list[str] | None, typer.Option("--keys", help="只导出这些候选 key（可多次）；缺省全部")
+    ] = None,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
 ) -> None:
-    """重新导出一次查新的 xlsx 与 summary.txt。"""
+    """重新导出一次查新的 xlsx 与 summary.txt；加 `--format ris|bibtex` 导出给文献管理软件。"""
     with _guard(as_json), _context(ctx, library) as sc:
+        if fmt is not None:
+            if fmt not in ("ris", "bibtex"):
+                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "--format 只能是 ris 或 bibtex")
+            path = export_refs(sc, run_id, fmt, keys or None)  # type: ignore[arg-type]
+            _emit({"path": str(path)}, as_json, lambda: f"已导出：{path}")
+            return
+        if keys:
+            raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "--keys 要与 --format 一起用")
         res = svc.export_run(sc, run_id)
         _emit(
             res,

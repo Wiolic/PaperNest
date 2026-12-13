@@ -8,25 +8,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
+from PySide6.QtCore import QPoint, Signal
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QWidget
 
 from papernest.interfaces.gui import theme
 from papernest.interfaces.gui.dialogs.tag_picker import TagPicker
 from papernest.interfaces.gui.dialogs.tags import PlanDialog, menu_stylesheet
-from papernest.interfaces.gui.library_data import TagInfo
+from papernest.interfaces.gui.library_data import TagInfo, find_rewrite_review
 from papernest.interfaces.gui.pages.base import Page
 from papernest.interfaces.gui.widgets.detail import DetailPanel
 from papernest.interfaces.gui.worker import run_in_thread, serial_pool
-from papernest.services import maintenance, papers, word
+from papernest.services import acquire_wanted, attach, maintenance, papers, review, word
 from papernest.services.knowledge_ops import RegenPreview, preview_regenerate
 from papernest.services.maintenance import DeletePlan, DeleteResult
 from papernest.services.paper_edit import (
     PaperEdit,
     PaperEditResult,
+    apply_clear_note_basis,
     apply_edit_paper,
+    plan_clear_note_basis,
     plan_edit_paper,
 )
 from papernest.services.papers import PaperSelection
@@ -35,6 +38,7 @@ from papernest.services.regenerate import RegenParams
 
 class PaperDetailPage(Page):
     detail: DetailPanel
+    open_review = Signal(str)  # 审核条目 id：切到收件页并选中它（按全文重写）
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -259,6 +263,12 @@ class PaperDetailPage(Page):
             self.detail.btn_copy.flash("已复制")
         elif key == "word":
             self.insert_to_word(ck)
+        elif key == "find":
+            self.find_pdf(ck)
+        elif key == "attach":
+            self.attach_pdf(ck)
+        elif key == "rewrite":
+            self.rewrite_note(ck)
         elif key == "more":
             menu = self.build_more_menu(ck)
             menu.exec(self.more_menu_pos(menu))
@@ -309,6 +319,10 @@ class PaperDetailPage(Page):
         menu.addAction("在资源管理器中显示").triggered.connect(lambda: self.reveal(citekey))
         menu.addAction("复制引用").triggered.connect(lambda: self.copy_reference(citekey))
         menu.addAction("重新生成笔记…").triggered.connect(lambda: self.regenerate(citekey))
+        if self.detail.data is not None and self.detail.data.note_basis:
+            menu.addAction("去掉“仅据摘要”标记…").triggered.connect(
+                lambda: self.clear_basis(citekey)
+            )
         related = self.detail.data.related if self.detail.data is not None else []
         sub = menu.addMenu("相关文献")
         sub.setStyleSheet(menu_stylesheet())
@@ -354,6 +368,142 @@ class PaperDetailPage(Page):
         value = settings.value("writing/style")
         return str(value) if value else None
 
+    # ---- 只有题录的条目（规格 10e 第 8 节） ----
+
+    def find_pdf(self, citekey: str) -> None:
+        """加入待下载（citekey 预填），下好后自动挂回这一篇。"""
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def done(res: object) -> None:
+            assert isinstance(res, acquire_wanted.WantedAddResult)
+            if res.added:
+                self.notify("已加入待下载；到收件的“待下载”里点“协助下载”，下好后自动挂回这一篇")
+            else:
+                why = "；".join(s.detail or s.reason for s in res.skipped) or "没有加入"
+                self.notify(f"没有加入待下载：{why}")
+
+        self._run(lambda: acquire_wanted.wanted_for_paper(ctx, citekey), done)
+
+    def choose_pdf(self) -> Path | None:
+        """选一份本机 PDF；测试里替换。"""
+        name, _f = QFileDialog.getOpenFileName(self, "选择要挂上的 PDF", "", "PDF（*.pdf）")
+        return Path(name) if name else None
+
+    def attach_pdf(self, citekey: str) -> None:
+        """选文件 → 预览 → 确认 → 挂上；笔记不是全文笔记时就地问"现在按全文重写吗"。"""
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+        path = self.choose_pdf()
+        if path is None:
+            return
+
+        def planned(plan: object) -> None:
+            assert isinstance(plan, attach.AttachPlan)
+            if not self.confirm_attach(plan):
+                return
+            self._run(lambda: attach.apply_attach_pdf(ctx, plan), applied)
+
+        def applied(res: object) -> None:
+            assert isinstance(res, attach.AttachResult)
+            self.notify("已附上 PDF，原文件保留在原处")
+            self.after_edits(citekey, False)
+            if res.review_id and self.ask_rewrite_now(citekey):
+                self.rewrite_note(citekey, res.review_id)
+
+        self._run(lambda: attach.plan_attach_pdf(ctx, citekey, path), planned)
+
+    def confirm_attach(self, plan: attach.AttachPlan) -> bool:
+        """预览后确认；测试里替换。"""
+        notes = [w.message for w in plan.warnings]
+        notes.append("文件会复制到库里，你选的原文件不动。")
+        dlg = PlanDialog(
+            "附上 PDF",
+            f"把「{plan.pdf_name}」（{plan.pages} 页）挂到「{plan.citekey}」？",
+            [],
+            1,
+            ok_text="挂上",
+            notes=notes,
+            parent=self,
+        )
+        return dlg.exec() == PlanDialog.DialogCode.Accepted
+
+    def ask_rewrite_now(self, citekey: str) -> bool:
+        """挂上 PDF 后：笔记目前不是按全文写的。返回 True = 重写。测试里替换。"""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("按全文重写笔记")
+        box.setText("现在按全文重写笔记吗？")
+        box.setInformativeText("会调用 LLM；研究笔记、星级与标签保留。选“先不”可以稍后再做。")
+        yes = box.addButton("重写", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("先不", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(yes)
+        box.exec()
+        return box.clickedButton() is yes
+
+    def rewrite_note(self, citekey: str, review_id: str | None = None) -> None:
+        """ "按全文重写笔记"：有开着的 fulltext_rewrite 审核就提交它的"重写"决定（或去收件里看）；
+        没有就直接按全文重新生成（先确认）。"""
+        if self.session is None:
+            return
+        session = self.session
+        ctx = session.ctx
+
+        def found(rid: object) -> None:
+            if rid is None:
+                self.regenerate(citekey)
+                return
+            assert isinstance(rid, str)
+            if review_id is not None:  # 刚挂上时用户已在对话框里选了"重写"：直接提交
+                self._run(
+                    lambda: review.resolve(
+                        ctx, rid, {"action": "rewrite"}, "user:gui", runner=session.runner
+                    ),
+                    lambda _r: self.notify("已开始按全文重写笔记，进度见左下角任务卡"),
+                )
+            else:
+                self.open_review.emit(rid)
+
+        if review_id is not None:
+            found(review_id)
+            return
+        self._run(lambda: find_rewrite_review(ctx, citekey), found)
+
+    def clear_basis(self, citekey: str) -> None:
+        """去掉"仅据摘要"标记：先确认。"""
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def planned(plan: object) -> None:
+            if not getattr(plan, "changed", False):
+                self.notify("这一篇没有“仅据摘要”标记")
+                return
+            if not self.confirm_clear_basis(citekey):
+                return
+            self._run(lambda: apply_clear_note_basis(ctx, citekey), done)
+
+        def done(_r: object) -> None:
+            self.notify("已去掉标记")
+            self.after_edits(citekey, False)
+
+        self._run(lambda: plan_clear_note_basis(ctx, citekey), planned)
+
+    def confirm_clear_basis(self, citekey: str) -> bool:
+        """测试里替换。"""
+        dlg = PlanDialog(
+            "去掉“仅据摘要”标记",
+            f"去掉「{citekey}」的笔记来历标记？",
+            [],
+            1,
+            ok_text="去掉标记",
+            notes=["只在你已经读过全文、笔记也改好之后用。笔记正文不会改动。"],
+            parent=self,
+        )
+        return dlg.exec() == PlanDialog.DialogCode.Accepted
+
     def regenerate(self, citekey: str) -> None:
         if self.session is None:
             return
@@ -382,7 +532,10 @@ class PaperDetailPage(Page):
     def confirm_regenerate(self, citekey: str, prev: RegenPreview) -> bool:
         """预览后确认；测试里替换。"""
         t = prev.plan.targets[0]
-        src = "已有的正文缓存" if t.text_source == "text" else "从 PDF 重新抽正文"
+        src = {
+            "text": "已有的正文缓存",
+            "abstract": "题录里的摘要（没有全文，只写简版）",
+        }.get(t.text_source, "从 PDF 重新抽正文")
         notes = [
             f"预计调用 LLM {prev.estimated_calls} 次；正文来源：{src}。",
             "研究笔记、星级与标签会保留；其余小节按新结果覆盖。",

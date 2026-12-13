@@ -21,6 +21,7 @@ from papernest.services import discovery as discovery_svc
 from papernest.services.acquire import AcquireParams
 from papernest.services.context import ServiceContext
 from papernest.services.discovery import DiscoverParams
+from papernest.services.discovery_export import export_refs
 from papernest.services.jobs import JobRunner
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -102,6 +103,22 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
         """
         return run(lambda: export_paths(ctx, discovery_svc.export_run(ctx, run_id)))
 
+    @server.tool(annotations=ADDITIVE)
+    def discover_export_refs(
+        run_id: str, format: Literal["ris", "bibtex"] = "ris", keys: list[str] | None = None
+    ) -> CallToolResult:
+        """把一次查新的候选导出成 RIS 或 BibTeX 文件（含摘要），给 Zotero/EndNote 读入。
+
+        keys 取自 discover_show，缺省导出整次运行。文件写在库的 exports/discovery/ 下
+        （可再生，同一次查新重复导出会覆盖），返回相对库根的路径。
+        """
+
+        def body() -> dict[str, str]:
+            path = export_refs(ctx, run_id, format, keys)
+            return {"path": path.resolve().relative_to(ctx.library.root.resolve()).as_posix()}
+
+        return run(body)
+
     @server.tool(annotations=READ_ONLY)
     def discover_watermarks() -> CallToolResult:
         """列出各领域的水位（上次扫描到哪一天）与修改历史。只读；改水位请用 CLI 或界面。"""
@@ -113,23 +130,34 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
         keys: list[str] | None = None,
         dois: list[str] | None = None,
         field: str | None = None,
+        citekey: str | None = None,
     ) -> CallToolResult:
         """把文献加进待下载清单。会改库（只新增清单行，可用 wanted_dismiss 撤销）。
 
-        二选一：run_id + keys（勾选某次查新里的候选，keys 取自 discover_show），或 dois（一批 DOI；
-        会查 Crossref 核实题名，查不到也照样加入并标"未核实"）。field 贴 DOI 时可记下所属领域。
-        已在库里、inbox 里或清单里的会被跳过并说明原因。
+        三选一：run_id + keys（勾选某次查新里的候选，keys 取自 discover_show），或 dois（一批 DOI；
+        会查 Crossref 核实题名，查不到也照样加入并标"未核实"），或 citekey（为库内没有 PDF 的
+        条目找 PDF：条目须有 DOI，下好后自动挂回该条目，citekey 不变）。
+        field 贴 DOI 时可记下所属领域。
+        已在库里（有 PDF 的）、inbox 里或清单里的会被跳过并说明原因。
         """
 
         def body() -> Any:
+            if citekey:
+                if dois or run_id or keys:
+                    raise PaperNestError(
+                        ErrorCode.INVALID_ARGUMENT, "citekey 不能与 run_id、keys、dois 同用"
+                    )
+                return wanted_svc.wanted_for_paper(ctx, citekey)
             if dois:
                 if run_id or keys:
                     raise PaperNestError(
-                        ErrorCode.INVALID_ARGUMENT, "请二选一：run_id + keys，或 dois"
+                        ErrorCode.INVALID_ARGUMENT, "请三选一：run_id + keys，或 dois，或 citekey"
                     )
                 return wanted_svc.wanted_from_dois(ctx, dois, field=field)
             if not run_id or not keys:
-                raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "请二选一：run_id + keys，或 dois")
+                raise PaperNestError(
+                    ErrorCode.INVALID_ARGUMENT, "请三选一：run_id + keys，或 dois，或 citekey"
+                )
             return wanted_svc.wanted_from_hits(ctx, run_id, keys)
 
         return run(body)

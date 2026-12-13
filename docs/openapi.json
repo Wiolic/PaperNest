@@ -637,6 +637,193 @@
         "title": "AssistPlanItem",
         "type": "object"
       },
+      "Attach": {
+        "additionalProperties": false,
+        "description": "duplicate 的\"挂到这一篇\"：命中条目仍无主文件时，把这份 PDF 挂给它（规格 10e 第 6.1 节）。",
+        "properties": {
+          "action": {
+            "const": "attach",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "Attach",
+        "type": "object"
+      },
+      "AttachPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "citekey": {
+            "title": "Citekey",
+            "type": "string"
+          },
+          "note_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "abstract",
+                  "metadata"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Basis"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "paper_doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Doi"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "pdf_doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Doi"
+          },
+          "pdf_name": {
+            "title": "Pdf Name",
+            "type": "string"
+          },
+          "scanned": {
+            "title": "Scanned",
+            "type": "boolean"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/AttachWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "citekey",
+          "path",
+          "pdf_name",
+          "sha256",
+          "pages",
+          "char_count",
+          "scanned"
+        ],
+        "title": "AttachPlan",
+        "type": "object"
+      },
+      "AttachPlanRequest": {
+        "properties": {
+          "data_b64": {
+            "title": "Data B64",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "data_b64"
+        ],
+        "title": "AttachPlanRequest",
+        "type": "object"
+      },
+      "AttachResult": {
+        "additionalProperties": false,
+        "properties": {
+          "citekey": {
+            "title": "Citekey",
+            "type": "string"
+          },
+          "main_file": {
+            "title": "Main File",
+            "type": "string"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "text_written": {
+            "title": "Text Written",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/AttachWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "citekey",
+          "main_file",
+          "text_written"
+        ],
+        "title": "AttachResult",
+        "type": "object"
+      },
+      "AttachWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "doi_differs",
+              "scanned"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "AttachWarning",
+        "type": "object"
+      },
       "AutociteApplyRequest": {
         "properties": {
           "choices": {
@@ -910,6 +1097,24 @@
           "text"
         ],
         "title": "CiteRequest",
+        "type": "object"
+      },
+      "ClearBasisResult": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "citekey": {
+            "title": "Citekey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "citekey",
+          "changed"
+        ],
+        "title": "ClearBasisResult",
         "type": "object"
       },
       "ClearInboxPlan": {
@@ -2024,6 +2229,29 @@
         "title": "DoctorReport",
         "type": "object"
       },
+      "DoiSource": {
+        "additionalProperties": false,
+        "properties": {
+          "dois": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dois",
+            "type": "array"
+          },
+          "kind": {
+            "const": "doi",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "dois"
+        ],
+        "title": "DoiSource",
+        "type": "object"
+      },
       "DuplicatePair": {
         "properties": {
           "a": {
@@ -2387,6 +2615,69 @@
         "title": "ExportKind",
         "type": "string"
       },
+      "ExportRefsBody": {
+        "properties": {
+          "format": {
+            "enum": [
+              "ris",
+              "bibtex"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "ExportRefsBody",
+        "type": "object"
+      },
+      "ExportRefsResult": {
+        "properties": {
+          "format": {
+            "enum": [
+              "ris",
+              "bibtex"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "format",
+          "path",
+          "url"
+        ],
+        "title": "ExportRefsResult",
+        "type": "object"
+      },
       "ExportRequest": {
         "properties": {
           "apply": {
@@ -2617,6 +2908,55 @@
         "title": "FieldInfo",
         "type": "object"
       },
+      "FileSource": {
+        "additionalProperties": false,
+        "description": "`path`（本机路径）或 `data_b64` + `filename`（REST 上传）二选一。",
+        "properties": {
+          "data_b64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data B64"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "kind": {
+            "const": "file",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "FileSource",
+        "type": "object"
+      },
       "FolderItem": {
         "properties": {
           "citekey": {
@@ -2664,6 +3004,34 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HitSource": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "hit",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "run_id",
+          "keys"
+        ],
+        "title": "HitSource",
         "type": "object"
       },
       "InboxFile": {
@@ -3959,6 +4327,282 @@
           "topics_edited"
         ],
         "title": "MergeResult",
+        "type": "object"
+      },
+      "MetaApplyRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "write_notes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Notes"
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
+        "title": "MetaApplyRequest",
+        "type": "object"
+      },
+      "MetaPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MetaPlanItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "llm_calls": {
+            "title": "Llm Calls",
+            "type": "integer"
+          },
+          "network_calls_estimate": {
+            "title": "Network Calls Estimate",
+            "type": "integer"
+          },
+          "parse_errors": {
+            "items": {
+              "$ref": "#/components/schemas/RefParseErrorItem"
+            },
+            "title": "Parse Errors",
+            "type": "array"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "doi",
+              "hit",
+              "file"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "write_notes": {
+            "title": "Write Notes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan_id",
+          "created_at",
+          "expires_at",
+          "source_kind",
+          "items",
+          "write_notes",
+          "llm_calls",
+          "network_calls_estimate"
+        ],
+        "title": "MetaPlan",
+        "type": "object"
+      },
+      "MetaPlanItem": {
+        "additionalProperties": false,
+        "properties": {
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "entry_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Type"
+          },
+          "has_abstract": {
+            "default": false,
+            "title": "Has Abstract",
+            "type": "boolean"
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "selected_default": {
+            "default": false,
+            "title": "Selected Default",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "verdict": {
+            "enum": [
+              "new",
+              "duplicate",
+              "invalid"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "key",
+          "verdict"
+        ],
+        "title": "MetaPlanItem",
+        "type": "object"
+      },
+      "MetaPlanRequest": {
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "doi": "#/components/schemas/DoiSource",
+                "file": "#/components/schemas/FileSource",
+                "hit": "#/components/schemas/HitSource"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DoiSource"
+              },
+              {
+                "$ref": "#/components/schemas/HitSource"
+              },
+              {
+                "$ref": "#/components/schemas/FileSource"
+              }
+            ],
+            "title": "Source"
+          },
+          "write_notes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Notes"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "MetaPlanRequest",
         "type": "object"
       },
       "MoveRec": {
@@ -5492,6 +6136,30 @@
         "title": "RecentLibrary",
         "type": "object"
       },
+      "RefParseErrorItem": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "line",
+          "message"
+        ],
+        "title": "RefParseErrorItem",
+        "type": "object"
+      },
       "RefreshResult": {
         "properties": {
           "changed": {
@@ -5725,7 +6393,8 @@
           "text_source": {
             "enum": [
               "text",
-              "pdf"
+              "pdf",
+              "abstract"
             ],
             "title": "Text Source",
             "type": "string"
@@ -5974,6 +6643,17 @@
           },
           "item": {
             "$ref": "#/components/schemas/ReviewItem"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "ledger_outcome": {
             "anyOf": [
@@ -6353,6 +7033,22 @@
           "created_at"
         ],
         "title": "ReviewItem",
+        "type": "object"
+      },
+      "Rewrite": {
+        "additionalProperties": false,
+        "description": "fulltext_rewrite 的\"按全文重写\"：提交 regenerate 任务（force、include_read）。",
+        "properties": {
+          "action": {
+            "const": "rewrite",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "Rewrite",
         "type": "object"
       },
       "SearchResult": {
@@ -8864,6 +9560,59 @@
         ]
       }
     },
+    "/api/v1/discovery/runs/{run_id}/export-refs": {
+      "post": {
+        "description": "把候选导出成 RIS/BibTeX（含摘要），给 Zotero/EndNote 读入。",
+        "operationId": "export_run_refs_api_v1_discovery_runs__run_id__export_refs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRefsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRefsResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Run Refs",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/api/v1/discovery/runs/{run_id}/hits": {
       "get": {
         "operationId": "list_hits_api_v1_discovery_runs__run_id__hits_get",
@@ -9287,6 +10036,90 @@
           }
         },
         "summary": "Start Ingest",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/api/v1/ingest/meta/apply": {
+      "post": {
+        "description": "提交任务 ingest_meta（后台）；LLM 调用 > 20 次且未 confirm 报 409。",
+        "operationId": "apply_meta_api_v1_ingest_meta_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Meta",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/api/v1/ingest/meta/plan": {
+      "post": {
+        "description": "题录入库预览（同步，不触网、不调 LLM）。文件用 data_b64 + filename，受 max_upload_mb。",
+        "operationId": "plan_meta_api_v1_ingest_meta_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Meta",
         "tags": [
           "ingest"
         ]
@@ -11193,6 +12026,155 @@
         ]
       }
     },
+    "/api/v1/papers/{ck}/attach/apply": {
+      "post": {
+        "description": "执行 attach/plan 给出的计划；只认暂存目录里的文件，不接受任意本机路径。",
+        "operationId": "attach_apply_api_v1_papers__ck__attach_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ck",
+            "required": true,
+            "schema": {
+              "title": "Ck",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attach Apply",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{ck}/attach/plan": {
+      "post": {
+        "description": "上传 PDF 内容并预览挂上去的结果（不写库）；文件暂存在 .papernest/cache/attach/。",
+        "operationId": "attach_plan_api_v1_papers__ck__attach_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ck",
+            "required": true,
+            "schema": {
+              "title": "Ck",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attach Plan",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{ck}/clear-basis": {
+      "post": {
+        "description": "去掉“仅据摘要”标记（用户已按全文改好笔记）；没有标记时 changed 为 false。",
+        "operationId": "paper_clear_basis_api_v1_papers__ck__clear_basis_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ck",
+            "required": true,
+            "schema": {
+              "title": "Ck",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearBasisResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Paper Clear Basis",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
     "/api/v1/papers/{ck}/files/{name}": {
       "get": {
         "operationId": "paper_file_api_v1_papers__ck__files__name__get",
@@ -11321,6 +12303,49 @@
           }
         },
         "summary": "Paper Snapshot",
+        "tags": [
+          "papers"
+        ]
+      }
+    },
+    "/api/v1/papers/{ck}/wanted": {
+      "post": {
+        "description": "为没有主文件的库内条目找 PDF：加入待下载（citekey 预填），下好后自动挂回。",
+        "operationId": "paper_wanted_api_v1_papers__ck__wanted_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ck",
+            "required": true,
+            "schema": {
+              "title": "Ck",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WantedAddResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Paper Wanted",
         "tags": [
           "papers"
         ]
@@ -11929,6 +12954,7 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
+                    "attach": "#/components/schemas/Attach",
                     "bind": "#/components/schemas/Bind",
                     "exclude": "#/components/schemas/Exclude",
                     "ingest": "#/components/schemas/IngestMeta",
@@ -11936,6 +12962,7 @@
                     "keep": "#/components/schemas/Keep",
                     "no_doi": "#/components/schemas/NoDoi",
                     "retry": "#/components/schemas/Retry",
+                    "rewrite": "#/components/schemas/Rewrite",
                     "skip": "#/components/schemas/Skip",
                     "use_doi": "#/components/schemas/UseDoi"
                   },
@@ -11968,6 +12995,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/Retry"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Rewrite"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Attach"
                   }
                 ],
                 "title": "Decision"

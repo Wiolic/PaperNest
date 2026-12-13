@@ -2,18 +2,32 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import shutil
+import uuid
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.index import Facets, SearchQuery, SearchResult, SortKey
 from papernest.core.models import PaperType, Status
 from papernest.interfaces.api.deps import CtxDep
+from papernest.services import acquire_wanted as wanted_service
+from papernest.services import attach as attach_service
 from papernest.services import enrich as enrich_service
+from papernest.services import paper_edit as edit_service
 from papernest.services import papers as papers_service
+from papernest.services.acquire_wanted import WantedAddResult
+from papernest.services.attach import AttachPlan, AttachResult
+from papernest.services.context import ServiceContext
 from papernest.services.enrich import EnrichOutcome, EnrichPlan, EnrichRequest
+from papernest.services.ingest import max_upload_bytes
+from papernest.services.paper_edit import ClearBasisResult
 from papernest.services.papers import OpenResult, PaperDetail
 
 router = APIRouter(tags=["papers"])
@@ -184,3 +198,68 @@ def paper_file(ck: str, name: str, ctx: CtxDep) -> FileResponse:
     return FileResponse(
         path, filename=path.name, content_disposition_type="inline", headers=headers
     )
+
+
+# ---- 只有题录的条目（规格 10e 第 9 节） ----
+
+
+class AttachPlanRequest(BaseModel):
+    filename: str
+    data_b64: str  # PDF 内容；受 max_upload_mb
+
+
+def _stage_dir(ctx: ServiceContext) -> Path:
+    return ctx.library.state_dir / "cache" / "attach"
+
+
+@router.post("/papers/{ck}/attach/plan", response_model=AttachPlan)
+def attach_plan(ck: str, body: AttachPlanRequest, ctx: CtxDep) -> AttachPlan:
+    """上传 PDF 内容并预览挂上去的结果（不写库）；文件暂存在 .papernest/cache/attach/。"""
+    limit = max_upload_bytes(ctx)
+    if len(body.data_b64) > limit * 4 // 3 + 8:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"文件超过上传上限 {limit // (1024 * 1024)} MB：{body.filename}",
+            {"max_upload_mb": limit // (1024 * 1024)},
+        )
+    try:
+        data = base64.b64decode(body.data_b64, validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "上传内容不是合法的 base64") from e
+    name = Path(body.filename.replace("\\", "/")).name or "upload.pdf"
+    folder = _stage_dir(ctx) / uuid.uuid4().hex[:12]
+    folder.mkdir(parents=True)
+    staged = folder / name
+    staged.write_bytes(data)
+    try:
+        return attach_service.plan_attach_pdf(ctx, ck, staged)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+@router.post("/papers/{ck}/attach/apply", response_model=AttachResult)
+def attach_apply(ck: str, body: AttachPlan, ctx: CtxDep) -> AttachResult:
+    """执行 attach/plan 给出的计划；只认暂存目录里的文件，不接受任意本机路径。"""
+    staged = Path(body.path)
+    root = _stage_dir(ctx).resolve()
+    if body.citekey != ck or root not in staged.resolve().parents:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, "计划不是由 attach/plan 生成的，请重新预览"
+        )
+    try:
+        return attach_service.apply_attach_pdf(ctx, body)
+    finally:
+        shutil.rmtree(staged.parent, ignore_errors=True)
+
+
+@router.post("/papers/{ck}/wanted", response_model=WantedAddResult)
+def paper_wanted(ck: str, ctx: CtxDep) -> WantedAddResult:
+    """为没有主文件的库内条目找 PDF：加入待下载（citekey 预填），下好后自动挂回。"""
+    return wanted_service.wanted_for_paper(ctx, ck)
+
+
+@router.post("/papers/{ck}/clear-basis", response_model=ClearBasisResult)
+def paper_clear_basis(ck: str, ctx: CtxDep) -> ClearBasisResult:
+    """去掉“仅据摘要”标记（用户已按全文改好笔记）；没有标记时 changed 为 false。"""
+    return edit_service.apply_clear_note_basis(ctx, ck)

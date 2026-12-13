@@ -28,7 +28,8 @@ SPEC_TOOLS = {
     "topic_docx", "paper_regenerate", "perf_extract", "perf_query",
     "discover_fields", "discover", "discover_runs", "discover_show", "discover_export",
     "discover_watermarks", "wanted_add", "wanted_list", "wanted_dismiss", "wanted_reset",
-    "acquire", "acquire_status",
+    "acquire", "acquire_status", "ingest_meta_plan", "ingest_meta_apply", "paper_attach_plan",
+    "paper_attach_apply", "paper_clear_basis", "discover_export_refs",
     "word_status", "word_styles", "word_insert", "word_refresh", "word_set_style",
     "word_autocite", "word_autocite_apply", "word_plain", "word_upgrade_legacy",
 }  # fmt: skip

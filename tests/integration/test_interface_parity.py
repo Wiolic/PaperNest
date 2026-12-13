@@ -71,6 +71,39 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         [("POST", "/api/v1/ingest/urls/plan"), ("POST", "/api/v1/ingest/urls/apply")],
         ["ingest_urls_plan", "ingest_urls_apply"],
     ),
+    (
+        "ingest.meta",
+        ("ingest", "meta"),
+        [("POST", "/api/v1/ingest/meta/plan"), ("POST", "/api/v1/ingest/meta/apply")],
+        ["ingest_meta_plan", "ingest_meta_apply"],
+    ),
+    (
+        "paper.attach",
+        ("paper", "attach"),
+        [
+            ("POST", "/api/v1/papers/{ck}/attach/plan"),
+            ("POST", "/api/v1/papers/{ck}/attach/apply"),
+        ],
+        ["paper_attach_plan", "paper_attach_apply"],
+    ),
+    (
+        "paper.clear_basis",
+        ("paper", "edit"),
+        [("POST", "/api/v1/papers/{ck}/clear-basis")],
+        ["paper_clear_basis"],
+    ),
+    (
+        "acquire.add_paper",
+        ("acquire", "add"),
+        [("POST", "/api/v1/papers/{ck}/wanted")],
+        [],
+    ),
+    (
+        "discover.export_refs",
+        ("discover", "export"),
+        [("POST", "/api/v1/discovery/runs/{run_id}/export-refs")],
+        ["discover_export_refs"],
+    ),
     ("inbox.add", ("inbox", "add"), [("POST", "/api/v1/inbox")], ["inbox_add"]),
     ("inbox.list", ("inbox", "list"), [("GET", "/api/v1/inbox")], ["inbox_list"]),
     (

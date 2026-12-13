@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QTextCursor
 from PySide6.QtWidgets import (
     QDialog,
@@ -22,10 +22,10 @@ from PySide6.QtWidgets import (
 
 from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import JobLogLine, JobRecord
-from papernest.interfaces.gui import theme
+from papernest.interfaces.gui import meta_data, theme
 from papernest.interfaces.gui.jobs_bridge import JobsBridge, JobsSnapshot
 from papernest.interfaces.gui.text import job_kind_label, job_status_label
-from papernest.interfaces.gui.widgets.common import TextLine
+from papernest.interfaces.gui.widgets.common import LinkLine, TextLine
 from papernest.interfaces.gui.widgets.text import draw_centered_text, text_width
 from papernest.interfaces.gui.worker import run_in_thread
 from papernest.services import jobs
@@ -117,6 +117,8 @@ class JobRow(QWidget):
 
 
 class JobsDialog(QDialog):
+    open_paper = Signal(str)  # 点"已挂到 <标题>"：到文献页打开那一篇
+
     def __init__(
         self,
         session: GuiSession,
@@ -163,6 +165,12 @@ class JobsDialog(QDialog):
         self.log.setReadOnly(True)
         self.log.setPlaceholderText("还没有日志")
         self.log.verticalScrollBar().valueChanged.connect(self._on_log_scroll)
+        self.summary = TextLine(
+            "", theme.font(13, weight=QFont.Weight.DemiBold), theme.INK, height=22
+        )
+        self.summary.setVisible(False)
+        self.links = QVBoxLayout()
+        self.links.setSpacing(2)
         self.outcome = QPlainTextEdit()
         self.outcome.setReadOnly(True)
         self.outcome.setMaximumHeight(110)
@@ -183,6 +191,8 @@ class JobsDialog(QDialog):
         right.addWidget(self.params_toggle, 0, Qt.AlignmentFlag.AlignLeft)
         right.addWidget(self.params)
         right.addWidget(self.log, 1)
+        right.addWidget(self.summary)
+        right.addLayout(self.links)
         right.addWidget(self.outcome)
         right.addLayout(buttons)
         root.addLayout(right, 1)
@@ -236,6 +246,8 @@ class JobsDialog(QDialog):
                 w.setVisible(False)
             self.params.setVisible(False)
             self.outcome.setVisible(False)
+            self.summary.setVisible(False)
+            self._clear_links()
             self.log.clear()
             return
         if job.id != self._selected:
@@ -267,9 +279,43 @@ class JobsDialog(QDialog):
             outcome = "结果：\n" + json.dumps(job.result, ensure_ascii=False, indent=2)
         self.outcome.setPlainText(outcome)
         self.outcome.setVisible(bool(outcome))
+        self._show_summary(job)
         self.cancel_btn.setVisible(job.status in ACTIVE)
         self.resume_btn.setVisible(job.status in ("interrupted", "failed", "cancelled"))
         self._fetch_logs(job.id)
+
+    def _clear_links(self) -> None:
+        while self.links.count():
+            it = self.links.takeAt(0)
+            w = it.widget() if it is not None else None
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+
+    def _show_summary(self, job: JobRecord) -> None:
+        """结果上方的一句话；入库结果里挂回已有条目的，列出可点的"已挂到 <标题>"。"""
+        self._clear_links()
+        done = job.result is not None and job.status not in ACTIVE and not job.error
+        text = meta_data.result_summary(job.kind, job.result) if done else ""
+        self.summary.set_text(text)
+        self.summary.setVisible(bool(text))
+        cks = meta_data.attached_citekeys(job.kind, job.result) if done else []
+        if not cks:
+            return
+        ctx = self.session.ctx
+        job_id = job.id
+
+        def done_titles(res: object) -> None:
+            if self._selected != job_id:
+                return
+            assert isinstance(res, list)
+            self._clear_links()
+            for ck, title in res:
+                link = LinkLine(meta_data.attached_text(title))
+                link.clicked.connect(lambda c=ck: self.open_paper.emit(c))
+                self.links.addWidget(link, 0, Qt.AlignmentFlag.AlignLeft)
+
+        run_in_thread(lambda: meta_data.attached_titles(ctx, cks), done_titles, self._report)
 
     def _fetch_logs(self, job_id: str) -> None:
         if self._log_inflight:

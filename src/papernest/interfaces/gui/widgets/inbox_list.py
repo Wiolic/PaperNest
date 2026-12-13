@@ -477,6 +477,7 @@ class AddBar(QWidget):
     files_dropped = Signal(list)  # list[Path]
     text_dropped = Signal(str)
     choose_clicked = Signal()
+    refs_clicked = Signal()  # "导入题录…"：选 .ris/.bib/.txt
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -487,6 +488,10 @@ class AddBar(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 0, 12, 0)
         lay.addStretch(1)
+        self.choose_refs = ActionButton("导入题录…")
+        self.choose_refs.setToolTip("导入 RIS、BibTeX 题录文件（只存题录，不要 PDF）")
+        self.choose_refs.clicked.connect(self.refs_clicked)
+        lay.addWidget(self.choose_refs)
         self.choose = ActionButton("选择文件")
         self.choose.clicked.connect(self.choose_clicked)
         lay.addWidget(self.choose)
@@ -495,7 +500,7 @@ class AddBar(QWidget):
         return QRectF(58, ADD_H / 2 - 18, 220, 18)
 
     def hint_rect(self) -> QRectF:
-        return QRectF(58, ADD_H / 2 + 1, self.choose.x() - 66, 18)
+        return QRectF(58, ADD_H / 2 + 1, self.choose_refs.x() - 66, 18)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)

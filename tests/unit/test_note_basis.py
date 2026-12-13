@@ -176,7 +176,7 @@ def test_regenerate_merge_keeps_abstract_and_note_basis(small_lib_path: Path) ->
         new, _ = merge_note(ctx, vocab, old, _extraction())
         assert abstract_text(new) == "原文摘要"
         assert [s.heading for s in new.sections][-2:] == [ABSTRACT_HEADING, RESEARCH_NOTE_HEADING]
-        assert new.paper.note_basis == "abstract"  # 合并本身不改它（由重生成流程决定）
+        assert new.paper.note_basis is None  # 按全文写成，"仅据摘要"标记随之删去（第 7.1 节）
     finally:
         ctx.close()
 
@@ -257,17 +257,16 @@ def test_state_accepts_new_enums_and_old_db_upgrades(small_lib_path: Path) -> No
         ctx.close()
 
 
-def test_new_review_kinds_resolve_not_supported_yet(small_lib_path: Path) -> None:
+def test_fulltext_rewrite_review_registered(small_lib_path: Path) -> None:
     from papernest.services import review
 
     ctx = ServiceContext.open(small_lib_path)
     try:
         item = ctx.state.review_add("fulltext_rewrite", {"citekey": A})
         assert review.list_items(ctx, kind="fulltext_rewrite")[0].id == item.id
-        assert review.ACTIONS["fulltext_rewrite"] == ["keep", "skip"]
-        with pytest.raises(PaperNestError) as ei:
-            review.resolve(ctx, item.id, {"action": "keep"}, "user:cli")
-        assert ei.value.code == ErrorCode.NOT_SUPPORTED
+        assert review.ACTIONS["fulltext_rewrite"] == ["rewrite", "keep", "skip"]
+        done = review.resolve(ctx, item.id, {"action": "keep"}, "user:cli")
+        assert done.item.status == "resolved"
     finally:
         ctx.close()
 

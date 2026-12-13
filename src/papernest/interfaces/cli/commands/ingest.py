@@ -15,6 +15,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.core.state import JobRecord, ReviewItem
 from papernest.interfaces.cli.commands import _maintenance as mrender
 from papernest.interfaces.cli.commands._common import JsonOpt, LibraryOpt, _context, _emit, _guard
+from papernest.services import ingest_meta as meta_service
 from papernest.services import ingest_web as web_service
 from papernest.services import maintenance_ops as ops
 from papernest.services import review as review_service
@@ -25,6 +26,14 @@ from papernest.services.ingest import (
     add_to_inbox,
     list_inbox,
     plan_ingest,
+)
+from papernest.services.ingest_meta import (
+    DoiSource,
+    FileSource,
+    HitSource,
+    MetaIngestReport,
+    MetaPlan,
+    MetaSource,
 )
 from papernest.services.ingest_web import IngestUrlReport, UrlIngestPlan
 from papernest.services.jobs import run_foreground
@@ -72,14 +81,21 @@ def _render_plan(plan: IngestPlan) -> str:
 
 
 def _render_report(r: IngestReport) -> str:
+    attached = f"已挂回 {len(r.attached)}，" if r.attached else ""
     lines = [
-        f"入库 {len(r.ingested)} 篇，重复 {len(r.duplicates)}，待审核 {len(r.review)}，"
+        f"入库 {len(r.ingested)} 篇，{attached}重复 {len(r.duplicates)}，待审核 {len(r.review)}，"
         f"跳过 {len(r.skipped)}，出错 {len(r.errors)}，LLM 调用 {r.llm_calls} 次"
     ]
     for i in r.ingested:
         si = f"（SI {len(i.si)} 个）" if i.si else ""
         lines.append(f"  [入库] {i.citekey}  ← {i.source}{si}")
         lines += [f"      警告：{w}" for w in i.warnings]
+    for a in r.attached:
+        si = f"（SI {len(a.si)} 个）" if a.si else ""
+        lines.append(f"  [挂回] {a.source} → 已挂到 {a.citekey}{si}")
+        lines += [f"      警告：{w}" for w in a.warnings]
+        if a.review_id:
+            lines.append(f"      笔记仅据摘要，可按全文重写：审核条目 {a.review_id}")
     lines += [f"  [SI 绑定] {b.source} → {b.citekey}" for b in r.si_bound]
     lines += [f"  [重复] {d.source} = {d.match}（{d.layer}）" for d in r.duplicates]
     lines += [f"  [出错] {e.source}：{e.code} {e.message}" for e in r.errors]
@@ -173,6 +189,7 @@ _URL_ROUTE = {
 _URL_OUTCOME = {
     "ingested": "入库",
     "duplicate": "重复",
+    "attached": "已挂回",
     "review": "待审核",
     "wanted": "已加入想要的文献",
     "in_library": "已在库中",
@@ -199,7 +216,10 @@ def _render_url_report(r: IngestUrlReport) -> str:
     for x in r.results:
         ck = f" {x.citekey}" if x.citekey else ""
         msg = f"：{x.message}" if x.message else ""
-        lines.append(f"  [{_URL_OUTCOME.get(x.outcome, x.outcome)}]{ck} ← {x.url}{msg}")
+        if x.outcome == "attached":
+            lines.append(f"  [已挂回] 已挂到 {x.citekey} ← {x.url}{msg}")
+        else:
+            lines.append(f"  [{_URL_OUTCOME.get(x.outcome, x.outcome)}]{ck} ← {x.url}{msg}")
         lines += [f"      警告：{w}" for w in x.warnings]
     lines += [f"警告：{w}" for w in r.warnings]
     return "\n".join(lines)
@@ -247,6 +267,118 @@ def ingest_url(
             return
         text = _render_url_report(IngestUrlReport.model_validate(rec.result)) if rec.result else ""
         _finish(rec, False, text)
+
+
+# ---- ingest meta（只入题录，规格 10e 第 9 节） ----
+
+_VERDICT = {"new": "新", "duplicate": "已在库", "invalid": "无效"}
+
+
+def render_meta_plan(plan: MetaPlan) -> str:
+    new = sum(1 for i in plan.items if i.verdict == "new")
+    dup = sum(1 for i in plan.items if i.verdict == "duplicate")
+    bad = sum(1 for i in plan.items if i.verdict == "invalid")
+    lines = [
+        f"共 {len(plan.items)} 条，新 {new}，已在库 {dup}，无效 {bad}；"
+        f"{'写简版笔记' if plan.write_notes else '只存题录'}，"
+        f"预计 LLM 调用 {plan.llm_calls} 次，联网约 {plan.network_calls_estimate} 次"
+    ]
+    for i in plan.items:
+        mark = "☑" if i.selected_default else "☐"
+        where = " ".join(x for x in (i.journal or "", str(i.year or "")) if x)
+        extra = f"（{i.reason}）" if i.reason else ""
+        match = f" → {i.match}" if i.match else ""
+        lines.append(
+            f"  {mark} {i.key}  [{_VERDICT[i.verdict]}{extra}] {i.title or '(待查)'}"
+            f" | {where or '-'} | {i.doi or '无 DOI'}{match}"
+        )
+        lines += [f"        警告：{w}" for w in i.warnings]
+    lines += [
+        f"  解析失败：第 {e.line} 行（第 {e.index} 条）{e.message}" for e in plan.parse_errors
+    ]
+    lines += [f"警告：{w}" for w in plan.warnings]
+    return "\n".join(lines)
+
+
+def render_meta_report(r: MetaIngestReport) -> str:
+    lines = [
+        f"新建 {len(r.created)}，重复 {len(r.duplicates)}，待审核 {len(r.reviews)}，"
+        f"失败 {len(r.failed)}，无效 {len(r.invalid)}，LLM 调用 {r.llm_calls} 次"
+    ]
+    for c in r.created:
+        basis = "仅据摘要" if c.note_basis == "abstract" else "只有题录"
+        lines.append(f"  [新建] {c.citekey}（{basis}）{c.title}")
+        lines += [f"      警告：{w}" for w in c.warnings]
+    for d in r.duplicates:
+        lines.append(f"  [重复] {d.title or d.key} = {d.match or '本批内'}（{d.layer}）")
+    lines += [f"  [待审核] {x.key}：{x.item_id}（{x.reason}）" for x in r.reviews]
+    lines += [f"  [失败] {x.key}：{x.reason}" for x in r.failed]
+    lines += [f"  [无效] {x.key}：{x.reason}" for x in r.invalid]
+    lines += [f"警告：{w}" for w in r.warnings]
+    if r.reviews:
+        lines.append("待审核条目用 `papernest review list` 查看")
+    return "\n".join(lines)
+
+
+def _meta_source(dois: list[str] | None, file: Path | None, hits: list[str] | None) -> MetaSource:
+    if sum([bool(dois), file is not None, bool(hits)]) != 1:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT, "请三选一：--doi D…、--file F 或 --hits RUN:KEY…"
+        )
+    if dois:
+        return DoiSource(kind="doi", dois=[x for d in dois for x in d.split()])
+    if file is not None:
+        return FileSource(kind="file", path=str(file))
+    runs: dict[str, list[str]] = {}
+    for h in hits or []:
+        run_id, sep, key = h.partition(":")
+        if not sep or not run_id or not key:
+            raise PaperNestError(ErrorCode.INVALID_ARGUMENT, f"--hits 要写成 RUN:KEY：{h}")
+        runs.setdefault(run_id, []).append(key)
+    if len(runs) != 1:
+        raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "--hits 一次只能取自同一次查新")
+    ((run_id, keys),) = runs.items()
+    return HitSource(kind="hit", run_id=run_id, keys=keys)
+
+
+@ingest_app.command("meta")
+def ingest_meta(
+    ctx: typer.Context,
+    doi: Annotated[
+        list[str] | None, typer.Option("--doi", help="DOI（可多次，或空格分隔）")
+    ] = None,
+    file: Annotated[
+        Path | None, typer.Option("--file", help="RIS 或 BibTeX 文件（只存题录，默认不调 LLM）")
+    ] = None,
+    hits: Annotated[
+        list[str] | None, typer.Option("--hits", help="查新候选 RUN:KEY（可多次）")
+    ] = None,
+    notes: Annotated[
+        bool | None,
+        typer.Option(
+            "--notes/--no-notes", help="按摘要写简版笔记（会调 LLM）；缺省：文件否、其余是"
+        ),
+    ] = None,
+    apply: Annotated[bool, typer.Option("--apply", help="真正入库；缺省只打印计划")] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="LLM 调用超过 20 次时确认")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """只入题录（没有 PDF）：DOI、查新候选或 RIS/BibTeX 文件；会建条目，写笔记时调 LLM。"""
+    with _guard(as_json), _context(ctx, library, "online" if apply else "offline") as sc:
+        plan = meta_service.plan_ingest_meta(sc, _meta_source(doi, file, hits), write_notes=notes)
+        if not apply:
+            _emit(
+                plan,
+                as_json,
+                lambda: "\n".join([render_meta_plan(plan), "（预览；加 --apply 入库）"]),
+            )
+            return
+        if not as_json:
+            typer.echo(render_meta_plan(plan))
+        rec = meta_service.apply_ingest_meta(sc, plan.plan_id, None, write_notes=notes, confirm=yes)
+        text = render_meta_report(MetaIngestReport.model_validate(rec.result)) if rec.result else ""
+        _finish(rec, as_json, text)
 
 
 # ---- inbox ----
@@ -317,6 +449,8 @@ def inbox_clear(
 
 def _item_line(i: ReviewItem) -> str:
     src = i.payload.get("source", {}).get("original_name", "")
+    if not src:  # meta_check 带 candidate，fulltext_rewrite 带 citekey
+        src = (i.payload.get("candidate") or {}).get("title") or i.payload.get("citekey", "")
     return f"{i.id}  [{i.kind}]  {src}  {i.payload.get('message', '')}"
 
 

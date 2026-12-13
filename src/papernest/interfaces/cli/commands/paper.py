@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
@@ -31,6 +32,7 @@ from papernest.interfaces.cli.commands._selection import (
     build_selection,
 )
 from papernest.interfaces.cli.commands.ingest import _finish
+from papernest.services import attach as attach_service
 from papernest.services import enrich as enrich_service
 from papernest.services import maintenance_ops as ops
 from papernest.services import papers
@@ -175,6 +177,40 @@ def paper_open(
                 sc.opener = open_path
                 papers.open_file(sc, citekey, "si" if si is not None else "pdf", si)
         _emit({"path": str(path)}, as_json, lambda: str(path))
+
+
+@paper_app.command("attach")
+def paper_attach(
+    ctx: typer.Context,
+    citekey: Annotated[str, typer.Argument(help="文献 citekey（必须没有主文件）")],
+    pdf: Annotated[Path, typer.Argument(help="本机的 PDF 文件（复制，不移动）")],
+    apply: Annotated[bool, typer.Option("--apply", help="真正挂上；缺省只预览")] = False,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """给只有题录的条目挂上 PDF（缺省只预览，--apply 才执行；原文件保留）。"""
+    with _guard(as_json), _context(ctx, library, "offline") as sc:
+        plan = attach_service.plan_attach_pdf(sc, citekey, pdf)
+        result = attach_service.apply_attach_pdf(sc, plan) if apply else None
+
+        def render() -> str:
+            lines = [f"{citekey} ← {plan.pdf_name}（{plan.pages} 页，{plan.char_count} 字）"]
+            lines += [f"  警告：{w.message}" for w in plan.warnings]
+            if result is None:
+                lines.append("（预览；加 --apply 挂上）")
+            else:
+                lines.append(f"已挂上：{result.main_file}")
+                if result.review_id:
+                    lines.append(
+                        f"笔记目前仅据摘要；按全文重写请裁决审核条目 {result.review_id}"
+                        "（review resolve --action rewrite）"
+                    )
+            return "\n".join(lines)
+
+        payload: dict[str, Any] = {"plan": plan.model_dump(mode="json")}
+        if result is not None:
+            payload["result"] = result.model_dump(mode="json")
+        _emit(payload, as_json, render)
 
 
 @paper_app.command("enrich")
