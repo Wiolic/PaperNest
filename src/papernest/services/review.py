@@ -30,6 +30,7 @@ from papernest.services.ingest_commit import (
     cleanup_sources,
     finalize_paper,
 )
+from papernest.services.ingest_meta import ingest_from_review
 from papernest.services.ingest_resolve import Resolved, fields_from_work, resolve_metadata
 from papernest.services.ingest_si import bind_to_existing, review_orphan
 from papernest.services.ingest_web import load_web_request
@@ -57,8 +58,16 @@ class IngestNew(_Dec):
     action: Literal["ingest"]
 
 
+class MetaIngest(_Dec):
+    """meta_check 的"入库"。`use` 只对 doi_mismatch 有意义：found 按查到的，candidate 按文件的。"""
+
+    action: Literal["ingest"]
+    use: Literal["found", "candidate"] | None = None
+
+
 class IngestMeta(_Dec):
     action: Literal["ingest"]
+    use: Literal["found", "candidate"] | None = None  # 只给 REST 的联合体用：meta_check 的 use
     year: int | None = None
     journal: str | None = None
     journal_abbr: str | None = None
@@ -100,12 +109,13 @@ DECISION_MODELS: dict[str, TypeAdapter[Any]] = {
     "metadata_missing": TypeAdapter(_union(IngestMeta, Skip, Exclude)),
     "non_journal": TypeAdapter(_union(IngestNew, Skip, Exclude)),
     "needs_ocr": TypeAdapter(_union(Skip, Keep, Exclude)),
-    # 10e 新类型：枚举先登记，裁决解析随后续段落实现（resolve 暂报 NOT_SUPPORTED）
-    "meta_check": TypeAdapter(_union(IngestNew, Skip)),
+    # 10e：题录入库的核对与疑似重复（第 5.4 节）
+    "meta_check": TypeAdapter(_union(MetaIngest, Skip)),
+    # 10e 新类型：裁决解析随后续段落实现（resolve 暂报 NOT_SUPPORTED）
     "fulltext_rewrite": TypeAdapter(_union(Keep, Skip)),
 }
 # 这些类型的条目没有 payload["source"]，resolve 走专门的分支（尚未实现）
-NOT_YET_RESOLVABLE = frozenset({"meta_check", "fulltext_rewrite"})
+NOT_YET_RESOLVABLE = frozenset({"fulltext_rewrite"})
 ACTIONS = {
     "duplicate": ["skip", "ingest", "exclude"],
     "doi_unverified": ["use_doi", "no_doi", "skip", "exclude"],
@@ -323,6 +333,36 @@ def _ingest_request(
     return apply_finalized(ctx, req, finalize_paper(ctx, req, ov))
 
 
+def check_meta_decision(item: ReviewItem, dec: BaseModel) -> None:
+    """meta_check 的"入库"决定体检查（预览与执行共用）：doi_mismatch 必须说明采用哪一边。"""
+    if (
+        isinstance(dec, MetaIngest)
+        and item.payload.get("reason") == "doi_mismatch"
+        and dec.use is None
+    ):
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            "doi_mismatch 条目入库要用 use 指明：found（按查到的）或 candidate（按文件的）",
+            {"id": item.id, "actions": ["found", "candidate"]},
+        )
+
+
+def _resolve_meta_check(
+    ctx: ServiceContext, item: ReviewItem, dec: _Dec, decided_by: str
+) -> ResolveResult:
+    """题录入库的审核（规格 10e 第 5.4 节）：跳过只关条目；入库同步建条目（可能调一次 P12）。"""
+    dumped = dec.model_dump(mode="json", exclude_none=True)
+    if isinstance(dec, Skip):
+        return ResolveResult(item=ctx.state.review_resolve(item.id, dumped, decided_by))
+    assert isinstance(dec, MetaIngest)
+    check_meta_decision(item, dec)
+    res = ingest_from_review(ctx, item.payload, dec.use, job_id=item.job_id)
+    closed = ctx.state.review_resolve(item.id, dumped, decided_by)
+    return ResolveResult(
+        item=closed, citekey=res.citekey or res.duplicate_of, warnings=list(res.warnings)
+    )
+
+
 def resolve(
     ctx: ServiceContext, item_id: str, decision: dict[str, Any], decided_by: str
 ) -> ResolveResult:
@@ -342,6 +382,8 @@ def resolve(
             f"暂不支持裁决 {item.kind} 类型的审核条目。",
             {"id": item_id, "kind": item.kind},
         )
+    if item.kind == "meta_check":  # 题录条目没有源文件，不走下面的台账与来源清理
+        return _resolve_meta_check(ctx, item, dec, decided_by)
     path, sha, name = _source(item)
 
     # ---- 不入库的裁决 ----
@@ -403,6 +445,8 @@ def resolve(
     elif isinstance(dec, IngestMeta):
         if dec.title and req.item.kind != "webpage":
             extra_warns.append("title 只对网页条目生效，已忽略")
+        if dec.use is not None:
+            extra_warns.append("use 只对 meta_check 条目有意义，已忽略")
         ov = Overrides(
             year=dec.year,
             journal=dec.journal,

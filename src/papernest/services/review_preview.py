@@ -25,6 +25,25 @@ _DESCRIPTIONS = {
 }
 
 
+_META_DESCRIPTIONS = {
+    "skip": "跳过：不建条目，不改查新候选状态，关闭这条审核。",
+    "found": "按查到的题录建条目（只有题录，没有 PDF）",
+    "candidate": "按文件里的题录建条目，去掉文件里的 DOI（只有题录，没有 PDF）",
+    "plain": "仍然入库：建一条只有题录的条目（没有 PDF）",
+}
+
+
+def _describe(kind: str, action: str, data: dict[str, Any], payload: dict[str, Any]) -> str:
+    if kind != "meta_check":
+        return _DESCRIPTIONS[action]
+    if action == "skip":
+        return _META_DESCRIPTIONS["skip"]
+    text = _META_DESCRIPTIONS.get(str(data.get("use")), _META_DESCRIPTIONS["plain"])
+    if payload.get("write_notes"):
+        text += "；会调用一次 LLM，只据摘要写简版笔记"
+    return text + "。"
+
+
 class ResolvePreview(BaseModel):
     item_id: str
     kind: str
@@ -51,6 +70,7 @@ def preview_resolve(ctx: ServiceContext, item_id: str, decision: dict[str, Any])
             f"暂不支持裁决 {item.kind} 类型的审核条目。",
             {"id": item_id, "kind": item.kind},
         )
+    review.check_meta_decision(item, dec)
     data = dec.model_dump(mode="json", exclude_none=True)
     action = str(data["action"])
     if action == "use_doi":
@@ -69,6 +89,6 @@ def preview_resolve(ctx: ServiceContext, item_id: str, decision: dict[str, Any])
         action=action,
         valid=True,
         will_ingest=action in _WILL_INGEST,
-        description=_DESCRIPTIONS[action],
+        description=_describe(item.kind, action, data, item.payload),
         decision=data,
     )

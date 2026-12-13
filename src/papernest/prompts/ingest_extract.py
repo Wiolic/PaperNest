@@ -37,13 +37,28 @@ _MISSING_REFS = "已提供的文字中未见参考文献列表，建议查全文
 _MISSING_VALUE = "原文未提供该数值，建议查全文/SI"
 
 
-def _tag_lines(tags: list[tuple[str, str]]) -> str:
+def tag_lines(tags: list[tuple[str, str]]) -> str:
     if not tags:
         return "（词表为空，可自行拟定 1 个最贴切的标签）"
     lines = []
     for name, desc in tags:
         lines.append(f"- {name}：{desc.strip()}" if desc.strip() else f"- {name}")
     return "\n".join(lines)
+
+
+def check_language(language: str) -> None:
+    """笔记语言检查；P01 与 P12 共用。目前只支持 zh。"""
+    if language != "zh":
+        raise PaperNestError(
+            ErrorCode.NOT_SUPPORTED,
+            f"笔记语言 {language!r} 暂不支持，目前只支持 zh",
+            {"language": language},
+        )
+
+
+def background_text(profile: str | None) -> str:
+    """课题背景的注入文字；没有配置时写固定的"未配置课题背景"。P01 与 P12 共用。"""
+    return profile.strip() if profile and profile.strip() else NO_PROFILE_NOTE
 
 
 def render_system(
@@ -53,13 +68,8 @@ def render_system(
     language: str,
 ) -> str:
     """system 提示词。`language` 目前只支持 `zh`。"""
-    if language != "zh":
-        raise PaperNestError(
-            ErrorCode.NOT_SUPPORTED,
-            f"笔记语言 {language!r} 暂不支持，目前只支持 zh",
-            {"language": language},
-        )
-    background = profile.strip() if profile and profile.strip() else NO_PROFILE_NOTE
+    check_language(language)
+    background = background_text(profile)
     section_lines = "\n".join(f'- "{s.id}"：{s.heading}' for s in sections)
     ids = "、".join(f'"{s.id}"' for s in sections)
     by_id = {s.id: s.heading for s in sections}
@@ -162,7 +172,7 @@ in situ 与 operando 是不同的实验条件，不要合并。\
 {rules_text}- 其余各节同样只根据给定文字写，信息不足就明说。
 
 # 标签词表（名称：说明）
-{_tag_lines(tags)}
+{tag_lines(tags)}
 
 # 课题背景
 {background}
