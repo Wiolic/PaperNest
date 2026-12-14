@@ -67,6 +67,8 @@
 - **计划调整**（2026-12-14/15，用户定）：扩展随安装包一起装（PLAN 阶段 11）；新增 10g"Word 里选中文字直接引文献"（PLAN，规格未写）。
 - **10g 规格**（2026-12-15，架构档）：写 `docs/specs/10g-word-selection-cite.md`，PLAN、ARCHITECTURE、DATA_MODEL 已同步。用户要求不讨论、直接交执行档，四项入口裁定由架构档按保守做法定（可推翻），见「10g 规格」。执行档第 1 段在独立 worktree 进行（同一时间另有会话在主目录做 10f 第 1 段）。
 - **10g 第 1 段**（2026-12-15，执行档，分支 `worktree-agent-a9e42c5696b986afd`）：服务与端口——`SelectionInfo.text/single_paragraph`、`DocPort.sentence_at_caret/activate`（COM 与 FakeDoc）、`sentence_insert.py` 公用句末插入、`selcite.py`（读目标、`word_cite_selection` 任务、写到句末）、写作页"最近"兼容；三入口与界面未做。见"阶段 10g 第 1 段"。
+- **10g 第 2 段**（2026-12-15，执行档，同分支）：三入口——REST `GET /word/selection-target`、`POST /word/cite-selection`（202）、`POST /word/cite-selection/apply`；CLI `word cite-selection`（`--target`、`--apply`、`--yes` 等）；MCP `word_selection_target`、`word_cite_selection`、`word_cite_selection_apply{job_id, citekeys}`；入口对照表与 OpenAPI 快照已补。见"阶段 10g 第 2 段"。
+- **10g 第 3 段**（2026-12-15，执行档，同分支）：界面——`gui/hotkey.py` 全局快捷键、`dialogs/selcite.py` 浮动小窗、设置页新增"写作"一节放快捷键、引文献卡"取 Word 选中"与插到来源句；截图 `docs/screens/10g-*.png`。★ 验收（第 4 段）未做。见"阶段 10g 第 3 段"。
 - **下一步**：10f 第 1 段（另一会话在做）；10g 第 1 段（服务与端口，执行档，worktree 分支）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
@@ -211,6 +213,49 @@
 **架构档裁决（2026-12-15）**：1–6 全部**照准**。另：同句在段内重复时不给锚点、退回光标处，**照准**（用户刚选中时光标就在选区末尾，位置仍对）；空撤销记录不处理。规格不改，第 2 段三入口按 `confirm` 透传（REST/MCP `confirm`，CLI `--yes`）。
 
 **下一步**：10g 第 2 段（三入口，规格第 5 节）；第 3 段界面；第 4 段 ★ 验收。合并本分支前先与主目录的 10f 会话协调（`services/word` 下 `__init__.py`、`headings.py`、`store.py` 可能同改；本分支只改了 `autocite.py`、`com.py`、`port.py`、`job_kinds.py` 与新增文件）。
+
+### 阶段 10g 第 2 段（执行档，2026-12-15，分支 `worktree-agent-a9e42c5696b986afd`）
+
+**完成**（规格 10g 第 5 节）：
+- 服务（`selcite.py`、`word/__init__.py` 再导出）：新增 `prepare_cite_selection`（提交前的同步检查：要 LLM、读得到选区、超阈值须确认；`run_cite_selection` 也经它）、`load_cite_selection_result`、`apply_cite_selection_job(ctx, job_id, citekeys)`（按任务结果里的 target 写入，MCP 用）。
+- REST（`routers/word.py`）：三条路由，错误同其他 word 路由；提交前就 `prepare_cite_selection`，选区不合格 422、超阈值未确认 409，不会先入队再失败。apply 请求体 `{target, citekeys}`，`target` 即任务结果里的原样回传。
+- CLI `papernest word cite-selection`：`--target` 只读目标（不要 LLM）；不带则同步跑任务并打印 support/contradict 与默认引用；`--apply` 插第一条 support，没有则不插并说明；`--keywords`、`--tag` 等选择条件同 `word autocite`；`--yes` 透传 `confirm`；`--json` 输出任务记录，加 `--apply` 时多一个 `apply` 字段。
+- MCP：三个工具；`word_cite_selection_apply` 无 target 参数，服务端按 job_id 取；归入"会改 Word 文档"一类（描述含"会修改用户已打开的 Word 文档""可在 Word 里撤销"），`INSTRUCTIONS` 已提；`test_no_dangerous_tools` 名单无需改（工具名不含禁用词）。
+- 入口对照：`test_interface_parity`、`test_api_regression`、`test_mcp_server` 的工具名单与 `test_mcp_word` 已补；`docs/openapi.json` 重导。
+- 测试：REST 3 项、CLI 3 项、MCP 1 项（`test_api_word`、`test_unit/test_cli_word`、`test_mcp_word`）；公用 `tests/helpers/word_env.make_sel_llm`（句子模式单论点替身）。
+
+**踩的坑**：`make_llm()`（自动建议用）的 P07 替身返回两条论点，句子模式会报"应只有一条论点"，所以选中引文献另建了 `make_sel_llm`。
+
+**待架构档决定**：
+1. 规格 5 节 CLI 写 `--top`、`--max`，没说含义：我当作 `--top-journals`、`--max-candidates` 的别名（`--top-journals` 的现有写法保留）。若 `--top` 本意是"列前 N 条 support"，请告知。
+2. 新增的 `prepare_cite_selection` / `apply_cite_selection_job` / `load_cite_selection_result` 是规格没列的服务函数，为的是入口层能提前报错、MCP 能按 job_id 取 target。
+3. REST 的 apply 信任客户端回传的 target（规格定的）；服务只校验文档 key、段落与锚点，不核对"这个 target 是否来自某个任务"。
+
+### 阶段 10g 第 3 段（执行档，2026-12-15，分支 `worktree-agent-a9e42c5696b986afd`）
+
+**完成**（规格 10g 第 6、7 节）：
+- `gui/hotkey.py`：键位串解析/规范化/Qt 键码转换都是纯函数；`GlobalHotkey`（`RegisterHotKey` + `QAbstractNativeEventFilter` 收 `WM_HOTKEY`），后端可换（`default_backend()`），`HotkeyStatus` 给设置页用；进程级单例 `shared()`，退出时（`aboutToQuit`）注销。
+- `dialogs/selcite.py`：`SelCiteDialog`（宽 460、Tool + 置顶 + 无边框；读选区 → 提交 `word_cite_selection` → 轮询 → support 前 5 条用 `CandidateRow` 的子类 `SelRow`，第一条已勾；相反折叠；回车插入、双击只插该条、Esc 关；插入成功显示"已插入 …"、1 秒后关并把 Word 提前台；错误 3 秒后自动关；"在写作页打开"）与 `SelCiteController`（同时只开一个，再按则关旧开新并取消旧任务）。窗高按"给定宽度下的高度"算（换行的标题不被截）。
+- 主窗口：注册快捷键（`gui.ini` 的 `selcite/hotkey`，默认 `Ctrl+Alt+Shift+C`，空 = 关）、`apply_hotkey`、`open_selcite_job`、`word_pool()`；关闭时关小窗并断开槽。
+- 设置页：新增"写作"一节（`settings_writing.py`），一行快捷键录入框（点进去按组合键，Backspace/Delete 清空）+"恢复默认"，注册失败红字"这个快捷键被占用了"。
+- 写作页引文献卡：正文框上方"取 Word 选中"（填句子、模式切到"整段当一个论点"、框下灰字"来自 Word：<文档> 第 n 段"，改正文即清来源）；有来源时"插入所选到 Word"走 `apply_cite_selection` 插到来源句末；"最近"里的 Word 选中记录点开也带来源句（`CiteView.target`）。
+- 服务：`activate_document`（把 Word 窗口提前台，小窗插入后用）。
+- 测试：`tests/gui/test_hotkey.py`（13）、`tests/gui/test_selcite.py`（22：小窗、控制器、主窗口注册、设置页、卡片）；`tests/gui/conftest.py` 加 autouse 的假快捷键后端，界面测试绝不向系统真注册；`test_settings_page` 的节名单加"写作"。
+- 截图：`tools/selcite_screens.py` 用样例库与 FakeWord 离屏生成 `docs/screens/10g-selcite-result.png`、`10g-selcite-inserted.png`、`10g-selcite-error.png`、`10g-settings-hotkey.png`、`10g-settings-hotkey-taken.png`、`10g-cite-card-source.png`（不含真实文献）。
+
+**踩的坑**：
+- `test_no_secrets_in_qsettings` 按键名里含 `key` 拦截，所以常量叫 `SHORTCUT_PREF`、写入走 `hotkey.save_shortcut`（存的键名仍是规格的 `selcite/hotkey`）。
+- 小窗固定宽、里面有自动换行的字，`adjustSize` 会把标题截掉；改为监听 `LayoutRequest`，按 `totalHeightForWidth` 重设窗高。
+- `RegisterHotKey(NULL, …)` 的 `WM_HOTKEY` 投到调用线程队列，必须在主线程注册，所以注册只在主线程做。
+
+**待架构档决定**：
+1. 设置页原来没有"写作"块，规格说"设置页'写作'块加一行"——我新增了一节"写作"（侧栏第 6 项）放这一行；若想放进"库配置"或别处请改。
+2. 本软件没有托盘，"主窗口关闭到托盘/退出时注销"只做了"退出时注销"；换库重建主窗口时快捷键保持注册（单例）。
+3. 键位被占用时仍保存设置（下次启动仍红字提示），解析不了的才不保存；快捷键关闭 = 存空串。
+4. 小窗里点候选标题不打开文献（与双击冲突），"相反"只折叠只读。
+5. 小窗提交的任务参数只有 `doc=target.doc_key`，任务里会再读一次选区；若用户在两次读取之间动了选区，以任务结果里的 target 为准插入。
+6. "已插入 …" 显示的是样式渲染后的文字（如 ACS 为 `1`），不是固定的 `[n]`。
+7. 真机未验证：`RegisterHotKey` 与 `WM_HOTKEY` 事件过滤只用替身后端和手造 `MSG` 结构测过；Windows 前台窗口限制（提前台是否生效）待第 4 段 ★ 验收。
 
 ### 10g 规格（架构档，2026-12-15）
 

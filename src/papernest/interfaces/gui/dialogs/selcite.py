@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QCursor, QFont, QGuiApplication, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -84,6 +84,7 @@ class SelCiteDialog(QWidget):
         self.inserted: SelCiteApplyResult | None = None
         self._polling = False
         self._closing = False
+        self._fitting = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -114,6 +115,7 @@ class SelCiteDialog(QWidget):
         self.rows_lay.setContentsMargins(0, 0, 0, 0)
         self.rows_lay.setSpacing(0)
         self.body.addWidget(self.rows_box)
+        self.more_holder: QWidget | None = None
         self.more_line: LinkLine | None = None
         self.contra_label: QLabel | None = None
 
@@ -162,6 +164,7 @@ class SelCiteDialog(QWidget):
         self.status_line.setText("找文献中…")
         if target.already_cited:
             self._notice("这句已有引用，插入会合并进去")
+        self.fit_height()
         self.submit(target)
 
     def submit(self, target: SelCiteTarget) -> None:
@@ -236,8 +239,12 @@ class SelCiteDialog(QWidget):
             self.rows.append(row)
         if res.contradict:
             self.more_line = LinkLine(f"相反 {len(res.contradict)} 条 ▾")
-            self.more_line.setContentsMargins(14, 0, 0, 0)
-            self.rows_lay.addWidget(self.more_line)
+            self.more_holder = QWidget()
+            hl = QHBoxLayout(self.more_holder)
+            hl.setContentsMargins(14, 2, 14, 2)
+            hl.addWidget(self.more_line)
+            hl.addStretch(1)
+            self.rows_lay.addWidget(self.more_holder)
             text = "\n".join(f"· {j.title}：{j.reason}" for j in res.contradict)
             self.contra_label = _label(text, theme.DANGER, 12)
             self.contra_label.setContentsMargins(14, 0, 14, 4)
@@ -247,12 +254,12 @@ class SelCiteDialog(QWidget):
         self._update_buttons()
         if self.rows:
             self.rows[0].box.setFocus()
-        self.adjustSize()
+        self.fit_height()
 
     def _toggle_contra(self) -> None:
         if self.contra_label is not None:
             self.contra_label.setVisible(not self.contra_label.isVisible())
-            self.adjustSize()
+            self.fit_height()
 
     def _clear_rows(self) -> None:
         for r in self.rows:
@@ -260,17 +267,18 @@ class SelCiteDialog(QWidget):
             r.hide()
             r.deleteLater()
         self.rows = []
-        for w in (self.more_line, self.contra_label):
+        for w in (self.more_holder, self.contra_label):
             if w is not None:
                 self.rows_lay.removeWidget(w)
                 w.hide()
                 w.deleteLater()
-        self.more_line = self.contra_label = None
+        self.more_holder = self.more_line = self.contra_label = None
 
     def _notice(self, text: str) -> None:
         old = self.notice_line.text()
         self.notice_line.setText(f"{old}\n{text}" if old and text not in old else text)
         self.notice_line.setVisible(True)
+        self.fit_height()
 
     def picked(self) -> list[str]:
         return [r.citekey for r in self.rows if r.box.isChecked()]
@@ -323,6 +331,7 @@ class SelCiteDialog(QWidget):
         for w in res.warnings:
             self._notice(w)
         self._update_buttons()
+        self.fit_height()
         self._auto_close.start(DONE_CLOSE_MS)
 
     def fail_insert(self, e: BaseException) -> None:
@@ -346,11 +355,14 @@ class SelCiteDialog(QWidget):
         if self._closing:
             return
         self.state = "error"
+        if self.target is None:
+            self.sentence_line.setVisible(False)  # 还没读到句子：别留着"读取选中的文字…"
         self.status_line.setText(msg)
         self.status_line.setVisible(True)
         self.status_line.setStyleSheet(f"color: {theme.DANGER}; {theme.qss_font(theme.font(12.5))}")
         self.poll.stop()
         self._update_buttons()
+        self.fit_height()
         self._auto_close.start(ERROR_CLOSE_MS)
 
     def open_writing(self) -> None:
@@ -383,13 +395,32 @@ class SelCiteDialog(QWidget):
             self.closed.emit()
         super().closeEvent(e)
 
-    # ---- 位置 ----
+    # ---- 位置与大小 ----
+
+    def fit_height(self) -> None:
+        """宽度固定、内容有自动换行的字：按"给定宽度下的高度"定窗高，不然换行的标题会被截。"""
+        lay = self.layout()
+        assert lay is not None
+        if self._fitting:
+            return
+        self._fitting = True
+        try:
+            lay.activate()
+            self.setFixedHeight(max(lay.totalHeightForWidth(WIDTH), lay.minimumSize().height()))
+        finally:
+            self._fitting = False
+
+    def event(self, e: QEvent) -> bool:
+        ok = super().event(e)
+        if e.type() == QEvent.Type.LayoutRequest:
+            self.fit_height()  # 子控件第一次排版后字高才准，窗高要跟着改
+        return ok
 
     def place_near_cursor(self, pos: QPoint | None = None) -> None:
         """出现在鼠标指针右下，越界则贴屏幕边。"""
         pos = pos if pos is not None else QCursor.pos()
         screen = QGuiApplication.screenAt(pos) or QGuiApplication.primaryScreen()
-        self.adjustSize()
+        self.fit_height()
         x, y = pos.x() + 16, pos.y() + 16
         if screen is not None:
             area = screen.availableGeometry()
