@@ -204,3 +204,20 @@ def test_clean_library_has_no_issues(tmp_path: Path) -> None:
 @pytest.fixture(autouse=True)
 def _no_stale_index(small_lib_path: Path) -> None:
     shutil.rmtree(small_lib_path / ".papernest", ignore_errors=True)
+
+
+def test_journal_vocab_check_only_for_journal_articles(small_lib_path: Path) -> None:
+    """书、会议论文集的"出处"不收编进期刊表，体检不该报缺（10e 验收裁决）。"""
+    from papernest.core.models import EntryType
+
+    for i, et in enumerate((EntryType.CONFERENCE, EntryType.BOOK)):
+        ck = _add_note(
+            small_lib_path,
+            citekey=f"2026-Conf-Proceedings-Only-Item{i}",
+            title=f"Some proceedings paper number {i} about corrosion",
+            journal="Meeting point of science and practice: proceedings",
+            entry_type=et,
+        )
+        (small_lib_path / "papers" / f"{ck}.pdf").write_bytes(b"x")
+    by = _by_code(_check(small_lib_path))
+    assert "journal_not_in_vocab" not in by
