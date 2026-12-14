@@ -69,7 +69,8 @@
 - **10g 第 1 段**（2026-12-15，执行档，分支 `worktree-agent-a9e42c5696b986afd`）：服务与端口——`SelectionInfo.text/single_paragraph`、`DocPort.sentence_at_caret/activate`（COM 与 FakeDoc）、`sentence_insert.py` 公用句末插入、`selcite.py`（读目标、`word_cite_selection` 任务、写到句末）、写作页"最近"兼容；三入口与界面未做。见"阶段 10g 第 1 段"。
 - **10g 第 2 段**（2026-12-15，执行档，同分支）：三入口——REST `GET /word/selection-target`、`POST /word/cite-selection`（202）、`POST /word/cite-selection/apply`；CLI `word cite-selection`（`--target`、`--apply`、`--yes` 等）；MCP `word_selection_target`、`word_cite_selection`、`word_cite_selection_apply{job_id, citekeys}`；入口对照表与 OpenAPI 快照已补。见"阶段 10g 第 2 段"。
 - **10g 第 3 段**（2026-12-15，执行档，同分支）：界面——`gui/hotkey.py` 全局快捷键、`dialogs/selcite.py` 浮动小窗、设置页新增"写作"一节放快捷键、引文献卡"取 Word 选中"与插到来源句；截图 `docs/screens/10g-*.png`。★ 验收（第 4 段）未做。见"阶段 10g 第 3 段"。
-- **下一步**：10f 第 1 段（另一会话在做）；10g 第 1 段（服务与端口，执行档，worktree 分支）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
+- **10g 第 1–3 段核对与合并**（2026-12-15，架构档）：三段待决 16 条全部照准；全量 unit+integration+gui 3540 过 1 跳，ruff、pyright 0 错；分支快进合入 main。
+- **下一步**：10g 第 4 段 ★ 验收（用户在场，规格第 8 节）；10f 第 2 段。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
 
@@ -231,6 +232,8 @@
 2. 新增的 `prepare_cite_selection` / `apply_cite_selection_job` / `load_cite_selection_result` 是规格没列的服务函数，为的是入口层能提前报错、MCP 能按 job_id 取 target。
 3. REST 的 apply 信任客户端回传的 target（规格定的）；服务只校验文档 key、段落与锚点，不核对"这个 target 是否来自某个任务"。
 
+**架构档裁决（2026-12-15）**：1–3 全部**照准**。`--top`、`--max` 作别名；3 照准——REST 只监听本机，target 里没有能越权的东西，写入前仍按锚点核对。
+
 ### 阶段 10g 第 3 段（执行档，2026-12-15，分支 `worktree-agent-a9e42c5696b986afd`）
 
 **完成**（规格 10g 第 6、7 节）：
@@ -256,6 +259,8 @@
 5. 小窗提交的任务参数只有 `doc=target.doc_key`，任务里会再读一次选区；若用户在两次读取之间动了选区，以任务结果里的 target 为准插入。
 6. "已插入 …" 显示的是样式渲染后的文字（如 ACS 为 `1`），不是固定的 `[n]`。
 7. 真机未验证：`RegisterHotKey` 与 `WM_HOTKEY` 事件过滤只用替身后端和手造 `MSG` 结构测过；Windows 前台窗口限制（提前台是否生效）待第 4 段 ★ 验收。
+
+**架构档裁决（2026-12-15）**：1–6 全部**照准**。5 补一句：两次读取相隔只有提交任务的几十毫秒，以任务结果为准是对的；若 ★ 验收发现小窗上方显示的句子与实际插入处不一致，再改为把第一次的 target 传进任务。7 留给第 4 段 ★ 验收。截图 6 张已看过，布局与规格第 6 节一致。
 
 ### 10g 规格（架构档，2026-12-15）
 
