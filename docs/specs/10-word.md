@@ -380,6 +380,7 @@ def apply_autocite(ctx, doc, job_id, choices: list[AutociteChoice]) -> AutociteA
   3. 保存副本，留着打开给用户看；原文档不碰。
   4. 返回路径与各类计数。
 - 不在原文档上做；不提供"就地转换"。
+- **阶段 10f 修订**（`specs/10f-word-adopt.md` 第 6 节）：`PlainCopyPlan` 加 `keep_trace`（默认真）。为真时先给每处引用加书签 `PN_<cite_id>`、参考文献表加 `PN_bib`、写痕迹部件，再去控件；日后对副本"接管"可按痕迹恢复。
 - 第 3 段确认：副本扩展名沿用原文件（`.doc`/`.docm` 不改成 `.docx`）；引文域按 4 个软件 ×（引文、参考文献表）8 个细类计数；副本开着修订时先在副本上关掉再转换（原文档不动）；计划过期报 `invalid_argument`（`details.reason=plan_expired`）。
 
 ## 8. 旧文档升级（plan/apply）
