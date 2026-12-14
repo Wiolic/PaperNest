@@ -3,6 +3,7 @@
 // chrome.* 与 fetch 全部从 deps 注入，background.js 只负责装配，测试用替身。
 
 import { analyzePage, hostOf, matchRule, pdfUrlAllowed } from "./analyze.js";
+import { createAutologin } from "./autologin.js";
 import { declaredTooLarge, downloadLooksPdf, hasPdfMagic, readBounded } from "./limits.js";
 import {
   authHeaders,
@@ -40,6 +41,7 @@ export const DOWNLOAD_WAIT_S = 180; // download 取法等浏览器下完的上�
  * @property {(id: string, message: string) => Promise<void>} notify
  * @property {(text: string) => Promise<void>} setBadge
  * @property {{set: (name: string, delayMs: number) => void, clear: (name: string) => void}} timers
+ * @property {{tabs: {update: Function, reload: Function}, scripting: {executeScript: Function}}} [chrome]  自动登录用，缺省则自动登录不可用
  * @property {() => number} [now]
  * @property {(msg: string) => void} [log]  诊断日志：只写 DOI、主机、步骤与判定，不写令牌、页面内容与查询串
  */
@@ -48,11 +50,13 @@ export const DOWNLOAD_WAIT_S = 180; // download 取法等浏览器下完的上�
  * @typedef {Object} Entry
  * @property {string} doi
  * @property {string} session
- * @property {"landing" | "challenge" | "held" | "waiting" | "working"} stage
+ * @property {"landing" | "challenge" | "held" | "waiting" | "working" | "login" | "login_wait"} stage
  * @property {string} [url]       最近一次完成导航的地址
  * @property {string} [landing]   判定为 ok 时的落地页地址
  * @property {import("./analyze.js").PdfCandidate[]} [urls]
  * @property {number} [maxBytes]
+ * @property {boolean} [loggedIn]  本篇已走过一次自动登录；之后仍要登录或无权访问就报 no_access，不再登录
+ * @property {{started: number, submitted: boolean, awaiting?: "captcha" | "second_factor" | null, requested?: boolean, settleDoc?: string}} [login]
  */
 
 /**
@@ -60,6 +64,7 @@ export const DOWNLOAD_WAIT_S = 180; // download 取法等浏览器下完的上�
  * @property {Record<string, Entry>} tracked  键是 tabId
  * @property {null | {tabId: number, doi: string}} challenge  全局暂停：哪个标签页在等人机验证
  * @property {Record<string, DownloadWait>} [downloads]  键是 downloadId
+ * @property {{session: string, failed: boolean, begun: string[]}} [login]  自动登录的会话级记录：失败后不再 begin，每篇至多一次
  */
 
 /**
@@ -145,15 +150,39 @@ export function createOrchestrator(deps) {
     const st = await getState();
     delete st.tracked[String(tabId)];
     deps.timers.clear(`claim:${tabId}`);
+    autologin.clearTimers(tabId);
     await save();
   }
 
   async function untrackAll() {
     const st = await getState();
-    for (const id of Object.keys(st.tracked)) deps.timers.clear(`claim:${id}`);
+    for (const id of Object.keys(st.tracked)) {
+      deps.timers.clear(`claim:${id}`);
+      autologin.clearTimers(Number(id));
+    }
     st.tracked = {};
     await save();
   }
+
+  const autologin = createAutologin({
+    deps: {
+      chrome: /** @type {any} */ (deps.chrome),
+      hasHostAccess: deps.hasHostAccess,
+      notify: deps.notify,
+      setBadge: deps.setBadge,
+      timers: deps.timers,
+      now: deps.now,
+    },
+    getState,
+    save,
+    getConfig: () => deps.getConfig(),
+    fetchSession,
+    api,
+    report,
+    untrack,
+    resume: (tabId, url) => process(tabId, url),
+    log,
+  });
 
   /**
    * 5.2 步骤 1-3：doi.org 主框架导航开始。会话外什么都不做，也不记下标签页。
@@ -182,15 +211,17 @@ export function createOrchestrator(deps) {
    * 5.2 步骤 4：被跟踪标签页的主框架导航完成。
    * @param {number} tabId
    * @param {string} url
+   * @param {string} [documentId]  自动登录注入脚本用，绑定到这次完成的文档
    */
-  async function onCompleted(tabId, url) {
+  async function onCompleted(tabId, url, documentId) {
     const st = await getState();
     const e = st.tracked[String(tabId)];
     if (!e) return;
     const host = hostOf(url);
     if (!host || host === "doi.org") return;
     log(`页面完成 tab=${tabId} ${e.doi} host=${host} stage=${e.stage}`);
-    if (e.stage === "working" || e.stage === "waiting") return;
+    if (e.stage === "login") return autologin.onNav(tabId, url, documentId);
+    if (e.stage === "working" || e.stage === "waiting" || e.stage === "login_wait") return;
     await process(tabId, url);
   }
 
@@ -248,6 +279,15 @@ export function createOrchestrator(deps) {
     }
     if (st.challenge?.tabId === tabId) await releaseChallenge(st);
 
+    if ((res.kind === "login" || res.kind === "denied") && e.loggedIn) {
+      // 登录之后仍无权访问：学校没订阅，不再登录（规格 08c 5.3 第 4 步）
+      await report(cfg, e, landingHost, "no_access", { detail: "已登录但该机构无权访问" });
+      return untrack(tabId);
+    }
+    if ((res.kind === "login" || res.kind === "denied") && s.autologin) {
+      const taken = await autologin.begin({ cfg, s, tabId, e, landing: snap.url, host: landingHost, label });
+      if (taken) return;
+    }
     if (res.kind === "login") {
       await report(cfg, e, landingHost, "login_required", { detail: "页面要求登录" });
       await deps.notify("login", `${label} 需要登录，已暂停；请在 Edge 里处理后重新运行 acquire assist`);
@@ -505,6 +545,7 @@ export function createOrchestrator(deps) {
       return;
     }
     const tabId = Number(idText);
+    if (kind === "login" || kind === "settle" || kind === "lwait" || kind === "lchal") return autologin.onTimer(kind, tabId);
     const e = st.tracked[idText];
     const cfg = await deps.getConfig();
     log(`定时器 ${name} stage=${e?.stage}`);
@@ -534,7 +575,10 @@ export function createOrchestrator(deps) {
   async function onTabRemoved(tabId) {
     const st = await getState();
     if (st.challenge?.tabId === tabId) await releaseChallenge(st);
-    if (st.tracked[String(tabId)]) await untrack(tabId);
+    if (st.tracked[String(tabId)]) {
+      await autologin.onTabRemoved(tabId);
+      await untrack(tabId);
+    }
   }
 
   return { onDoiNavigation, onCompleted, onTimer, onTabRemoved, onDownloadChanged, getState };

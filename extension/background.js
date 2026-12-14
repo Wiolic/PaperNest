@@ -36,6 +36,8 @@ const orchestrator = createOrchestrator({
       return false;
     }
   },
+  // 自动登录（规格 08c）：只给编排需要的两个接口
+  chrome: { tabs: chrome.tabs, scripting: chrome.scripting },
   download: (options) => chrome.downloads.download(/** @type {any} */ (options)),
   searchDownload: async (id) => (await chrome.downloads.search({ id }))[0],
   notify: async (id, message) => {
@@ -78,7 +80,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(
 );
 
 chrome.webNavigation.onCompleted.addListener((d) => {
-  if (d.frameId === 0) void orchestrator.onCompleted(d.tabId, d.url);
+  if (d.frameId === 0) void orchestrator.onCompleted(d.tabId, d.url, /** @type {any} */ (d).documentId);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => void orchestrator.onTabRemoved(tabId));

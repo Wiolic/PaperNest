@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { ssoUrlAllowed } from "../lib/autologin.js";
 import { snapshotPage } from "../lib/inject.js";
 
 const EXT = new URL("../", import.meta.url);
@@ -24,7 +25,7 @@ function sourceFiles(dir = "") {
 const files = sourceFiles();
 
 test("源文件清单符合规格布局", () => {
-  for (const f of ["background.js", "options.js", "lib/analyze.js", "lib/protocol.js", "lib/limits.js", "lib/orchestrate.js"]) {
+  for (const f of ["background.js", "options.js", "lib/analyze.js", "lib/protocol.js", "lib/limits.js", "lib/orchestrate.js", "lib/autologin.js", "lib/login_inject.js"]) {
     assert.ok(files.includes(f), `缺 ${f}`);
   }
 });
@@ -127,34 +128,131 @@ const ALWAYS = [
   [/declarativeNetRequest/, "不改请求头"],
   [/setExtraHTTPHeaders/, "不改请求头"],
   [/Object\.defineProperty\(navigator/, "不伪装 navigator"],
-  [/\.click\(/, "不点页面元素"],
-  [/dispatchEvent/, "不派发事件"],
   [/\b(solve|2captcha|anti-captcha)/i, "不求解验证码"],
   [/\.submit\(/, "不提交表单"],
   [/tabs\.create/, "不自己开页面"],
   [/windows\.create/, "不自己开窗口"],
-  [/tabs\.update/, "不自己跳转页面"],
   [/location\.href\s*=(?!=)/, "不跳转"],
   [/location\.assign/, "不跳转"],
   [/chrome\.(cookies|webRequest|debugger|proxy|history|management)\b/, "不读浏览数据"],
-  [/chrome\.tabs\.(?!onRemoved\b)/, "tabs 只允许 onRemoved"],
   [/downloads\.removeFile/, "不删下载文件"],
   [/downloads\.erase/, "不清下载记录"],
   [/downloads\.open/, "不打开下载文件"],
 ];
-const NOT_OPTIONS = [
-  [/password/i, "不碰密码"],
+// 规格 08c 第 5.6 节：这些写法只许出现在 lib/login_inject.js（options.* 另有令牌框，只受 ALWAYS 约束）。
+// 原来的 \bform\b 一条随"不碰表单"一起删了：自动登录的配置值 "form"（submit_mode）要出现在解析代码里。
+const ONLY_IN_LOGIN_INJECT = [
+  [/password/i, "账号密码只在登录注入文件里出现"],
   [/input\[/, "不读输入框"],
   [/\.value\s*=(?!=)/, "不写输入框"],
-  [/\bform\b/i, "不碰表单"],
+  [/requestSubmit/, "只在登录注入文件里提交表单"],
+  [/dispatchEvent/, "只在登录注入文件里派发事件"],
+  [/\.click\(/, "只在登录注入文件里点按钮"],
 ];
 
 test("静态扫描：不出现第 8 节列出的禁用写法", () => {
   for (const f of files) {
     const src = text(EXT, f);
-    const rules = f.startsWith("options.") ? ALWAYS : [...ALWAYS, ...NOT_OPTIONS];
+    const rules = f === "lib/login_inject.js" || f.startsWith("options.") ? ALWAYS : [...ALWAYS, ...ONLY_IN_LOGIN_INJECT];
     for (const [re, why] of rules) assert.ok(!re.test(src), `${f}：${why}（${re}）`);
   }
+});
+
+// ---- 规格 08c 第 5.6 节（自动登录） ----
+
+/** 去掉整行注释后的源码（注释里讲到这些词不算用到） */
+const code = (/** @type {string} */ f) =>
+  text(EXT, f)
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l))
+    .join("\n");
+const withText = (/** @type {RegExp} */ re) => files.filter((f) => re.test(code(f)));
+
+test("点击：.click( 全扩展只在 login_inject.js 出现，且只有一处；requestSubmit 只在该文件", () => {
+  assert.deepEqual(withText(/\.click\(/), ["lib/login_inject.js"]);
+  assert.equal((text(EXT, "lib/login_inject.js").match(/\.click\(/g) ?? []).length, 1);
+  assert.deepEqual(withText(/requestSubmit/), ["lib/login_inject.js"]);
+  assert.deepEqual(withText(/password/i).filter((f) => !f.startsWith("options.")), ["lib/login_inject.js"]);
+});
+
+test("dispatchEvent 只派发 input 与 change", () => {
+  assert.deepEqual(withText(/dispatchEvent/), ["lib/login_inject.js"]);
+  const src = text(EXT, "lib/login_inject.js");
+  const total = (src.match(/dispatchEvent\(/g) ?? []).length;
+  const kinds = [...src.matchAll(/dispatchEvent\(new Event\("(\w+)"/g)].map((m) => m[1]);
+  assert.equal(kinds.length, total);
+  for (const k of kinds) assert.ok(k === "input" || k === "change", k);
+});
+
+test("导航：tabs.update、tabs.reload 只在 lib/autologin.js；仍没有 tabs.create、windows.create、location 跳转", () => {
+  assert.deepEqual(withText(/tabs\.update/), ["lib/autologin.js"]);
+  assert.deepEqual(withText(/tabs\.reload/), ["lib/autologin.js"]);
+  // 其余 chrome.tabs 用法只剩 onRemoved；装配时传整个 tabs 对象（逗号结尾）不算调用
+  for (const f of files) {
+    for (const m of text(EXT, f).matchAll(/chrome\.tabs\.(\w+)/g)) {
+      assert.ok(m[1] === "onRemoved", `${f}：chrome.tabs.${m[1]}`);
+    }
+  }
+  assert.deepEqual(withText(/tabs\.create|windows\.create|location\.assign|location\.href\s*=(?!=)/), []);
+});
+
+test("login_inject.js 不读写存储、不联网、不打日志、不发消息", () => {
+  const src = text(EXT, "lib/login_inject.js");
+  for (const w of ["storage", "fetch", "console", "sendMessage", "XMLHttpRequest", "WebSocket", "localStorage", "cookie"]) {
+    assert.ok(!src.includes(w), w);
+  }
+});
+
+test("注入：每次 executeScript 都带 documentIds；注入函数只有 snapshotPage、inspectLoginPage、fillAndSubmit", () => {
+  const auto = text(EXT, "lib/autologin.js");
+  const calls = [...auto.matchAll(/executeScript\(\{/g)];
+  assert.equal(calls.length, 2);
+  for (const m of calls) {
+    const body = auto.slice(m.index, m.index + 200);
+    assert.match(body, /target: \{ tabId, documentIds: \[/);
+  }
+  assert.deepEqual([...auto.matchAll(/func: (\w+)/g)].map((m) => m[1]).sort(), ["fillAndSubmit", "inspectLoginPage"]);
+  // 别处只有 background.js 读页面快照一次
+  assert.deepEqual(withText(/executeScript\(/), ["background.js", "lib/autologin.js"]);
+});
+
+test("凭据变量只用于 executeScript 的 args：不进存储、report、日志、通知、闹钟", () => {
+  const lines = text(EXT, "lib/autologin.js").split(/\r?\n/);
+  const using = lines.filter((l) => /creds\.secret|\.secret\b/.test(l));
+  assert.equal(using.length, 1, using.join("\n"));
+  assert.match(using[0], /args: \[\.\.\.creds\.secret, creds\.cfg\]/);
+  const src = text(EXT, "lib/autologin.js");
+  assert.ok(!/JSON\.stringify\(creds\)/.test(src));
+  assert.ok(!/ctx\.log\([^)]*creds/.test(src));
+  assert.ok(!/(notify|report|storage|timers\.set)\([^)]*creds\.(secret|cfg|markers)/.test(src));
+});
+
+test("接收端响应里取账号密码的代码只在 login_inject.js（parseCredentialsResponse），autologin.js 看不到字段名", () => {
+  assert.ok(!/\.username\b/.test(text(EXT, "lib/autologin.js")));
+});
+
+test("manifest 白名单没有因自动登录增加权限；没有 tabs 权限也能 update/reload", () => {
+  assert.ok(!manifest.permissions.includes("tabs"));
+  assert.deepEqual(manifest.optional_host_permissions, ["https://*/*"]);
+});
+
+test("选项页：认证主机输入 + 授权按钮；没有账号、密码输入框（令牌框是唯一的 password 输入）", () => {
+  const html = text(EXT, "options.html");
+  assert.match(html, /id="authhost"/);
+  assert.match(html, /id="grant"/);
+  const inputs = [...html.matchAll(/<input\b[^>]*>/g)].map((m) => m[0]);
+  const pw = inputs.filter((i) => /type="password"/.test(i));
+  assert.equal(pw.length, 1);
+  assert.match(pw[0], /id="token"/);
+  for (const i of inputs) assert.ok(!/username|account|学号|账号/i.test(i.replace(/placeholder="[^"]*"/, "")), i);
+  const js = text(EXT, "options.js");
+  assert.match(js, /permissions\.request\(\{ origins: \[`https:\/\/\$\{host\}\/\*`\] \}\)/);
+});
+
+test("ssoUrlAllowed 与 Python 共用样例（tests/fixtures/sso_cases.json 的 allowed）", () => {
+  const cases = JSON.parse(text(ROOT, "tests/fixtures/sso_cases.json")).allowed;
+  assert.ok(cases.length >= 8);
+  for (const c of cases) assert.equal(ssoUrlAllowed(c.url, c.rule_hosts), c.expect, c.url);
 });
 
 test("注入页面的函数只返回 outerHTML 前 2 MB 与 location.href", () => {
@@ -164,13 +262,24 @@ test("注入页面的函数只返回 outerHTML 前 2 MB 与 location.href", () =
     "function snapshotPage() { return { html: document.documentElement.outerHTML.slice(0, 2 * 1024 * 1024), url: location.href, }; }",
   );
   const bg = text(EXT, "background.js");
-  assert.equal((bg.match(/executeScript\(/g) ?? []).length, 1);
+  assert.equal((bg.match(/executeScript\(/g) ?? []).length, 1); // 登录用的两次注入在 lib/autologin.js
   assert.match(bg, /executeScript\(\{ target: \{ tabId \}, func: snapshotPage \}\)/);
 });
 
 test("README 写明不做的事", () => {
   const readme = text(EXT, "README.md");
-  for (const k of ["不伪装", "不过验证码", "不碰密码", "不读 cookie", "不自己打开", "不在会话外工作", "不绕过节奏"]) {
+  for (const k of [
+    "不伪装",
+    "不过验证码",
+    "只在学校认证主机上填写",
+    "账号密码不落地",
+    "只点一个按钮",
+    "只在登录流程里导航",
+    "失败不重试",
+    "不读 cookie",
+    "不在会话外工作",
+    "不绕过节奏",
+  ]) {
     assert.ok(readme.includes(k), k);
   }
 });

@@ -22,6 +22,9 @@ export const METHODS = Object.freeze(["meta", "template"]);
 export const ITEM_STATES = Object.freeze(["pending", "claimed", "caught", "done"]);
 export const PDF_RESULTS = Object.freeze(["caught", "mismatch", "duplicate"]);
 export const DETAIL_MAX = 200;
+/** login/result.outcome 的取值（规格 08c 第 4.2 节） */
+export const LOGIN_OUTCOMES = Object.freeze(["ok", "failed", "second_factor", "captcha", "timeout", "no_permission"]);
+export const LOGIN_STATES = Object.freeze(["idle", "running", "done", "failed", "paused"]);
 
 // ---- DOI ----
 
@@ -204,6 +207,18 @@ function isStrArray(v) {
  * @property {number} max_bytes
  * @property {number} challenge_wait_s
  * @property {null | {reason: string, hint: string}} paused
+ * @property {null | AutologinInfo} autologin  没有或格式不对都是 null（自动登录关闭，退回 8b 行为）
+ */
+
+/**
+ * @typedef {Object} AutologinInfo
+ * @property {string} auth_host
+ * @property {number} login_wait_s
+ * @property {string} state
+ * @property {number} submit_settle_s
+ * @property {number} form_wait_s
+ * @property {string[]} [second_factor_markers]  接收端以后若在会话里下发标记，认证页检查就能先于取凭据
+ * @property {string[]} [error_markers]
  */
 
 /**
@@ -251,7 +266,89 @@ export function parseSession(v) {
     if (!isObj(paused) || typeof paused.reason !== "string" || typeof paused.hint !== "string") return null;
     outPaused = { reason: paused.reason, hint: paused.hint };
   }
-  return { session, items: outItems, rules: outRules, max_bytes: maxBytes, challenge_wait_s: wait, paused: outPaused };
+  return {
+    session,
+    items: outItems,
+    rules: outRules,
+    max_bytes: maxBytes,
+    challenge_wait_s: wait,
+    paused: outPaused,
+    autologin: parseAutologinInfo(v.autologin),
+  };
+}
+
+/**
+ * @param {unknown} v
+ * @returns {AutologinInfo | null}
+ */
+function parseAutologinInfo(v) {
+  if (!isObj(v)) return null;
+  const { auth_host: host, login_wait_s: wait, state } = v;
+  if (typeof host !== "string" || !host) return null;
+  if (typeof wait !== "number" || !(wait > 0)) return null;
+  if (typeof state !== "string" || !LOGIN_STATES.includes(state)) return null;
+  const pos = (/** @type {unknown} */ x, /** @type {number} */ d) => (typeof x === "number" && x > 0 ? x : d);
+  /** @type {AutologinInfo} */
+  const out = {
+    auth_host: host,
+    login_wait_s: wait,
+    state,
+    submit_settle_s: pos(v.submit_settle_s, 15),
+    form_wait_s: pos(v.form_wait_s, 10),
+  };
+  if (isStrArray(v.second_factor_markers)) out.second_factor_markers = v.second_factor_markers;
+  if (isStrArray(v.error_markers)) out.error_markers = v.error_markers;
+  return out;
+}
+
+/**
+ * 主机名输入归一：只许主机名（无协议、路径、端口、通配），转小写；不合格返回 null。选项页用。
+ * @param {string} raw
+ * @returns {string | null}
+ */
+export function normalizeAuthHost(raw) {
+  const h = String(raw ?? "").trim().toLowerCase();
+  if (!h || h.length > 253) return null;
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h)) return null;
+  return h;
+}
+
+/**
+ * @param {string} doi
+ * @param {string} host     判为要登录的落地页主机
+ * @param {string} landing  落地页完整地址
+ */
+export function buildLoginBegin(doi, host, landing) {
+  return { doi, host, landing };
+}
+
+/**
+ * @typedef {{go: true, sso_url: string} | {go: false, wait: true} | {go: false, stop: string}} LoginBeginDecision
+ */
+
+/**
+ * @param {unknown} v
+ * @returns {LoginBeginDecision | null}
+ */
+export function parseLoginBegin(v) {
+  if (!isObj(v) || typeof v.go !== "boolean") return null;
+  if (v.go) return typeof v.sso_url === "string" && v.sso_url ? { go: true, sso_url: v.sso_url } : null;
+  if (v.wait === true) return { go: false, wait: true };
+  if (typeof v.stop === "string" && v.stop) return { go: false, stop: v.stop };
+  return null;
+}
+
+/**
+ * @param {string} doi
+ * @param {string} outcome
+ * @param {string} [detail]
+ */
+export function buildLoginResult(doi, outcome, detail) {
+  if (!LOGIN_OUTCOMES.includes(outcome)) throw new Error(`未知登录 outcome：${outcome}`);
+  /** @type {Record<string, unknown>} */
+  const body = { doi, outcome };
+  if (detail !== undefined) body.detail = detail.slice(0, DETAIL_MAX);
+  return body;
 }
 
 /**
