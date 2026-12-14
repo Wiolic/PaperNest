@@ -17,7 +17,7 @@ from papernest.services import word as W
 from papernest.services.citations import ClaimResult, Judged, analyze_text
 from papernest.services.cite_ops import CiteRequest, prepare_cite
 from papernest.services.context import ServiceContext
-from papernest.services.jobs import JobHandle, JobKind, register
+from papernest.services.jobs import JobHandle, JobKind, get_job, register
 from papernest.services.papers import PaperSelection
 from papernest.services.word._lock import word_lock
 from papernest.services.word.autocite import (
@@ -48,6 +48,9 @@ __all__ = [
     "SelCiteResult",
     "SelCiteTarget",
     "apply_cite_selection",
+    "apply_cite_selection_job",
+    "load_cite_selection_result",
+    "prepare_cite_selection",
     "read_selection_target",
     "run_cite_selection",
 ]
@@ -165,7 +168,8 @@ def read_selection_target(ctx: ServiceContext, doc: str | None) -> SelCiteTarget
 # ---- 任务 ----
 
 
-def run_cite_selection(ctx: ServiceContext, params: SelCiteParams, job: JobHandle) -> SelCiteResult:
+def prepare_cite_selection(ctx: ServiceContext, params: SelCiteParams) -> SelCiteTarget:
+    """提交任务前的同步检查：要 LLM、读得到选区、超阈值须确认（入口层据此直接报错，不进任务）。"""
     ctx.require_llm()
     target = read_selection_target(ctx, params.doc)
     # 超阈值的确认与文案复用 cite_ops；句子模式只有一条论点
@@ -180,6 +184,11 @@ def run_cite_selection(ctx: ServiceContext, params: SelCiteParams, job: JobHandl
             confirm=params.confirm,
         ),
     )
+    return target
+
+
+def run_cite_selection(ctx: ServiceContext, params: SelCiteParams, job: JobHandle) -> SelCiteResult:
+    target = prepare_cite_selection(ctx, params)
     calls = [0]
     claims = analyze_text(
         ctx,
@@ -277,3 +286,21 @@ def apply_cite_selection(
         out.inserted = True
         out.rendered_text = next((c.text for c in d.controls() if c.tag.endswith(cite_id)), "")
     return out
+
+
+def load_cite_selection_result(ctx: ServiceContext, job_id: str) -> SelCiteResult:
+    rec = get_job(ctx, job_id)
+    if rec.kind != JOB_KIND or rec.status != "succeeded" or rec.result is None:
+        raise PaperNestError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"任务 {job_id} 不是已完成的选中文字引文献任务",
+            {"kind": rec.kind, "status": rec.status},
+        )
+    return SelCiteResult.model_validate(rec.result)
+
+
+def apply_cite_selection_job(
+    ctx: ServiceContext, job_id: str, citekeys: list[str]
+) -> SelCiteApplyResult:
+    """按任务结果里的 target 写入：调用方（MCP）不传 target，免得 agent 编造锚点。"""
+    return apply_cite_selection(ctx, load_cite_selection_result(ctx, job_id).target, citekeys)

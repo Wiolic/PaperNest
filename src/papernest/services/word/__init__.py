@@ -530,6 +530,31 @@ __all__ += [
     "run_autocite",
 ]
 
+# 选中文字引文献（10g；同样依赖本文件的内部函数）
+from papernest.services.word.selcite import (  # noqa: E402
+    SelCiteApplyResult,
+    SelCiteParams,
+    SelCiteResult,
+    SelCiteTarget,
+    apply_cite_selection,
+    apply_cite_selection_job,
+    prepare_cite_selection,
+    read_selection_target,
+    run_cite_selection,
+)
+
+__all__ += [
+    "SelCiteApplyResult",
+    "SelCiteParams",
+    "SelCiteResult",
+    "SelCiteTarget",
+    "apply_cite_selection",
+    "apply_cite_selection_job",
+    "prepare_cite_selection",
+    "read_selection_target",
+    "run_cite_selection",
+]
+
 # ---- 第 3 段：纯文本副本、旧文档升级（放文件末尾：这两个模块要从本文件取内部函数） ----
 from papernest.services.word.headings import is_heading_style, is_references_heading  # noqa: E402
 from papernest.services.word.legacy import (  # noqa: E402
