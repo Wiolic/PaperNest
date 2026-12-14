@@ -256,6 +256,7 @@ def test_banner_login_failed_has_open_settings(qtbot) -> None:  # type: ignore[n
     panel.set_live(_live("login_failed"))
     assert panel.paused.isVisible() and "login_failed" in panel.paused.text()
     assert panel.settings_btn.isVisible()
+    assert "已暂停" in panel.light.text()  # 扩展暂停后不再来问，不说"等待扩展连接"
     panel.settings_btn.clicked.emit()
     assert got == [True]
     panel.set_live(_live("challenge"))

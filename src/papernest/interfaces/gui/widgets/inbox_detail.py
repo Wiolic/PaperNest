@@ -647,7 +647,11 @@ class AssistPanel(QFrame):
                 fresh = (now - datetime.fromisoformat(str(seen))).total_seconds() <= 60
             except ValueError:
                 fresh = False
-        if status == "listening" and fresh:
+        paused = live.get("paused")
+        if status == "listening" and isinstance(paused, dict):
+            # 暂停后扩展不再来问，"最近一次连接"会变旧；此时说"等待连接"是误导
+            light, color = "● 已暂停（见下方提示）", theme.DANGER
+        elif status == "listening" and fresh:
             light, color = "● 扩展已连接", theme.SUCCESS
         elif status == "listening":
             light, color = "● 等待扩展连接（Edge 是否已打开？扩展是否已启用？）", "#9A7A1F"
@@ -659,7 +663,6 @@ class AssistPanel(QFrame):
             light, color = "● 未使用扩展：请在打开的页面上手动点下载", theme.INK_3
         self.light.set_text(light)
         self.light.set_color(color)
-        paused = live.get("paused")
         self.paused.setText(str(paused.get("hint", "")) if isinstance(paused, dict) else "")
         self.paused.setVisible(bool(paused))
         self.settings_btn.setVisible(
