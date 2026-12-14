@@ -15,6 +15,8 @@ SERVICE = "papernest"
 ENV_LLM_KEY = "PAPERNEST_LLM_API_KEY"
 LLM_KEY_NAME = "llm_api_key"
 EXTENSION_TOKEN_NAME = "extension_token"  # 浏览器扩展配对令牌（规格 8b 第 3.2 节）
+INSTITUTION_USERNAME_NAME = "institution_username"  # 学校账号（规格 08c 第 2.2 节）
+INSTITUTION_PASSWORD_NAME = "institution_password"
 
 
 def get_secret(name: str) -> str | None:
@@ -72,3 +74,35 @@ def new_extension_token() -> str:
     token = _stdlib_secrets.token_urlsafe(32)
     set_secret(EXTENSION_TOKEN_NAME, token)
     return token
+
+
+# ---- 学校账号密码（规格 08c 第 2.2 节）：只写不读 ----
+# 明文只有 `get_institution_credentials` 一条读取路径，调用方只许是接收端下发给扩展的那一处。
+# 不提供环境变量覆盖。
+
+
+def set_institution_credentials(username: str, password: str) -> None:
+    set_secret(INSTITUTION_USERNAME_NAME, username)
+    set_secret(INSTITUTION_PASSWORD_NAME, password)
+
+
+def delete_institution_credentials() -> None:
+    delete_secret(INSTITUTION_USERNAME_NAME)
+    delete_secret(INSTITUTION_PASSWORD_NAME)
+
+
+def institution_credentials_set() -> tuple[bool, bool]:
+    """(账号已设置, 密码已设置)；只报布尔。"""
+    return (
+        bool(get_secret(INSTITUTION_USERNAME_NAME)),
+        bool(get_secret(INSTITUTION_PASSWORD_NAME)),
+    )
+
+
+def get_institution_credentials() -> tuple[str, str] | None:
+    """读出明文。仅供接收端在规格 08c 第 4.3 节条件下下发；任何一项缺失返回 None。"""
+    user = get_secret(INSTITUTION_USERNAME_NAME)
+    pw = get_secret(INSTITUTION_PASSWORD_NAME)
+    if not user or not pw:
+        return None
+    return user, pw

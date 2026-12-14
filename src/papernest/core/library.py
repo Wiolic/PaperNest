@@ -267,6 +267,8 @@ def render_user_config(cfg: UserConfig) -> str:
     lines.append(f"recent_libraries = {_toml_value(data['recent_libraries'])}")
     lines += ["", "[serve]"]
     lines += [f"{k} = {_toml_value(v)}" for k, v in data["serve"].items()]
+    lines += ["", "[autologin]"]
+    lines += [f"{k} = {_toml_value(v)}" for k, v in data["autologin"].items()]
     return "\n".join(lines) + "\n"
 
 

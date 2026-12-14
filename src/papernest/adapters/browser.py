@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import queue
+import re
 import shutil
 import sys
 import threading
@@ -69,14 +70,52 @@ class PublisherRule(BaseModel):
     # 阅读器，交给浏览器下载会落成 .htm；真正的 PDF 在模板的 /doi/pdfdirect/（8b ★ 验收实测）
     prefer_template: bool = False
     calibrated: bool = False
+    # 机构登录直达入口（规格 08c 第 3 节）：按平台套模板，个别出版商可用 sso_url_template 覆盖。
+    # 这三个字段不下发给扩展（入口由接收端拼）
+    sso_platform: str | None = None
+    sso_url_template: str | None = None
+    sso_calibrated: bool = False
 
 
 def _invalid(msg: str) -> PaperNestError:
     return PaperNestError(ErrorCode.CONFIG_INVALID, f"出版商规则无效：{msg}")
 
 
-def parse_rules(text: str) -> list[PublisherRule]:
-    """解析并校验规则：主机不得重复、模板含 {doi}、登录标记须是拒绝标记的子集。"""
+def parse_sso_platforms(text: str) -> dict[str, str]:
+    """解析平台模板：每条是 名称 -> 模板，模板至少含 {idp}。"""
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise _invalid(f"SSO 平台文件不是合法的 YAML（{e}）") from e
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _invalid("SSO 平台文件顶层必须是映射")
+    out: dict[str, str] = {}
+    for name, tpl in raw.items():
+        if not isinstance(name, str) or not isinstance(tpl, str):
+            raise _invalid("SSO 平台的名称与模板都必须是字符串")
+        if "{idp}" not in tpl:
+            raise _invalid(f"SSO 平台 {name} 的模板必须含 {{idp}}")
+        out[name] = tpl
+    return out
+
+
+@lru_cache(maxsize=1)
+def _load_sso_platforms_cached() -> tuple[tuple[str, str], ...]:
+    res = importlib.resources.files("papernest.adapters") / "data" / "sso_platforms.yaml"
+    return tuple(parse_sso_platforms(res.read_text(encoding="utf-8")).items())
+
+
+def load_sso_platforms() -> dict[str, str]:
+    """读包内平台模板文件（有缓存）。"""
+    return dict(_load_sso_platforms_cached())
+
+
+def parse_rules(text: str, platforms: dict[str, str] | None = None) -> list[PublisherRule]:
+    """解析并校验规则：主机不得重复、模板含 {doi}、登录标记须是拒绝标记的子集，
+    引用的 SSO 平台必须存在、覆盖模板须含 {idp}。"""
+    known = load_sso_platforms() if platforms is None else platforms
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError as e:
@@ -101,6 +140,10 @@ def parse_rules(text: str) -> list[PublisherRule]:
             seen[h] = rule.name
         if rule.pdf_url_template is not None and "{doi}" not in rule.pdf_url_template:
             raise _invalid(f"{rule.name} 的 pdf_url_template 必须含 {{doi}}")
+        if rule.sso_platform is not None and rule.sso_platform not in known:
+            raise _invalid(f"{rule.name} 引用了不存在的 SSO 平台 {rule.sso_platform}")
+        if rule.sso_url_template is not None and "{idp}" not in rule.sso_url_template:
+            raise _invalid(f"{rule.name} 的 sso_url_template 必须含 {{idp}}")
         extra = set(rule.login_markers) - set(rule.denied_markers)
         if extra:
             raise _invalid(f"{rule.name} 的 login_markers 必须是 denied_markers 的子集：{extra}")
@@ -117,6 +160,63 @@ def _load_rules_cached() -> tuple[PublisherRule, ...]:
 def load_rules() -> list[PublisherRule]:
     """读包内规则文件（有缓存）。"""
     return list(_load_rules_cached())
+
+
+_HOST_OK = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
+_PLACEHOLDER = re.compile(r"\{(idp|target|target_path|host)\}")
+
+
+def _host_in_rule(host: str, rule_hosts: Iterable[str]) -> bool:
+    h = host.strip().lower().rstrip(".")
+    return bool(h) and any(h == rh or h.endswith("." + rh) for rh in rule_hosts)
+
+
+def sso_url_allowed(url: str, rule_hosts: Iterable[str]) -> bool:
+    """SSO 入口地址的安全口径（规格 08c 第 3 节；扩展 `ssoUrlAllowed` 同口径，共享样例）：
+    必须 https、无端口、无用户信息，主机是规则主机本身或其子域。"""
+    if not isinstance(url, str) or "\\" in url or any(c.isspace() for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or port is not None or "@" in parts.netloc:
+        return False
+    if not host or not set(host) <= _HOST_OK:
+        return False
+    return _host_in_rule(host, [h.lower() for h in rule_hosts])
+
+
+def build_sso_url(
+    template: str, *, idp: str, landing: str, rule_hosts: Iterable[str]
+) -> str | None:
+    """按模板拼机构登录直达地址；任何一步不合规都返回 None（调用方按"没有入口"处理）。"""
+    hosts = [h.lower() for h in rule_hosts]
+    if "{idp}" not in template or not idp:
+        return None
+    try:
+        parts = urlsplit(landing)
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or port is not None or "@" in parts.netloc:
+        return None
+    if not host or not set(host) <= _HOST_OK or not _host_in_rule(host, hosts):
+        return None
+    path = parts.path or "/"
+    target_path = path + (f"?{parts.query}" if parts.query else "")
+    clean_landing = f"https://{host}{target_path}"  # 去掉片段与用户信息
+    values = {
+        "idp": quote(idp, safe=""),
+        "target": quote(clean_landing, safe=""),
+        "target_path": quote(target_path, safe=""),
+        "host": host,
+    }
+    url = _PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
+    return url if sso_url_allowed(url, hosts) else None
 
 
 def match_rule(host: str, rules: list[PublisherRule] | None = None) -> PublisherRule | None:

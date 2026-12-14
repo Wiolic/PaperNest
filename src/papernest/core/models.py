@@ -479,6 +479,87 @@ class ServeCfg(_Model):
     port: int = Field(default=8765, ge=1, le=65535)
 
 
+_HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
+_MARKER_MAX = 40
+_SELECTOR_MAX = 200
+
+
+def _check_markers(v: list[str], *, max_len: int, max_items: int, what: str) -> list[str]:
+    if len(v) > max_items:
+        raise ValueError(f"{what}至多 {max_items} 条")
+    for x in v:
+        if not x.strip():
+            raise ValueError(f"{what}不能有空条目")
+        if len(x) > max_len:
+            raise ValueError(f"{what}每条至多 {max_len} 字")
+    return v
+
+
+class AutologinCfg(_Model):
+    """扩展自动登录机构入口（规格 08c 第 2.1 节）。全部非秘密；账号密码在系统凭据库。"""
+
+    enabled: bool = False
+    auth_host: str = ""  # 学校统一认证页主机，精确匹配，只 https
+    idp_entity_id: str = ""
+    username_selector: str = ""
+    password_selector: str = ""
+    submit_mode: Literal["auto", "form", "click"] = "auto"
+    submit_selector: str = ""
+    submit_texts: list[str] = Field(
+        default_factory=lambda: ["登录", "登 录", "log in", "login", "sign in", "登入"]
+    )
+    error_markers: list[str] = Field(default_factory=list)
+    second_factor_markers: list[str] = Field(
+        default_factory=lambda: ["短信验证码", "动态码", "二次认证", "二次验证", "captcha"]
+    )
+    login_wait_seconds: int = Field(default=120, ge=10, le=1800)
+    form_wait_seconds: int = Field(default=10, ge=1, le=60)
+    submit_settle_seconds: int = Field(default=15, ge=1, le=120)
+
+    @field_validator("auth_host")
+    @classmethod
+    def _auth_host(cls, v: str) -> str:
+        v = v.strip().lower()
+        if v and (len(v) > 253 or not _HOST_RE.match(v)):
+            raise ValueError("auth_host 只能是主机名（无协议、路径、端口、通配）")
+        return v
+
+    @field_validator("idp_entity_id")
+    @classmethod
+    def _idp(cls, v: str) -> str:
+        v = v.strip()
+        if v and not (v.startswith("https://") or v.startswith("urn:")):
+            raise ValueError("idp_entity_id 必须以 https:// 或 urn: 开头")
+        if len(v) > 500 or any(c.isspace() for c in v):
+            raise ValueError("idp_entity_id 不合法")
+        return v
+
+    @field_validator("username_selector", "password_selector", "submit_selector")
+    @classmethod
+    def _selector(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) > _SELECTOR_MAX:
+            raise ValueError(f"选择器至多 {_SELECTOR_MAX} 字")
+        return v
+
+    @field_validator("submit_texts")
+    @classmethod
+    def _submit_texts(cls, v: list[str]) -> list[str]:
+        return _check_markers(v, max_len=20, max_items=10, what="submit_texts")
+
+    @field_validator("error_markers", "second_factor_markers")
+    @classmethod
+    def _markers(cls, v: list[str]) -> list[str]:
+        return _check_markers(v, max_len=_MARKER_MAX, max_items=20, what="标记")
+
+    @property
+    def config_complete(self) -> bool:
+        """配置里填了该填的（不含凭据）；click 模式须有 submit_selector。"""
+        if not self.auth_host or not self.idp_entity_id:
+            return False
+        return not (self.submit_mode == "click" and not self.submit_selector)
+
+
 class UserConfig(_Model):
     """用户级配置（不属于任何一个库，不含密钥）。"""
 
@@ -494,3 +575,4 @@ class UserConfig(_Model):
     default_library: str | None = None
     recent_libraries: list[str] = Field(default_factory=list, max_length=10)
     serve: ServeCfg = Field(default_factory=ServeCfg)
+    autologin: AutologinCfg = Field(default_factory=AutologinCfg)
