@@ -122,7 +122,8 @@ _NO_SPACE_AFTER = set(" \t 　([{“‘\"'—–-/")
 def with_leading_space(runs: Runs, before: str) -> Runs:
     """正文里的非上标引用（APA 的 "(Tilton, 2025)"、IEEE 的 "[1]"）与前一个词之间要有空格；
     上标引用紧贴。插入与自动建议都把控件放在词后/句末标点前，所以由刷新按前一字符补空格
-    （阶段 10b 验收：切到 APA 后出现 "limited(Tilton, 2025)"）。空格写在控件里，换回上标样式时随之消失。"""
+    （阶段 10b 验收：切到 APA 后出现 "limited(Tilton, 2025)"）。
+    空格写在控件里，换回上标样式时随之消失。"""
     if not runs or runs[0].superscript or not before or before in _NO_SPACE_AFTER:
         return runs
     if ord(before) >= 0x2E80 and before != OBJECT_MARK:

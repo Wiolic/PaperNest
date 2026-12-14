@@ -23,6 +23,7 @@ from typing import Any, TypeVar
 from papernest.core.errors import ErrorCode, PaperNestError, word_unavailable
 from papernest.services.word.port import (
     BIB_TAG,
+    CITE_PREFIX,
     OBJECT_MARK,
     ControlRef,
     DocInfo,
@@ -84,6 +85,10 @@ _WD_SELECTION_IP = 1
 _WD_STYLE_NORMAL = -1
 _WD_STYLE_HEADING1 = -2
 _WD_STYLE_BIBLIOGRAPHY = -266
+# 参考文献表的悬挂缩进 0.75 cm（10e 验收：照用户 JACS 投稿稿件）
+_BIB_HANG_PT = 21.25
+# 找文档里已有的小节标题时，从末尾往前最多看这么多段（Acknowledgments 之类都在文末附近）
+_HEADING_SCAN = 300
 _WD_FIND_STOP = 0
 _MIXED = 9999999  # Font.* 在范围内格式不一致时的返回值
 _FIND_MAX = 200  # Find 查找串上限（规格：不超过 200 字符，旧系统 255 字符的坑）
@@ -649,8 +654,14 @@ class ComDoc:
         if len(str(last_range().Text)) > 1:  # 最后一段非空：另起一段
             doc.Content.InsertParagraphAfter()
         if heading:
+            model = self._section_heading()  # 先找，免得找到刚插进去的这一段
             last_range().InsertBefore(heading)
-            last_range().Style = doc.Styles.Item(_WD_STYLE_HEADING1)  # 内置样式常量，不依赖界面语言
+            # 标题照抄文档里已有的小节标题（如加粗 14 磅的 "Acknowledgments"），没有才用标题 1
+            # （10e 验收：用户稿件的小节标题是普通段落加粗，套标题 1 会格格不入）
+            if model is None or not self._copy_format(last_range(), model):
+                last_range().Style = doc.Styles.Item(
+                    _WD_STYLE_HEADING1
+                )  # 内置样式常量，不依赖界面语言
             doc.Content.InsertParagraphAfter()
             last_range().Style = doc.Styles.Item(_WD_STYLE_NORMAL)
         # 控件占一整段（块级），其后再留一个空段（Word 要求块级控件之后还有段落）
@@ -691,12 +702,81 @@ class ComDoc:
             cc.Range.Style = self._doc.Styles.Item(
                 _WD_STYLE_BIBLIOGRAPHY
             )  # 先段落样式，再逐段字符格式
+            self._match_body(cc.Range)
             # 第一段的段首是控件的起始标记，正文从 cc.Range.Start 开始；按段首算会整条左移一位
             # （10c 第 7 段验收：第一条的斜体、粗体各少一个字）
             body = int(cc.Range.Start)
             for entry, p in zip(clean, _items(cc.Range.Paragraphs), strict=False):
                 pr = p.Range
                 self._format(pr, max(int(pr.Start), body), entry)
+
+    # -- 参考文献表跟随正文格式（10e 验收：照用户稿件） --
+
+    def _body_paragraph(self) -> Any | None:
+        """第一处引用所在的正文段；参考文献表照它的段落格式与字体排。没有引用时返回 None。"""
+        for cc, main in self._all_controls():
+            if main and str(cc.Tag or "").startswith(CITE_PREFIX):
+                return cc.Range.Paragraphs.Item(1)
+        return None
+
+    def _match_body(self, rng: Any) -> None:
+        """表的行距、对齐、段前段后、字体字号与正文一致，另加悬挂缩进。
+
+        内置"书目"样式只继承"正文"样式，而稿件的 2 倍行距、两端对齐常是直接格式，
+        不跟过来就会单倍行距、左对齐。失败（Word 拒绝某项设置）不影响刷新。"""
+        body = self._body_paragraph()
+        if body is None:
+            return
+        try:
+            src = body.Format
+            left = float(src.LeftIndent)
+            rng.ParagraphFormat = src.Duplicate
+            pf = rng.ParagraphFormat
+            # 正文按字符单位缩进（中文首行缩进 2 字）时，字符单位优先于磅值，要先清掉
+            pf.CharacterUnitFirstLineIndent = 0
+            pf.CharacterUnitLeftIndent = 0
+            pf.LeftIndent = left + _BIB_HANG_PT
+            pf.FirstLineIndent = -_BIB_HANG_PT
+            ch = body.Range.Characters.Item(1).Font
+            f = rng.Font
+            f.Name = str(ch.Name)
+            f.NameFarEast = str(ch.NameFarEast)
+            size = float(ch.Size)
+            if 0 < size < _MIXED:
+                f.Size = size
+        except PaperNestError as e:
+            if e.code != ErrorCode.EXTERNAL_SERVICE:
+                raise
+
+    def _section_heading(self) -> Any | None:
+        """文末往前找一个已有的小节标题：短（2–40 字）、整段加粗、不以句号结尾、不在表格里。"""
+        p = self._doc.Paragraphs.Last
+        for _ in range(_HEADING_SCAN):
+            if p is None:
+                return None
+            rng = p.Range
+            text = str(rng.Text).strip()
+            if (
+                2 <= len(text) <= 40
+                and not text.endswith((".", "。", ":", "："))
+                and int(rng.Font.Bold) == -1
+                and not bool(rng.Information(_WD_WITHIN_TABLE))
+                and int(rng.ContentControls.Count) == 0
+            ):
+                return p
+            p = p.Previous()
+        return None
+
+    def _copy_format(self, rng: Any, model: Any) -> bool:
+        try:
+            rng.Style = model.Style
+            rng.ParagraphFormat = model.Format.Duplicate
+            rng.Font = model.Range.Font.Duplicate
+            return True
+        except PaperNestError as e:
+            if e.code != ErrorCode.EXTERNAL_SERVICE:
+                raise
+            return False
 
     # -- DocPort：数据部件 --
 
