@@ -1,0 +1,86 @@
+{
+  "_comment": "阶段 10d 共享样例（specs/08c-autologin.md 第 3 节）。build 由 Python 端拼接测试使用；allowed 由 Python 与扩展 ssoUrlAllowed 同口径测试使用。idp 均为虚构。",
+  "platforms": {
+    "atypon": "https://{host}/action/ssostart?idp={idp}&redirectUri={target_path}",
+    "shibboleth_sp": "https://{host}/Shibboleth.sso/Login?entityID={idp}&target={target}",
+    "springer_nature": "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
+  },
+  "build": [
+    {
+      "name": "atypon 子域",
+      "platform": "atypon",
+      "rule_hosts": ["onlinelibrary.wiley.com"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "https://advanced.onlinelibrary.wiley.com/doi/10.1002/adma.00001",
+      "expect": "https://advanced.onlinelibrary.wiley.com/action/ssostart?idp=https%3A%2F%2Fidp.example.edu.cn%2Fidp%2Fshibboleth&redirectUri=%2Fdoi%2F10.1002%2Fadma.00001"
+    },
+    {
+      "name": "atypon 带查询串",
+      "platform": "atypon",
+      "rule_hosts": ["science.org"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "https://www.science.org/doi/10.1126/science.abc0001?af=R",
+      "expect": "https://www.science.org/action/ssostart?idp=https%3A%2F%2Fidp.example.edu.cn%2Fidp%2Fshibboleth&redirectUri=%2Fdoi%2F10.1126%2Fscience.abc0001%3Faf%3DR"
+    },
+    {
+      "name": "shibboleth_sp 完整回跳",
+      "platform": "shibboleth_sp",
+      "rule_hosts": ["pubs.acs.org"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "https://pubs.acs.org/doi/10.1021/jacs.0c00001",
+      "expect": "https://pubs.acs.org/Shibboleth.sso/Login?entityID=https%3A%2F%2Fidp.example.edu.cn%2Fidp%2Fshibboleth&target=https%3A%2F%2Fpubs.acs.org%2Fdoi%2F10.1021%2Fjacs.0c00001"
+    },
+    {
+      "name": "shibboleth_sp urn 形式 entityID",
+      "platform": "shibboleth_sp",
+      "rule_hosts": ["pubs.acs.org"],
+      "idp": "urn:mace:example.edu.cn:idp",
+      "landing": "https://pubs.acs.org/doi/10.1021/acs.chemrev.0c00001",
+      "expect": "https://pubs.acs.org/Shibboleth.sso/Login?entityID=urn%3Amace%3Aexample.edu.cn%3Aidp&target=https%3A%2F%2Fpubs.acs.org%2Fdoi%2F10.1021%2Facs.chemrev.0c00001"
+    },
+    {
+      "name": "springer_nature 固定入口主机",
+      "platform": "springer_nature",
+      "rule_hosts": ["nature.com"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "https://www.nature.com/articles/s41586-000-00001-x",
+      "expect": "https://sp.nature.com/saml/login?idp=https%3A%2F%2Fidp.example.edu.cn%2Fidp%2Fshibboleth&targetUrl=https%3A%2F%2Fwww.nature.com%2Farticles%2Fs41586-000-00001-x"
+    },
+    {
+      "name": "springer_nature 配给规则外主机被拒",
+      "platform": "springer_nature",
+      "rule_hosts": ["link.springer.com"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "https://link.springer.com/article/10.1007/s00000-000-0001-0",
+      "expect": null
+    },
+    {
+      "name": "落地页 http 被拒",
+      "platform": "atypon",
+      "rule_hosts": ["onlinelibrary.wiley.com"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "http://onlinelibrary.wiley.com/doi/10.1002/anie.00001",
+      "expect": null
+    },
+    {
+      "name": "模板缺 idp 被拒",
+      "template": "https://{host}/action/ssostart?redirectUri={target_path}",
+      "rule_hosts": ["onlinelibrary.wiley.com"],
+      "idp": "https://idp.example.edu.cn/idp/shibboleth",
+      "landing": "https://onlinelibrary.wiley.com/doi/10.1002/anie.00001",
+      "expect": null
+    }
+  ],
+  "allowed": [
+    {"url": "https://advanced.onlinelibrary.wiley.com/action/ssostart?idp=x", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": true},
+    {"url": "https://onlinelibrary.wiley.com/action/ssostart?idp=x", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": true},
+    {"url": "https://sp.nature.com/saml/login?idp=x", "rule_hosts": ["nature.com"], "expect": true},
+    {"url": "http://onlinelibrary.wiley.com/action/ssostart?idp=x", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": false},
+    {"url": "https://evilonlinelibrary.wiley.com.attacker.example/x", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": false},
+    {"url": "https://xonlinelibrary.wiley.com/x", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": false},
+    {"url": "https://sp.nature.com/saml/login?idp=x", "rule_hosts": ["link.springer.com"], "expect": false},
+    {"url": "https://onlinelibrary.wiley.com:8443/x", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": false},
+    {"url": "javascript:alert(1)", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": false},
+    {"url": "not a url", "rule_hosts": ["onlinelibrary.wiley.com"], "expect": false}
+  ]
+}
