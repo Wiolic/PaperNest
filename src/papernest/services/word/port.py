@@ -48,6 +48,9 @@ class SelectionInfo(BaseModel):
     in_control: str | None = None  # 光标在某控件内部时的 handle
     after_control: str | None = None  # 紧邻其后（中间无字符）的控件 handle
     has_selection: bool = False
+    # 10g：选中的文字（控件内文字用 OBJECT_MARK 占位，同 ParagraphText.text）；无选区为 ""
+    text: str = ""
+    single_paragraph: bool = True  # 选区起止在同一主文段落
 
 
 class FieldRef(BaseModel):
@@ -94,6 +97,10 @@ class DocPort(Protocol):
     def undo_record(self, name: str) -> AbstractContextManager[None]: ...
     # 增（10c 第 5 段）：选中控件并把 Word 窗口提到前面，供写作页"定位到引用"；不改文档
     def select_control(self, handle: str) -> None: ...
+    # 增（10g）：光标所在句（Selection.Sentences(1)，控件占位同 paragraphs()）；不在主文为 ""
+    def sentence_at_caret(self) -> str: ...
+    # 增（10g）：把这份文档的 Word 窗口提到前台，不改文档、不动选区
+    def activate(self) -> None: ...
 
 
 class WordPort(Protocol):

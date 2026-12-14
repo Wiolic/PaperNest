@@ -79,3 +79,29 @@ def test_delete_and_fakeword() -> None:
     w = FakeWord([doc, FakeDoc("b.docx", [Bib(["e"])])])
     assert [i.active for i in w.documents()] == [True, False]
     assert w.open_document("b.docx").bibliography()
+
+
+def test_selection_text_single_paragraph_and_caret_sentence() -> None:
+    doc = FakeDoc(paragraphs=[["甲句话。", cite("aaaaaaaaaaaa"), "乙句话在这里。"], "第二段。"])
+    doc.set_cursor(0, 0)
+    s = doc.selection()
+    assert s.text == "" and s.single_paragraph and not s.has_selection
+    doc.set_cursor(0, 0, select=4)
+    assert doc.selection().text == "甲句话。"
+    doc.set_cursor(0, 2, select=4)  # 选区里含一个控件，用占位字符
+    assert doc.selection().text == f"话。{OBJECT_MARK}乙"
+    doc.multi_paragraph_selection = True
+    assert not doc.selection().single_paragraph
+    doc.multi_paragraph_selection = False
+    doc.set_cursor(0, 8)  # 光标在第二句中
+    assert doc.sentence_at_caret() == "乙句话在这里。"
+    doc.set_cursor(0, 1)
+    assert doc.sentence_at_caret().startswith("甲句话")
+    doc.caret_sentence_override = "Word 自己划的句子"
+    assert doc.sentence_at_caret() == "Word 自己划的句子"
+
+
+def test_activate_counts_and_does_not_touch_document() -> None:
+    doc = FakeDoc(paragraphs=["abc"])
+    doc.activate()
+    assert doc.activations == 1 and doc.calls == [] and doc.info.saved

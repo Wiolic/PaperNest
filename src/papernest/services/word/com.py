@@ -522,8 +522,8 @@ class ComDoc:
         # 只取有引用的那几段（刷新、状态用）；长文档逐段全读太慢
         return {i: self._para_text(i, self._paragraph(i)) for i in sorted(set(indices))}
 
-    def _para_text(self, i: int, p: Any) -> ParagraphText:
-        rng = p.Range
+    def _marked_text(self, rng: Any) -> tuple[str, list[str]]:
+        """范围内的文字（控件内文字以 OBJECT_MARK 占位）与段内控件 handle（按出现顺序）。"""
         p_start, p_end = int(rng.Start), int(rng.End)
         ccs: list[tuple[int, int, Any]] = []
         if int(rng.ContentControls.Count) > 0:
@@ -557,6 +557,11 @@ class ComDoc:
             seg.SetRange(min(pos, p_end), p_end)
             parts.append(str(seg.Text))
             text = normalize_text("".join(parts))
+        return text, handles
+
+    def _para_text(self, i: int, p: Any) -> ParagraphText:
+        rng = p.Range
+        text, handles = self._marked_text(rng)
         try:
             style = str(p.Style.NameLocal)
         except PaperNestError:
@@ -599,12 +604,37 @@ class ComDoc:
                     if tag.startswith("papernest:") and int(cc.Range.End) + 1 == pos:
                         after = str(cc.ID)
                         break
+        text = ""
+        single = True
+        if has_selection and para_index >= 0:
+            full = sel.Range
+            text, _ = self._marked_text(full)
+            first, last = int(full.Start), int(full.End)
+            # 选区末端是排他的：末字符是段落标记时 End 已落到下一段，要退一格再判断
+            single = self._index_of(first) == self._index_of(max(first, last - 1))
         return SelectionInfo(
             para_index=para_index,
             in_control=in_control,
             after_control=after,
             has_selection=has_selection,
+            text=text,
+            single_paragraph=single,
         )
+
+    def sentence_at_caret(self) -> str:
+        sel = self._selection()
+        caret = sel.Range
+        caret.Collapse(_WD_COLLAPSE_END)
+        if int(caret.StoryType) != _WD_MAIN_STORY:
+            return ""
+        sent = caret.Sentences.Item(1)
+        text, _ = self._marked_text(sent)
+        return text
+
+    def activate(self) -> None:
+        # 只提前台：不选中任何东西，不改光标
+        self._doc.Activate()
+        self._app.Activate()
 
     # -- DocPort：写控件 --
 

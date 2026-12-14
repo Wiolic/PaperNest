@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from papernest.core.errors import ErrorCode, PaperNestError
+from papernest.services.word.locate import sentence_at
 from papernest.services.word.port import (
     BIB_TAG,
     CITE_PREFIX,
@@ -113,6 +114,9 @@ class FakeDoc:
         self.writes_outside_undo: list[str] = []
         self.saves = 0
         self.selected: list[str] = []  # select_control 选中过的控件 handle
+        self.activations = 0  # activate() 被调用的次数
+        self.multi_paragraph_selection = False  # 测试用：让选区报告为跨段
+        self.caret_sentence_override: str | None = None  # 测试用：Word 自己划的"光标所在句"
         self._depth = 0
         self._next = 0
         self._blocks: list[_Block] = []
@@ -340,12 +344,30 @@ class FakeDoc:
             prev = self._cur.items[end - 1]
             if isinstance(prev, FakeControl):
                 after = prev.handle
+        text = ""
+        if self._sel > 0 and self._in_ctl is None:
+            sel_items = self._cur.items[self._off : self._off + self._sel]
+            text = "".join(OBJECT_MARK if isinstance(i, FakeControl) else i for i in sel_items)
         return SelectionInfo(
             para_index=self._para_index(self._cur),
             in_control=self._in_ctl,
             after_control=after,
             has_selection=self._sel > 0,
+            text=text,
+            single_paragraph=not self.multi_paragraph_selection,
         )
+
+    def sentence_at_caret(self) -> str:
+        if self._cur is None:
+            return ""
+        if self.caret_sentence_override is not None:
+            return self.caret_sentence_override
+        text = self._cur.text()
+        sent = sentence_at(text, max(0, min(self._cursor_end(), len(text)) - 1))
+        return text[sent.start : sent.end] if sent else ""
+
+    def activate(self) -> None:
+        self.activations += 1
 
     def insert_control_at_selection(self, tag: str, runs: Runs) -> str:
         assert self._cur is not None

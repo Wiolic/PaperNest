@@ -262,3 +262,37 @@ def test_undo_record_suspends_track_revisions() -> None:
         events.append(f"inside track={doc.TrackRevisions}")
     assert events == ["start", "inside track=False", "end"]
     assert doc.TrackRevisions is True and app.ScreenUpdating is True
+
+
+def test_activate_only_brings_window_forward() -> None:
+    calls: list[str] = []
+    app = SimpleNamespace(Activate=lambda: calls.append("app"))
+    doc = SimpleNamespace(TrackRevisions=False, Activate=lambda: calls.append("doc"))
+    cd = com.ComDoc(app, doc, None)  # type: ignore[arg-type]
+    cd.activate()
+    assert calls == ["doc", "app"]  # 不选控件、不动选区
+
+
+def _plain_range(text: str, story: int = 1, start: int = 0) -> SimpleNamespace:
+    rng = SimpleNamespace(
+        Text=text,
+        Start=start,
+        End=start + len(text),
+        StoryType=story,
+        ContentControls=SimpleNamespace(Count=0),
+    )
+    rng.Collapse = lambda _d: None
+    return rng
+
+
+def test_sentence_at_caret_reads_word_sentence_and_ignores_other_stories() -> None:
+    sentence = _plain_range("这是光标所在的一句。\r")
+    caret = _plain_range("", story=1)
+    caret.Sentences = SimpleNamespace(Item=lambda _n: sentence)
+    doc = SimpleNamespace(
+        TrackRevisions=False, ActiveWindow=SimpleNamespace(Selection=SimpleNamespace(Range=caret))
+    )
+    cd = com.ComDoc(SimpleNamespace(), doc, None)  # type: ignore[arg-type]
+    assert cd.sentence_at_caret() == "这是光标所在的一句。"
+    caret.StoryType = 2  # 脚注
+    assert cd.sentence_at_caret() == ""
