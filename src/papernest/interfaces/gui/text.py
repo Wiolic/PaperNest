@@ -17,6 +17,7 @@ JOB_KIND_LABELS: dict[str, str] = {
     "acquire": "下载",
     "acquire_assist": "协助下载",
     "word_autocite": "自动建议引用",
+    "word_cite_selection": "Word 选中引文献",
 }
 
 JOB_STATUS_LABELS: dict[str, str] = {

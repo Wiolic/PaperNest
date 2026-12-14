@@ -52,10 +52,10 @@ def insert_at_sentence_end(
     before_punct: bool,
     warnings: list[str],
     label: str,
-) -> bool:
+) -> str | None:
     """在 `para` 里以 `anchor` 结尾的句子末尾插入引用；句末已有引用则并入。
 
-    成功返回 True（store 与 state 已同步登记）；端口找不到锚点返回 False。
+    成功返回新引用的 cite_id（store 与 state 已同步登记）；端口找不到锚点返回 None。
     `label` 只用在警告文字前缀（自动建议传建议号）。
     """
     punct = sentence_end_punct(para.text, anchor)
@@ -72,12 +72,12 @@ def insert_at_sentence_end(
             store.cites = [c for c in store.cites if c.id != old_id]
             store.cites.append(CiteEntry(new_id, tuple(merged)))
             d.replace_control(ctl.handle, tag, _PLACEHOLDER)
-            return True
+            return new_id
         warnings.append(f"{label}：句末已有无法识别的引用，没有合并，已在句末另插一处")
     full = anchor if before_punct else anchor + punct
     handle = d.insert_control_after_anchor(para.index, full, before_punct, tag, _PLACEHOLDER)
     if handle is None:
-        return False
+        return None
     ctx.state.add_word_cite(new_id, keys)
     store.cites.append(CiteEntry(new_id, tuple(keys)))
-    return True
+    return new_id

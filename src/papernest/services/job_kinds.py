@@ -18,7 +18,7 @@ from papernest.services import (
     regenerate,
     topics,
 )
-from papernest.services.word import autocite
+from papernest.services.word import autocite, selcite
 
 # 与各服务模块里 register(JobKind(name=...)) 的名字一一对应
 JOB_KIND_NAMES = (
@@ -33,6 +33,7 @@ JOB_KIND_NAMES = (
     "acquire",
     "acquire_assist",
     "word_autocite",
+    "word_cite_selection",
 )
 
 # 引用一下，免得格式化工具把"只为副作用而 import"的行当成无用
@@ -48,6 +49,7 @@ _REGISTERING_MODULES = (
     regenerate,
     topics,
     autocite,
+    selcite,
 )
 
 

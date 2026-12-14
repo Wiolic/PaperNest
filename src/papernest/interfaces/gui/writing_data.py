@@ -19,6 +19,7 @@ from papernest.services.citations import CiteResult
 from papernest.services.context import ServiceContext
 from papernest.services.word import REVISION_WARNING, DocReference, DocStatus, StyleInfo
 from papernest.services.word.port import DocInfo
+from papernest.services.word.selcite import SelCiteResult
 
 # 规格 10 第 9 节的文案；Word 不在时整块显示它
 OFFLINE_TEXT = {
@@ -137,16 +138,35 @@ class RecentCite:
     status: str
 
 
+SELCITE_KIND = "word_cite_selection"
+SELCITE_TAG = "Word 选中"  # 快捷键与卡片"取 Word 选中"产生的记录在"最近"里的标记
+
+
+def _cite_text(rec: JobRecord) -> str:
+    """任务的正文：`cite` 在参数里；`word_cite_selection` 的句子在结果的 target 里。"""
+    if rec.kind == SELCITE_KIND:
+        target = (rec.result or {}).get("target") or {}
+        return str(target.get("sentence", ""))
+    return str(rec.params.get("text", ""))
+
+
 def recent_label(rec: JobRecord, now: datetime | None = None) -> str:
-    text = " ".join(str(rec.params.get("text", "")).split())
+    text = " ".join(_cite_text(rec).split())
     head = (text[:12] + ("…" if len(text) > 12 else "")) or "（无正文）"
+    if rec.kind == SELCITE_KIND:
+        head = f"{SELCITE_TAG} · {head}"
     when = relative_time(rec.created_at, now)
     return f"{head} · {when}" if when else head
 
 
 def recent_cites(ctx: ServiceContext, limit: int = 5) -> list[RecentCite]:
-    recs = jobs.list_jobs(ctx, kind="cite", limit=limit)
-    return [RecentCite(r.id, recent_label(r), r.status) for r in recs]
+    # `cite` 与 Word 选中（10g）两种记录混排，按创建时间取最近的 limit 条
+    recs = [
+        *jobs.list_jobs(ctx, kind="cite", limit=limit),
+        *jobs.list_jobs(ctx, kind=SELCITE_KIND, limit=limit),
+    ]
+    recs.sort(key=lambda r: r.created_at, reverse=True)
+    return [RecentCite(r.id, recent_label(r), r.status) for r in recs[:limit]]
 
 
 @dataclass
@@ -159,14 +179,20 @@ class CiteView:
 
 def load_cite_job(ctx: ServiceContext, job_id: str) -> CiteView:
     rec = jobs.get_job(ctx, job_id)
-    result = CiteResult.model_validate(rec.result) if rec.result else None
+    result: CiteResult | None = None
+    if rec.result and rec.kind == SELCITE_KIND:
+        # 展开成与卡片同形的结果：一条论点（contradict 等照 claim.judged 原样）
+        sel = SelCiteResult.model_validate(rec.result)
+        result = CiteResult(claims=[sel.claim], llm_calls=sel.llm_calls)
+    elif rec.result:
+        result = CiteResult.model_validate(rec.result)
     meta: dict[str, str] = {}
     if result is not None:
         for c in result.claims:
             for j in c.judged:
                 bits = [b for b in (journal_short(ctx, j.journal), str(j.year or "")) if b]
                 meta[j.citekey] = " · ".join(bits)
-    return CiteView(rec, str(rec.params.get("text", "")), result, meta)
+    return CiteView(rec, _cite_text(rec), result, meta)
 
 
 def default_picks(result: CiteResult) -> list[str | None]:
