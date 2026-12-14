@@ -161,3 +161,22 @@ def test_find_similar_titles_ten_thousand_is_fast() -> None:
 
 def test_strip_html_keeps_space_before_separator_dash() -> None:
     assert strip_html("TiO<sub>2</sub>\n   – a review") == "TiO2 – a review"
+
+
+def test_strip_html_italic_stoichiometry_joins_formula() -> None:
+    """ACS 的 "RuO\\n <i>x</i>" 应得到 RuOx（10e 验收：否则样式会排成 "RuO X"）。"""
+    raw = (
+        "Dual-Modulation Strategy\nin RuO\n                    <i>x</i>\n"
+        "                    Improves Activity and Durability\nin Acidic Oxygen Evolution"
+    )
+    assert strip_html(raw) == (
+        "Dual-Modulation Strategy in RuOx Improves Activity and Durability"
+        " in Acidic Oxygen Evolution"
+    )
+    assert strip_html("Ba0.5Sr0.5Co0.8Fe0.2O\n  <i>3−δ</i>\n perovskites") == (
+        "Ba0.5Sr0.5Co0.8Fe0.2O3−δ perovskites"
+    )
+    # 普通斜体词、同一行的斜体、小写词后面的斜体都不动
+    assert strip_html("Effects of <i>in situ</i> heating") == "Effects of in situ heating"
+    assert strip_html("RuO <i>x</i> phase") == "RuO x phase"
+    assert strip_html("measured in\n <i>x</i> direction") == "measured in x direction"

@@ -31,6 +31,11 @@ _SUBSUP_CLOSE_RE = re.compile(r"\s+(</su[bp]>)", re.IGNORECASE)
 # 闭标签后的空白，仅当紧跟"元素符号串 + 上下标"（如 </sub> O<sub>）时去掉
 _SUBSUP_GAP_RE = re.compile(r"(</su[bp]>)\s+(?=(?:[A-Z][a-z]?)+<su[bp]\b)")
 _NON_WORD_RE = re.compile(r"[\W_]+")
+# ACS 用斜体写非整数计量比："RuO\n   <i>x</i>\n Improves"。只在"元素符号结尾 + 换行 + 斜体里 1–2 个
+# 计量符号"时并回前一个词（得到 RuOx），普通斜体词不动（10e 验收发现 "RuO x" 被样式大写成 "RuO X"）
+_ITALIC_STOICH_RE = re.compile(
+    r"([A-Z][a-z]?\d*)[ \t]*\n\s*<[iI]>\s*(\d?[+\-−]?[xyzδXYZ](?:[+\-−]?[xyzδ\d])?)\s*</[iI]>"
+)
 # 闭标签后的空白，当下一个非空白字符是紧贴性标点时去掉（例如 Co<sup>2+</sup> 换行 /Co 得到 Co2+/Co）
 # 连字符类只在后面紧贴字符时才算紧贴（"TiO<sub>2</sub> – a review" 的破折号是分隔，保留空格）
 _SUBSUP_PUNCT_RE = re.compile(r"(</su[bp]>)\s+(?=[/)\]},.;:]|[+\-–−·]\S)", re.IGNORECASE)
@@ -47,6 +52,7 @@ def is_missing_title(title: str | None) -> bool:
 def strip_html(s: str) -> str:
     """去掉 `<i>`、`<sub>` 一类标签与 HTML 实体，折叠空白（Crossref 标题常带）。"""
     # 化学式的上下标两侧常带换行缩进，先收紧，否则折叠后得到 "Co 3 O 4"
+    s = _ITALIC_STOICH_RE.sub(r"\1\2", s)
     s = _SUBSUP_OPEN_RE.sub(r"\1", s)
     s = _SUBSUP_CLOSE_RE.sub(r"\1", s)
     s = _SUBSUP_GAP_RE.sub(r"\1", s)
