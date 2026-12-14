@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 M = TypeVar("M", bound=BaseModel)
 
@@ -267,6 +267,23 @@ class SessionPause(_Frozen):
     hint: str
 
 
+LoginGateState = Literal["idle", "running", "done", "failed", "paused"]
+LoginOutcome = Literal["ok", "failed", "second_factor", "captcha", "timeout", "no_permission"]
+
+
+class SessionAutologin(_Frozen):
+    """GET /v1/session 里的自动登录摘要：只有非秘密数字与状态（规格 08c 第 4.2 节）。"""
+
+    auth_host: str
+    login_wait_s: int
+    state: LoginGateState
+    submit_settle_s: int
+    form_wait_s: int
+    # 非秘密：让扩展在请求凭据前就能判二次验证/验证码
+    second_factor_markers: list[str] = []
+    error_markers: list[str] = []
+
+
 class SessionInfo(_Frozen):
     """GET /v1/session 的内容。`rules` 是 publisher_rules.yaml 的子集（规则只有一份）。"""
 
@@ -276,6 +293,37 @@ class SessionInfo(_Frozen):
     max_bytes: int
     challenge_wait_s: int
     paused: SessionPause | None = None
+    autologin: SessionAutologin | None = None
+
+
+class LoginDecision(_Frozen):
+    """POST /v1/login/begin 的结果：go（带 sso_url）| wait | stop（带原因）。"""
+
+    go: bool
+    sso_url: str | None = None
+    wait: bool = False
+    retry_after_s: int | None = None  # wait 时的建议重试间隔（可选）
+    stop: str | None = None
+
+
+class LoginSelectors(_Frozen):
+    username: str
+    password: str
+    submit: str
+    submit_mode: Literal["auto", "form", "click"]
+    submit_texts: list[str]
+    form_wait_ms: int
+    submit_settle_ms: int
+
+
+class LoginCredentials(_Frozen):
+    """POST /v1/login/credentials 的响应。账号密码只存在于这个对象与接收端的响应里。"""
+
+    username: str = Field(repr=False)
+    password: str = Field(repr=False)
+    selectors: LoginSelectors
+    second_factor_markers: list[str]
+    error_markers: list[str]
 
 
 class ClaimDecision(_Frozen):
@@ -313,6 +361,14 @@ class ExtensionHandler(Protocol):
     def report(self, doi: str, report: ExtReport) -> None: ...
 
     def deliver(self, doi: str, meta: ExtDelivery, data: bytes) -> DeliverOutcome: ...
+
+    def login_begin(self, doi: str, host: str, landing: str) -> LoginDecision: ...
+
+    def login_credentials(self, doi: str, auth_host: str) -> LoginCredentials | None:
+        """条件不满足一律 None（接收端回 409 not_in_session，不说明原因）。"""
+        ...
+
+    def login_result(self, doi: str, outcome: LoginOutcome) -> None: ...
 
 
 class PdfReceiver(Protocol):

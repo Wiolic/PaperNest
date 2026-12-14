@@ -22,6 +22,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,16 +33,27 @@ from papernest.adapters.base import (
     ExtDelivery,
     ExtItemState,
     ExtReport,
+    LoginCredentials,
+    LoginDecision,
+    LoginOutcome,
+    LoginSelectors,
     PdfReceiver,
+    SessionAutologin,
     SessionInfo,
     SessionItem,
     SessionPause,
 )
-from papernest.adapters.browser import load_rules
+from papernest.adapters.browser import (
+    build_sso_url,
+    load_rules,
+    load_sso_platforms,
+    match_rule,
+)
 from papernest.adapters.pdf_text import find_dois
 from papernest.adapters.receiver import HttpPdfReceiver
 from papernest.core.errors import ErrorCode, PaperNestError
-from papernest.core.models import normalize_doi
+from papernest.core.library import load_user_config
+from papernest.core.models import AutologinCfg, normalize_doi
 from papernest.core.state import AcquireMethod, AcquireOutcome, WantedItem
 from papernest.services.acquire import AcquirePaused
 from papernest.services.acquire_support import (
@@ -56,6 +68,10 @@ from papernest.services.acquire_support import (
     validate_pdf,
 )
 from papernest.services.acquire_wanted import _revive, reconcile_wanted
+from papernest.services.autologin import (
+    autologin_missing,
+    write_last_login,
+)
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import add_to_inbox
 from papernest.services.jobs import JobHandle, JobKind, register
@@ -84,9 +100,12 @@ WARN_PORT_BUSY = "扩展接收端未启动（端口被占用），本次只能�
 _EXT_PAUSE_HINT = {
     "challenge": "出版商要求人机验证，请在 Edge 里处理后重新运行 `acquire assist`",
     "login_required": "出版商要求登录，请在 Edge 里登录后重新运行 `acquire assist`",
+    "login_failed": "学校账号登录失败，请在 设置 → 浏览器扩展 检查账号密码后重新运行协助下载",
     "consecutive_failures": "扩展连续 3 篇失败，请检查 Edge 的登录状态后重新运行 `acquire assist`",
 }
+_NO_PERMISSION_HINT = "请在扩展选项页授权学校认证页，然后重新运行协助下载"
 _MAX_FAILURES = 3
+_MAX_LOGIN_SUBMITS = 2  # 每次会话每个认证主机至多下发凭据（即提交）的次数（规格 08c 第 1 节）
 _DETAIL_MAX = 200
 
 
@@ -103,6 +122,7 @@ class AssistParams(_Model):
     timeout_minutes: int = Field(default=30, ge=1, le=240)
     ingest_after: bool = True
     extension: bool = True  # 已配对则启动扩展接收端；False 等同旧行为（纯手动接住）
+    autologin: bool = True  # 就绪时让扩展自动登录学校账号（规格 08c 第 4.1 节）；False = 不用
 
 
 class AssistPlanItem(_Model):
@@ -118,6 +138,7 @@ class AssistPlan(_Model):
     watch_dir: str
     warnings: list[str] = Field(default_factory=list)
     extension: Literal["ready", "unpaired", "disabled"] = "disabled"
+    autologin: Literal["ready", "off", "incomplete"] = "off"
     batch_limit: int = 0
     min_interval_seconds: int = 0
     today_remaining: int = 0  # 今日机构额度剩余（daily_limit 减已用，不小于 0）
@@ -144,6 +165,8 @@ class AssistResult(_Model):
     ingest_hint: str | None = None
     extension_used: bool = False  # 接收端确实启动过
     paused: AcquirePaused | None = None  # 扩展一侧的整批暂停（人机验证、登录、连续失败）
+    # 本次会话的自动登录结果；captcha 并入 second_factor、no_permission 并入 timeout（规格字面）
+    autologin: Literal["unused", "ok", "failed", "second_factor", "timeout"] = "unused"
 
 
 LiveItemState = Literal["waiting", "opened", "claimed", "handoff", "caught", "failed", "left"]
@@ -215,6 +238,21 @@ def _select(ctx: ServiceContext, params: AssistParams) -> tuple[list[WantedItem]
     return items, skipped
 
 
+def _autologin_setup(
+    params: AssistParams,
+) -> tuple[AutologinCfg | None, Literal["ready", "off", "incomplete"], list[str]]:
+    """本次会话是否启用自动登录（规格 08c 第 4.1 节）：开关、配置、凭据都齐才 ready。"""
+    if not params.autologin or not params.extension:
+        return None, "off", []
+    cfg = load_user_config().autologin
+    if not cfg.enabled:
+        return None, "off", []
+    missing = autologin_missing(cfg)
+    if missing:
+        return None, "incomplete", missing
+    return cfg, "ready", []
+
+
 def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
     items, skipped = _select(ctx, params)
     watch = default_watch_dir(ctx, params.watch_dir)
@@ -230,6 +268,9 @@ def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
     cfg = ctx.library.config.acquire
     day = AcquireRuntime().now().replace(hour=0, minute=0, second=0, microsecond=0)
     used = ctx.state.acquire_count(GATED_ROUTES, day)
+    login_cfg, login_state, login_missing = _autologin_setup(params)
+    if login_state == "incomplete":
+        warnings.append(f"自动登录未配置完整：缺 {'、'.join(login_missing)}")
     return AssistPlan(
         items=[
             AssistPlanItem(
@@ -244,6 +285,7 @@ def plan_assist(ctx: ServiceContext, params: AssistParams) -> AssistPlan:
         watch_dir=str(watch),
         warnings=warnings,
         extension=ext,
+        autologin=login_state,
         batch_limit=cfg.batch_limit,
         min_interval_seconds=cfg.min_interval_seconds,
         today_remaining=max(0, cfg.daily_limit - used),
@@ -295,6 +337,20 @@ def _inbox_has(ctx: ServiceContext, data: bytes) -> bool:
     return False
 
 
+class LoginGate:
+    """一个认证主机的登录闸门（规格 08c 第 4.1 节）：同一时刻只有一篇在登录。"""
+
+    def __init__(self, auth_host: str) -> None:
+        self.auth_host = auth_host
+        self.state: Literal["idle", "running", "done", "failed", "paused"] = "idle"
+        self.attempts = 0  # 已下发凭据的次数
+        self.owner_doi: str | None = None
+        self.started_at: datetime | None = None
+        self.issued = False  # 这次 running 是否已下发过凭据
+        self.pause_reason: str | None = None  # paused 时的原因（second_factor / captcha）
+        self.publisher = ""
+
+
 class _ExtHandler:
     """`ExtensionHandler` 的实现（规格 8b 第 4.2 节）。
 
@@ -318,6 +374,7 @@ class _ExtHandler:
         token: str,
         warnings: list[str],
         notify: Callable[[], None] | None = None,
+        autologin: AutologinCfg | None = None,
     ) -> None:
         self.ctx = ctx
         self.rt = rt
@@ -351,6 +408,13 @@ class _ExtHandler:
         self.closed = threading.Event()
         self.gate = threading.Lock()
         self._quota_noted = False
+        # 自动登录：本会话启用时才有；闸门按认证主机各一个（配置里目前只有一个）
+        self.autologin_cfg = autologin
+        self.login_gates: dict[str, LoginGate] = (
+            {autologin.auth_host: LoginGate(autologin.auth_host)} if autologin else {}
+        )
+        self.login_begun: set[str] = set()  # 已 begin 过的 DOI（每篇至多一次）
+        self.login_last: LoginOutcome | None = None
 
     # ---- 内部辅助（调用方须持有 lock） ----
 
@@ -363,14 +427,15 @@ class _ExtHandler:
     def _now_iso(self) -> str:
         return self.rt.now().replace(microsecond=0).isoformat()
 
-    def _pause(self, reason: str, wanted_id: str) -> None:
+    def _pause(self, reason: str, wanted_id: str, hint: str | None = None) -> None:
         if self.paused is None:
+            text = hint or _EXT_PAUSE_HINT[reason]
             self.paused = AcquirePaused(
                 reason=reason,  # type: ignore[arg-type]
                 at_wanted_id=wanted_id,
-                hint=_EXT_PAUSE_HINT[reason],
+                hint=text,
             )
-            self.job.log(f"扩展已暂停（{reason}）：{_EXT_PAUSE_HINT[reason]}")
+            self.job.log(f"扩展已暂停（{reason}）：{text}")
 
     def _fail(self, w: WantedItem, outcome: str) -> None:
         """一次失败：该篇 attempts+1、failure_reason 记结果；连续失败计数与整批暂停。"""
@@ -380,7 +445,7 @@ class _ExtHandler:
             w.id, failure_reason=outcome, attempts=attempts, last_attempt_at=self._now_iso()
         )
         self.consecutive_fail += 1
-        if outcome in ("challenge", "login_required"):
+        if outcome in ("challenge", "login_required", "login_failed"):
             self._pause(outcome, w.id)
         elif self.consecutive_fail >= _MAX_FAILURES:
             self._pause("consecutive_failures", w.id)
@@ -423,7 +488,170 @@ class _ExtHandler:
             max_bytes=self.max_bytes,
             challenge_wait_s=self.cfg.challenge_wait_minutes * 60,
             paused=paused,
+            autologin=self._session_autologin(),
         )
+
+    def _session_autologin(self) -> SessionAutologin | None:
+        cfg = self.autologin_cfg
+        if cfg is None:
+            return None
+        with self.lock:
+            gate = self.login_gates[cfg.auth_host]
+            return SessionAutologin(
+                auth_host=cfg.auth_host,
+                login_wait_s=cfg.login_wait_seconds,
+                state=gate.state,
+                submit_settle_s=cfg.submit_settle_seconds,
+                form_wait_s=cfg.form_wait_seconds,
+                second_factor_markers=list(cfg.second_factor_markers),
+                error_markers=list(cfg.error_markers),
+            )
+
+    # ---- 自动登录（规格 08c 第 4.2、4.3 节） ----
+
+    def autologin_outcome(self) -> Literal["unused", "ok", "failed", "second_factor", "timeout"]:
+        out = self.login_last
+        if out is None:
+            return "unused"
+        if out in ("captcha", "second_factor"):
+            return "second_factor"
+        if out in ("timeout", "no_permission"):
+            return "timeout"
+        return out
+
+    def _sso_template(self, host: str) -> tuple[str | None, list[str], str]:
+        rule = match_rule(host)
+        if rule is None:
+            return None, [], ""
+        tpl = rule.sso_url_template or (
+            load_sso_platforms().get(rule.sso_platform) if rule.sso_platform else None
+        )
+        return tpl, rule.hosts, rule.name
+
+    def login_begin(self, doi: str, host: str, landing: str) -> LoginDecision:
+        stop = LoginDecision(go=False, stop="login_required")
+        cfg = self.autologin_cfg
+        w = self._find(doi)
+        with self.lock:
+            if self.paused is not None:
+                return LoginDecision(go=False, stop=self.paused.reason)
+            if self.closed.is_set():
+                return LoginDecision(go=False, stop="session_closed")
+            if cfg is None or w is None or self._state(w) != "pending":
+                return stop
+            tpl, rule_hosts, publisher = self._sso_template(host)
+            if tpl is None or w.doi is None or normalize_doi(w.doi) in self.login_begun:
+                return stop
+            gate = self.login_gates[cfg.auth_host]
+            if gate.state == "failed":
+                return LoginDecision(go=False, stop="login_failed")
+            if gate.state == "paused":
+                return LoginDecision(go=False, stop=gate.pause_reason or "login_required")
+            if gate.state == "running" and gate.owner_doi != w.id:
+                return LoginDecision(go=False, wait=True, retry_after_s=30)
+            if gate.state == "done":
+                return LoginDecision(go=False, stop="already_logged_in")
+            if gate.attempts >= _MAX_LOGIN_SUBMITS:
+                return LoginDecision(go=False, stop="login_failed")
+            land_host = (urlsplit(landing).hostname or "").lower()
+            if land_host != host.strip().lower() or match_rule(land_host) is None:
+                return stop
+            url = build_sso_url(tpl, idp=cfg.idp_entity_id, landing=landing, rule_hosts=rule_hosts)
+            if url is None:
+                return stop
+            gate.state = "running"
+            gate.owner_doi = w.id
+            gate.started_at = self.rt.now()
+            gate.issued = False
+            gate.pause_reason = None
+            gate.publisher = publisher
+            self.login_begun.add(normalize_doi(w.doi) or "")
+        self.job.log(f"自动登录：开始（{publisher}）")
+        self.notify()
+        return LoginDecision(go=True, sso_url=url)
+
+    def login_credentials(self, doi: str, auth_host: str) -> LoginCredentials | None:
+        """唯一读取并外发学校账号密码的地方。第 4.3 节六个前提缺一不可；其余一律 None。"""
+        cfg = self.autologin_cfg
+        w = self._find(doi)
+        with self.lock:
+            if self.closed.is_set() or cfg is None or w is None:  # 前提 1、3
+                return None
+            gate = self.login_gates[cfg.auth_host]
+            if (
+                gate.state != "running"
+                or gate.owner_doi != w.id
+                or gate.issued
+                or auth_host != cfg.auth_host  # 前提 5：逐字相等
+                or gate.attempts >= _MAX_LOGIN_SUBMITS
+            ):
+                return None
+            got = secrets.get_institution_credentials()
+            if got is None:
+                return None
+            gate.attempts += 1
+            gate.issued = True
+            user, pw = got
+        return LoginCredentials(
+            username=user,
+            password=pw,
+            selectors=LoginSelectors(
+                username=cfg.username_selector,
+                password=cfg.password_selector,
+                submit=cfg.submit_selector,
+                submit_mode=cfg.submit_mode,
+                submit_texts=list(cfg.submit_texts),
+                form_wait_ms=cfg.form_wait_seconds * 1000,
+                submit_settle_ms=cfg.submit_settle_seconds * 1000,
+            ),
+            second_factor_markers=list(cfg.second_factor_markers),
+            error_markers=list(cfg.error_markers),
+        )
+
+    def login_result(self, doi: str, outcome: LoginOutcome) -> None:
+        cfg = self.autologin_cfg
+        w = self._find(doi)
+        if cfg is None or w is None:
+            return
+        with self.lock:
+            gate = self.login_gates[cfg.auth_host]
+            if gate.owner_doi != w.id or gate.state not in ("running", "paused"):
+                return  # 不是正在登录的那篇：忽略
+            self.login_last = outcome
+            if outcome == "ok":
+                gate.state = "done"
+            elif outcome in ("second_factor", "captcha"):
+                gate.state = "paused"
+                gate.pause_reason = outcome
+            else:  # failed / timeout / no_permission
+                gate.state = "failed"
+                # 扩展不会再为该篇补发 report：这里把 owner 篇目记成结论（08c 补充）
+                if outcome == "failed":
+                    self._pause("login_failed", w.id)
+                    verdict = "login_failed"
+                else:
+                    hint = _NO_PERMISSION_HINT if outcome == "no_permission" else None
+                    self._pause("login_required", w.id, hint)
+                    verdict = "login_required"
+                if self._state(w) == "pending":
+                    self._fail(w, verdict)
+                    self.ext_state[w.id] = "done"
+                    self.outcomes[w.id] = verdict
+            self._record_login(cfg, gate, outcome)
+        self.job.log(f"自动登录：{outcome}")
+        self.notify()
+
+    def _record_login(self, cfg: AutologinCfg, gate: LoginGate, outcome: LoginOutcome) -> None:
+        """写 autologin.json（只记最近一次；不含账号与 URL）。写失败不影响下载。"""
+        try:
+            write_last_login(
+                at=self.rt.now(),
+                auth_host=cfg.auth_host,
+                outcome=outcome,
+                publisher=gate.publisher,
+            )
+        except Exception:  # noqa: BLE001
+            _log.warning("写 autologin.json 失败", exc_info=True)
 
     def _pre_gate(self, w: WantedItem | None, host: str) -> ClaimDecision | None:
         """不需要等待就能定的结果；None 表示可以去等间隔。调用方须持有 lock。"""
@@ -858,9 +1086,13 @@ def run_assist(
             if not tok:
                 out.warnings.append(WARN_NO_TOKEN)
             else:
+                login_cfg, login_state, login_missing = _autologin_setup(params)
+                if login_state == "incomplete":
+                    out.warnings.append(f"自动登录未配置完整：缺 {'、'.join(login_missing)}")
                 ext_handler = _ExtHandler(
                     ctx, rt, job, job_id=job_id, items=mine, pending=pending, caught=caught,
                     lock=lock, catch=catch, token=tok, warnings=out.warnings, notify=snap,
+                    autologin=login_cfg,
                 )  # fmt: skip
                 rcv = receiver if receiver is not None else HttpPdfReceiver()
                 receiver = rcv
@@ -922,6 +1154,8 @@ def run_assist(
     out.caught, out.left = len(caught), len(pending)
     out.extension_used = receiver_used
     out.paused = ext_handler.paused if ext_handler is not None else None
+    if ext_handler is not None:
+        out.autologin = ext_handler.autologin_outcome()
     out.unmatched_files = unmatched
     new_files = [rel for _, rel in caught.values()]
     if new_files and params.ingest_after:

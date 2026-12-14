@@ -15,6 +15,9 @@ from papernest.adapters.base import (
     ExtMethod,
     ExtOutcome,
     ExtReport,
+    LoginCredentials,
+    LoginDecision,
+    LoginOutcome,
     SessionInfo,
 )
 
@@ -100,3 +103,21 @@ class FakeReceiver:
         assert self.max_bytes is not None and len(data) <= self.max_bytes
         assert data.startswith(b"%PDF-")
         return self._h().deliver(doi.strip().lower(), ExtDelivery(method=method, host=host), data)
+
+    # ---- 自动登录（规格 08c 第 4.2 节）：同样先做"DOI 在清单内"的检查 ----
+
+    def login_begin(self, doi: str, host: str, landing: str) -> LoginDecision:
+        self._check(doi, "pending", "claimed", "caught", "done")
+        return self._h().login_begin(doi.strip().lower(), host, landing)
+
+    def login_credentials(self, doi: str, auth_host: str) -> LoginCredentials:
+        """条件不满足时处理器返回 None，真实接收端回 409 not_in_session。"""
+        self._check(doi, "pending", "claimed", "caught", "done")
+        cred = self._h().login_credentials(doi.strip().lower(), auth_host)
+        if cred is None:
+            raise Rejected(409, "not_in_session")
+        return cred
+
+    def login_result(self, doi: str, outcome: LoginOutcome) -> None:
+        self._check(doi, "pending", "claimed", "caught", "done")
+        self._h().login_result(doi.strip().lower(), outcome)
