@@ -13,6 +13,7 @@
  * @property {"auto" | "form" | "click"} submitMode
  * @property {string} submitSelector
  * @property {string[]} submitTexts
+ * @property {number} [enableWaitMs]  填值后等登录按钮解禁的上限（默认 3000）
  */
 
 /**
@@ -76,12 +77,14 @@ export async function inspectLoginPage(selectors, markers, formWaitMs) {
 /**
  * 填账号密码并提交一次（规则见规格 5.4）。先把要用的框与按钮都选出来，选不出来就什么都不填。
  * 返回值只有是否提交与原因，不含任何字段值。
+ * 单页应用（如 Element UI）的登录按钮常在填值前禁用、填值后异步解禁：选按钮时允许唯一的禁用候选，
+ * 填值后等它解禁再点，等不到就不点（规格 5.4，10d ★ 验收复旦认证页实测）。
  * @param {string} username
  * @param {string} password
  * @param {LoginCfg} cfg
- * @returns {{submitted: boolean, reason?: "no_form" | "no_fields" | "no_submit"}}
+ * @returns {Promise<{submitted: boolean, reason?: "no_form" | "no_fields" | "no_submit"}>}
  */
-export function fillAndSubmit(username, password, cfg) {
+export async function fillAndSubmit(username, password, cfg) {
   const c = cfg || /** @type {LoginCfg} */ ({});
   const squash = (/** @type {unknown} */ s) => String(s ?? "").replace(/\s+/g, "").toLowerCase();
   const visible = (/** @type {any} */ el) => {
@@ -139,10 +142,11 @@ export function fillAndSubmit(username, password, cfg) {
     const mode = c.submitMode === "form" || c.submitMode === "click" ? c.submitMode : "auto";
     /** @type {{kind: "click", el: any} | {kind: "form", submitter: any}} */
     let action;
+    // 选择器唯一匹配且可见即可；禁用与否等填值后再看
     const uniqueBySelector = () => {
       if (!c.submitSelector) return null;
       const found = all(document, c.submitSelector);
-      return found.length === 1 && visible(found[0]) && enabled(found[0]) ? found[0] : null;
+      return found.length === 1 && visible(found[0]) ? found[0] : null;
     };
     if (mode === "form") {
       if (!form) return { submitted: false, reason: "no_form" };
@@ -172,20 +176,27 @@ export function fillAndSubmit(username, password, cfg) {
         const candidatesIn = (/** @type {any} */ root) =>
           all(root, "button, input, [role=button], a").filter((el) => {
             if (el.tagName === "INPUT" && !["button", "submit"].includes(attr(el, "type").toLowerCase())) return false;
-            if (!visible(el) || !enabled(el)) return false;
+            if (!visible(el)) return false;
             const label = squash(el.tagName === "INPUT" ? attr(el, "value") : el.textContent);
             return label.length > 0 && texts.includes(label);
           });
+        // 一层里可用的唯一 → 用它；没有可用的而禁用的唯一 → 用它（填值后等解禁）；其余算有歧义
+        const pick = (/** @type {any[]} */ cands) => {
+          const on = cands.filter(enabled);
+          if (on.length === 1) return { el: on[0], ambiguous: false };
+          if (on.length === 0 && cands.length === 1) return { el: cands[0], ambiguous: false };
+          return { el: null, ambiguous: cands.length > 0 };
+        };
         /** @type {any} */
         let found = null;
         let layer = scope;
         for (let up = 0; up <= 3 && layer; up++) {
-          const cands = candidatesIn(layer);
-          if (cands.length === 1) {
-            found = cands[0];
+          const got = pick(candidatesIn(layer));
+          if (got.el) {
+            found = got.el;
             break;
           }
-          if (cands.length > 1) return { submitted: false, reason: "no_submit" };
+          if (got.ambiguous) return { submitted: false, reason: "no_submit" };
           layer = layer.parentElement;
         }
         if (!found) return { submitted: false, reason: "no_submit" };
@@ -206,6 +217,14 @@ export function fillAndSubmit(username, password, cfg) {
     };
     put(user, username);
     put(pw, password);
+
+    // 要点的按钮还禁用着：等页面的双向绑定把它解禁（异步），等不到就不点
+    const target = action.kind === "click" ? action.el : action.submitter;
+    if (target && !enabled(target)) {
+      const limit = Date.now() + (typeof c.enableWaitMs === "number" ? c.enableWaitMs : 3000);
+      while (!enabled(target) && Date.now() < limit) await new Promise((r) => setTimeout(r, 100));
+      if (!enabled(target)) return { submitted: false, reason: "no_submit" };
+    }
 
     // 提交：全扩展唯一的点击与 requestSubmit 都在这里，一次调用至多一次
     if (action.kind === "form") {
