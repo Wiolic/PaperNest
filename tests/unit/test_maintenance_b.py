@@ -147,6 +147,24 @@ def test_rename_collision_and_validation(ctx: ServiceContext) -> None:
     assert ei.value.code == ErrorCode.INVALID_ARGUMENT
 
 
+def test_rename_case_only_is_allowed(ctx: ServiceContext) -> None:
+    """只改大小写（Ruo2 → RuO2）：大小写不敏感的冲突检查不能撞上自己。"""
+    lib = ctx.library
+    head, _, tail = X.rpartition("-")
+    new = f"{head}-{tail.upper()}"
+    assert new != X and new.casefold() == X.casefold()
+    res = mt.apply_rename(ctx, mt.plan_rename(ctx, X, new))
+    assert res.renamed == [mt.RenamePair(old=X, new=new)]
+    names = sorted(
+        p.name for p in lib.notes_dir.iterdir() if p.name.casefold() == f"{X}.md".casefold()
+    )
+    assert names == [f"{new}.md"]
+    assert _note(ctx, new).paper.citekey == new
+    assert sorted(p.name for p in lib.files_of(new)) == sorted(
+        [f"{new}.md", f"{new}.pdf", f"{new}.txt"]
+    )
+
+
 def test_rename_stale_plan_is_rejected(ctx: ServiceContext) -> None:
     plan = mt.plan_rename(ctx, X, NEW)
     ctx.library.atomic_write(ctx.library.papers_dir / f"{X}_SI.pdf", b"%PDF-new")

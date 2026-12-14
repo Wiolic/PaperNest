@@ -621,7 +621,8 @@ class Library:
                         f"要移动的文件不存在：{item.src}",
                         {"path": str(item.src)},
                     )
-                if exists(item.dest):
+                # 只改大小写时目标与源在大小写不敏感的文件系统上是同一个文件
+                if exists(item.dest) and _key(item.dest) != _key(item.src):
                     raise PaperNestError(
                         ErrorCode.FILE_EXISTS,
                         "目标文件已存在，未移动任何文件。",

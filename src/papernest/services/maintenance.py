@@ -653,7 +653,11 @@ def _build_rename(
         if old == new:
             raise PaperNestError(ErrorCode.INVALID_ARGUMENT, "新旧 citekey 相同", {"citekey": old})
         _need_note(ctx, notes, old)
-        if new.casefold() in taken or new.casefold() in fresh_new or lib.files_of(new):
+        # 只改大小写（如 Ruo2 → RuO2）时，大小写不敏感的比较会撞上它自己，放行
+        case_only = new.casefold() == old.casefold()
+        if new.casefold() in fresh_new or (
+            not case_only and (new.casefold() in taken or lib.files_of(new))
+        ):
             raise PaperNestError(
                 ErrorCode.CITEKEY_EXISTS, f"citekey 已存在（不区分大小写）：{new}", {"citekey": new}
             )

@@ -58,3 +58,25 @@ def test_citekey_collision_case_insensitive() -> None:
     assert citekey.uniquify("2025-JACS-Ir-OER", {"2025-jacs-ir-oer", "2025-JACS-Ir-OER-2"}) == (
         "2025-JACS-Ir-OER-3"
     )
+
+
+def test_condense_title_keeps_formulas_and_acronyms() -> None:
+    preserve = citekey.DEFAULT_PRESERVE
+    stop = {"for", "the", "of", "in", "and", "a", "via"}
+    f = citekey.condense_title
+    assert f("Fluorinated RuO2 Enables Acidic OER", preserve, 5, stop) == (
+        "Fluorinated-RuO2-Enables-Acidic-OER"
+    )
+    assert f("Regulating Surface Hydroxyl Groups in CoOx", preserve, 5, stop) == (
+        "Regulating-Surface-Hydroxyl-Groups-CoOx"
+    )
+    # 小数点不再把化学式切成三段
+    assert f("Molybdenum-Enriched Mo0.5Ru0.5O2 Nanoparticles", preserve, 5, stop) == (
+        "Molybdenum-Enriched-Mo05Ru05O2-Nanoparticles"
+    )
+    assert f("vanadium-incorporated CoP2 with lattice expansion", preserve, 5, stop) == (
+        "Vanadium-Incorporated-CoP2-With-Lattice"
+    )
+    # 全大写标题退回规范写法
+    assert f("IRIDIUM OXIDE FOR OER", preserve, 5, stop) == "Iridium-Oxide-OER"
+    assert f("中文标题", preserve) == "Paper"

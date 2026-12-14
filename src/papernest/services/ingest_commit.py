@@ -190,8 +190,7 @@ def make_payload(
 
 
 def _fallback_condensed(title: str) -> str:
-    words = [w for w in re.findall(r"[A-Za-z0-9]+", title) if w.lower() not in _STOP_WORDS]
-    return ck_mod.condense_words(words[:5], ck_mod.DEFAULT_PRESERVE)
+    return ck_mod.condense_title(title, ck_mod.DEFAULT_PRESERVE, 5, _STOP_WORDS)
 
 
 def _has_alnum(s: str | None) -> bool:

@@ -41,6 +41,35 @@ def condense_words(words: Iterable[str], preserve: Collection[str] = ()) -> str:
     return "-".join(out) or "Paper"
 
 
+def condense_title(
+    title: str, preserve: Collection[str] = (), limit: int = 5, stop_words: Collection[str] = ()
+) -> str:
+    """从原标题取词做提炼标题（不经 LLM 时用）。
+
+    与 `condense_words` 不同，标题里的化学式与缩写保留原写法（RuO2、CoOx、OER），
+    否则会变成 Ruo2、Coox；只有全小写或首字母大写的普通词才规范成首字母大写。
+    整个标题几乎全大写时（有的期刊这样写）退回 `condense_words` 的规范写法。
+    """
+    # 小数点连着数字的写法（Mo0.5Ru0.5O2）先去掉点，免得被切成三段
+    text = re.sub(r"(?<=\d)\.(?=\d)", "", title)
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", text) if w.lower() not in stop_words]
+    words = words[:limit]
+    letters = [c for c in title if c.isalpha() and c.isascii()]
+    shouting = bool(letters) and sum(c.isupper() for c in letters) > 0.6 * len(letters)
+    if shouting:
+        return condense_words(words, preserve)
+    keep = {p.casefold(): p for p in preserve}
+    out: list[str] = []
+    for w in words:
+        if w.casefold() in keep:
+            out.append(keep[w.casefold()])
+        elif any(c.isdigit() for c in w) or any(c.isupper() for c in w[1:]):
+            out.append(w[:1].upper() + w[1:])
+        else:
+            out.append(w[:1].upper() + w[1:].lower())
+    return "-".join(out) or "Paper"
+
+
 def _clean_abbr(abbr: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", abbr or "") or UNKNOWN
 
