@@ -349,6 +349,9 @@ class LoginGate:
         self.issued = False  # 这次 running 是否已下发过凭据
         self.pause_reason: str | None = None  # paused 时的原因（second_factor / captcha）
         self.publisher = ""
+        # 已登录成功的出版商规则名。学校会话按认证主机共享，但每家出版商要各走一次 SAML，
+        # 所以 done 只挡同一家；换一家要另开一次 running（学校会话还在时不会再要凭据）。
+        self.done_publishers: set[str] = set()
 
 
 class _ExtHandler:
@@ -549,7 +552,7 @@ class _ExtHandler:
                 return LoginDecision(go=False, stop=gate.pause_reason or "login_required")
             if gate.state == "running" and gate.owner_doi != w.id:
                 return LoginDecision(go=False, wait=True, retry_after_s=30)
-            if gate.state == "done":
+            if gate.state == "done" and publisher in gate.done_publishers:
                 return LoginDecision(go=False, stop="already_logged_in")
             if gate.attempts >= _MAX_LOGIN_SUBMITS:
                 return LoginDecision(go=False, stop="login_failed")
@@ -620,6 +623,7 @@ class _ExtHandler:
             self.login_last = outcome
             if outcome == "ok":
                 gate.state = "done"
+                gate.done_publishers.add(gate.publisher)
             elif outcome in ("second_factor", "captcha"):
                 gate.state = "paused"
                 gate.pause_reason = outcome

@@ -207,14 +207,15 @@ def test_each_doi_begins_at_most_once(rig: Rig, ready: None) -> None:
 def test_other_doi_waits_while_running_then_already_logged_in_after_done(
     rig: Rig, ready: None
 ) -> None:
+    """同一家出版商登录成功后，同家另一篇 begin 得 already_logged_in。"""
     out: dict[str, Any] = {}
 
     def step() -> None:
         rig.rcv.login_begin(DOIS[0], ACS, landing(ACS))
-        out["wait"] = rig.rcv.login_begin(DOIS[1], WILEY, landing(WILEY, 1))
+        out["wait"] = rig.rcv.login_begin(DOIS[1], ACS, landing(ACS, 1))
         rig.rcv.login_credentials(DOIS[0], AUTH)
         rig.rcv.login_result(DOIS[0], "ok")
-        out["done"] = rig.rcv.login_begin(DOIS[1], WILEY, landing(WILEY, 1))
+        out["done"] = rig.rcv.login_begin(DOIS[1], ACS, landing(ACS, 1))
         out["state"] = rig.rcv.session().autologin.state  # type: ignore[union-attr]
         out["paused"] = rig.rcv.session().paused
 
@@ -223,6 +224,32 @@ def test_other_doi_waits_while_running_then_already_logged_in_after_done(
     assert (out["done"].go, out["done"].stop) == (False, "already_logged_in")
     assert out["state"] == "done" and out["paused"] is None
     assert res.autologin == "ok" and res.paused is None
+
+
+def test_other_publisher_after_done_opens_new_running(rig: Rig, ready: None) -> None:
+    """学校会话按认证主机共享，但每家出版商要各走一次 SAML：换一家再开一次 running。
+
+    第二次 running 若又到认证页，可再下发一次凭据（每会话至多 2 次）；之后第三家被挡。
+    """
+    out: dict[str, Any] = {}
+
+    def step() -> None:
+        rig.rcv.login_begin(DOIS[0], ACS, landing(ACS))
+        rig.rcv.login_credentials(DOIS[0], AUTH)
+        rig.rcv.login_result(DOIS[0], "ok")
+        out["wiley"] = rig.rcv.login_begin(DOIS[1], WILEY, landing(WILEY, 1))
+        out["cred2"] = rig.rcv.login_credentials(DOIS[1], AUTH)
+        rig.rcv.login_result(DOIS[1], "ok")
+        out["acs_again"] = rig.rcv.login_begin(DOIS[2], ACS, landing(ACS, 2))
+        out["nature"] = rig.rcv.login_begin(
+            DOIS[3], "www.nature.com", f"https://www.nature.com/articles/x{3}"
+        )
+
+    run_script(rig, step, n=4)
+    assert out["wiley"].go and out["wiley"].sso_url.startswith(f"https://{WILEY}/action/ssostart?")
+    assert out["cred2"] is not None
+    assert out["acs_again"].stop == "already_logged_in"
+    assert (out["nature"].go, out["nature"].stop) == (False, "login_failed")  # 已下发 2 次
 
 
 def test_failed_pauses_batch_and_blocks_everything_after(rig: Rig, ready: None) -> None:
