@@ -410,6 +410,7 @@ research_note_meta(citekey TEXT PRIMARY KEY,            -- 阶段 10c：研究�
 - 库侧另有 `state.word_cites`（第 8 节）登记每个 cite_id 对应的 citekey，用于段落被复制到另一份文档时识别引用。解析顺序：文档部件 → `word_cites` → 未识别（不动、不编号、报出）；citekey 不在库时按快照 DOI 找改名后的条目，再退回快照渲染。
 - 文档旁不再有外置状态文件。旧系统的 `<文档名>.citemap.json` 只在"旧文档升级"时读取，不写、不删。
 - 阶段 10f（`specs/10f-word-adopt.md`）：数据部件可选子元素 `adopted`（属性 `at`、`from` ∈ `superscript`·`bracket`·`trace`），记录这份文档是接管来的。"转纯文本副本"默认留**痕迹**：另一个自定义 XML 部件（命名空间 `urn:papernest:word:trace:v1`，根元素 `papernest-trace`，子元素 `cite`（`id`、`keys`、`text`）、`ref`（`n`、`key`）、`item`（同上））加书签——每处引用 `PN_<cite_id>`、参考文献表 `PN_bib`。痕迹只含 citekey、DOI 与书目快照；再接管时优先按痕迹恢复，成功后删痕迹部件与书签。
+- 阶段 10g（`specs/10g-word-selection-cite.md`）：文档内数据格式**不变**（选中文字插入的引用与普通插入相同）。state 的任务表新增任务种类取值 `word_cite_selection`（枚举型文本列新增取值，按第 10 节例外不递增 `format_version`）；`papernest.toml` 不加键，快捷键存界面设置 `gui.ini`。
 
 ## 10. 格式演进
 
