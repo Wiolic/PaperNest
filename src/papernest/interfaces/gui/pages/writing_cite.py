@@ -50,7 +50,7 @@ from papernest.services import jobs, word
 from papernest.services.citations import ClaimResult, Judged
 from papernest.services.cite_ops import CitePlanView, CiteRequest, plan_cite_request
 from papernest.services.papers import PaperSelection
-from papernest.services.word import MAX_CITE_KEYS
+from papernest.services.word import MAX_CITE_KEYS, SelCiteTarget
 
 POLL_MS = 700
 TERMINAL = ("succeeded", "failed", "canceled", "interrupted")
@@ -158,6 +158,9 @@ class CitePanel(WritingPanel):
         self.job_id: str | None = None
         self.recent: list[RecentCite] = []
         self._polling = False
+        # 来源句（10g）：取自 Word 选中；之后"插入所选到 Word"插到它的句末，不是光标处
+        self.source: SelCiteTarget | None = None
+        self._filling = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -197,11 +200,20 @@ class CitePanel(WritingPanel):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(22, 16, 22, 16)
         ll.setSpacing(8)
-        ll.addWidget(TextLine("正文", caption_font(), theme.INK_3, height=20))
+        cap = QHBoxLayout()
+        cap.addWidget(TextLine("正文", caption_font(), theme.INK_3, height=20), 1)
+        self.fetch_btn = ActionButton("取 Word 选中")
+        self.fetch_btn.clicked.connect(self.fetch_selection)
+        cap.addWidget(self.fetch_btn)
+        ll.addLayout(cap)
         self.text = QPlainTextEdit()
         self.text.setPlaceholderText("贴一段正文：每个论点会去库里找支持或相反的文献")
         self.text.setStyleSheet(theme.qss_font(theme.font(14)) + " padding: 6px;")
+        self.text.textChanged.connect(self._on_text_changed)
         ll.addWidget(self.text, 1)
+        self.source_line = _label("", theme.INK_3, 12)
+        self.source_line.setVisible(False)
+        ll.addWidget(self.source_line)
         ll.addWidget(TextLine("范围", caption_font(), theme.INK_3, height=20))
         r1 = QHBoxLayout()
         self.mode = QComboBox()
@@ -309,6 +321,50 @@ class CitePanel(WritingPanel):
     def on_jobs_idle(self) -> None:
         self.load_recent()
 
+    # ---- 取 Word 选中（10g） ----
+
+    def set_source(self, target: SelCiteTarget | None) -> None:
+        self.source = target
+        if target is None:
+            self.source_line.setVisible(False)
+            self.source_line.setText("")
+        else:
+            self.source_line.setText(f"来自 Word：{target.document} 第 {target.para_index + 1} 段")
+            self.source_line.setVisible(True)
+
+    def _on_text_changed(self) -> None:
+        if not self._filling and self.source is not None:
+            self.set_source(None)  # 用户改了正文：不再是那句话
+
+    def fill_text(self, text: str) -> None:
+        self._filling = True
+        try:
+            self.text.setPlainText(text)
+        finally:
+            self._filling = False
+
+    def fetch_selection(self) -> None:
+        """把 Word 里选中的一句（无选区取光标所在句）填进正文框，模式切到"整段当一个论点"。"""
+        if self.session is None:
+            return
+        ctx = self.session.ctx
+
+        def done(t: object) -> None:
+            assert isinstance(t, SelCiteTarget)
+            self.fill_text(t.sentence)
+            self.mode.setCurrentIndex(self.mode.findData("sentence"))
+            self.set_source(t)
+            self.state_line.setText("")
+
+        def fail(e: BaseException) -> None:
+            if isinstance(e, PaperNestError):
+                self.state_line.setText(e.message)
+            else:
+                self.report_error(e)
+
+        doc = self.page.word.doc_arg()
+        self.run(lambda: word.read_selection_target(ctx, doc), done, fail, word=True)
+
     # ---- 找文献 ----
 
     def request(self, *, confirm: bool = False) -> CiteRequest:
@@ -412,7 +468,10 @@ class CitePanel(WritingPanel):
                 return
             assert isinstance(view, CiteView)
             self.view = view
-            self.text.setPlainText(view.text)
+            self.fill_text(view.text)
+            self.set_source(view.target)
+            if view.target is not None:
+                self.mode.setCurrentIndex(self.mode.findData("sentence"))
             rec = view.job
             if rec.status == "succeeded" and view.result is not None:
                 self.state_line.setText(
@@ -481,6 +540,10 @@ class CitePanel(WritingPanel):
             self.notify(f"一处最多插入 {MAX_CITE_KEYS} 篇，现在勾了 {len(keys)} 篇")
             return
         ctx = self.session.ctx
+        source = self.source
+        if source is not None:
+            self._insert_at_source(ctx, source, keys)
+            return
         doc = self.page.word.doc_arg()  # 与 Word 块用同一份文档
 
         def done(res: object) -> None:
@@ -490,3 +553,20 @@ class CitePanel(WritingPanel):
             self.insert_btn.flash("已插入")
 
         self.run(lambda: word.insert_citation(ctx, doc, keys, merge_adjacent=True), done, word=True)
+
+    def _insert_at_source(self, ctx: Any, source: SelCiteTarget, keys: list[str]) -> None:
+        """有来源句：插到那句话的句末（原来的"插到光标处"顺带修掉）；找不到句子不改文档。"""
+
+        def done(res: object) -> None:
+            assert isinstance(res, word.SelCiteApplyResult)
+            if res.not_located:
+                self.notify("那句话改动过，找不到了，请重新点“取 Word 选中”")
+                return
+            if res.at_caret:
+                note = f"没找到句末，已插在选区末尾：{res.rendered_text}"
+            else:
+                note = f"已插到句末 {res.rendered_text}，参考文献已更新"
+            self.notify("；".join([note, *res.warnings]))
+            self.insert_btn.flash("已插入")
+
+        self.run(lambda: word.apply_cite_selection(ctx, source, keys), done, word=True)

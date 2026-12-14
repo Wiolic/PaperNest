@@ -98,6 +98,7 @@ def test_all_sections_render(qtbot, env: Env) -> None:  # type: ignore[no-untype
         "课题说明",
         "词表",
         "库配置",
+        "写作",
         "浏览器扩展",
         "维护",
         "用量",

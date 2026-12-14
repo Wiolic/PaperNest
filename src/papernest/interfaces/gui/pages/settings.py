@@ -166,6 +166,7 @@ class SettingsPage(Page):
         from papernest.interfaces.gui.pages.settings_library import LibraryPanel
         from papernest.interfaces.gui.pages.settings_maint import MaintenancePanel, UsagePanel
         from papernest.interfaces.gui.pages.settings_texts import KeyPanel, ProfilePanel, VocabPanel
+        from papernest.interfaces.gui.pages.settings_writing import WritingPrefsPanel
 
         self.panels: dict[str, SettingsPanel] = {
             "library": LibraryPanel(self),
@@ -173,6 +174,7 @@ class SettingsPage(Page):
             "profile": ProfilePanel(self),
             "vocab": VocabPanel(self),
             "config": ConfigPanel(self),
+            "writing": WritingPrefsPanel(self),
             "extension": ExtensionPanel(self),
             "maintenance": MaintenancePanel(self),
             "usage": UsagePanel(self),

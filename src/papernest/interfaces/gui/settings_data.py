@@ -27,6 +27,7 @@ SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("profile", "课题说明", "user"),
     ("vocab", "词表", "vocab"),
     ("config", "库配置", "cfg"),
+    ("writing", "写作", "cite"),
     ("extension", "浏览器扩展", "ext"),
     ("maintenance", "维护", "tool"),
     ("usage", "用量", "chart"),

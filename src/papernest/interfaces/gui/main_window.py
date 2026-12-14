@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QStackedWidget, QVBoxLayout
 
 from papernest.core.errors import PaperNestError
-from papernest.interfaces.gui import theme
+from papernest.interfaces.gui import hotkey, theme
 from papernest.interfaces.gui.dialogs.help import HelpWindow
 from papernest.interfaces.gui.dialogs.jobs_dialog import JobsDialog
+from papernest.interfaces.gui.dialogs.selcite import SelCiteController
 from papernest.interfaces.gui.help_data import QUICKSTART, chapter_for_page
 from papernest.interfaces.gui.jobs_bridge import JobsBridge, JobsSnapshot
 from papernest.interfaces.gui.pages.base import Page
@@ -95,6 +97,11 @@ class MainWindow(DottedBackground):
         settings_page.switch_library.connect(self.switch_library)
         settings_page.library_changed.connect(self.after_jobs)
         self.switching = False
+        # 全局快捷键（10g）：单例跨窗口重建保持注册，窗口只接/断自己的槽
+        self.selcite = SelCiteController(self)
+        self._hotkey = hotkey.shared()
+        self._hotkey.triggered.connect(self.selcite.trigger)
+        self.hotkey_status = self._hotkey.set_key(hotkey.configured_hotkey(settings))
 
         self.sidebar.page_requested.connect(self.show_page)
         for i, (key, _label) in enumerate(PAGES):
@@ -151,6 +158,35 @@ class MainWindow(DottedBackground):
         request_vocab = getattr(panel, "request_vocab", None)
         if sub and settings_page.section == section and callable(request_vocab):
             request_vocab(sub)
+
+    # ---- 全局快捷键与选中文字引文献（10g） ----
+
+    def word_pool(self) -> QThreadPool:
+        """Word 的 COM 调用只走写作页那个单线程池。"""
+        writing = self.pages["writing"]
+        assert isinstance(writing, WritingPage)
+        return writing.word_pool
+
+    def apply_hotkey(self, text: str) -> hotkey.HotkeyStatus:
+        """设置页改键位：注册新的、存进 `gui.ini`（空 = 关）。写不进的键位（被占用）也保存，
+        用户看到红字后可改；解析不了的不保存。"""
+        status = self._hotkey.set_key(text)
+        self.hotkey_status = status
+        if self.settings is not None and status.state != "invalid":
+            hotkey.save_shortcut(self.settings, status.text)
+        return status
+
+    def open_selcite_job(self, job_id: str) -> None:
+        """小窗"在写作页打开"：切到写作页引文献卡，展开那条结果，并把主窗口带到前面。"""
+        writing = self.pages["writing"]
+        assert isinstance(writing, WritingPage)
+        self.show_page("writing")
+        writing.set_section("cite")
+        writing.cite.open_job(job_id)
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     # ---- 使用说明 ----
 
@@ -334,4 +370,7 @@ class MainWindow(DottedBackground):
             self.settings.setValue("main/geometry", self.saveGeometry())
         self.bridge.stop()
         self._inbox_timer.stop()
+        self.selcite.close()
+        with contextlib.suppress(RuntimeError, TypeError):
+            self._hotkey.triggered.disconnect(self.selcite.trigger)
         super().closeEvent(event)
