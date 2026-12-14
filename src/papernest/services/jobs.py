@@ -295,6 +295,9 @@ class StateJob:
 
     def _beat(self) -> None:
         while not self._stop.wait(self._heartbeat_interval):
+            # 节流留下的最后一次进度与快照：之后没有新事件（如整批暂停后扩展不再来）也要写出去
+            with contextlib.suppress(Exception):
+                self.flush()
             with contextlib.suppress(Exception):
                 self._state.job_heartbeat(self.job_id or "")
 

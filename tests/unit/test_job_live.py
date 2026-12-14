@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -109,3 +110,21 @@ def test_old_state_db_gets_live_column(tmp_path: Path) -> None:
         assert got is not None and got.live == {"x": 1}
     finally:
         s.close()
+
+
+def test_heartbeat_writes_throttled_snapshot_without_new_events(ctx: ServiceContext) -> None:
+    """节流留下的快照之后再无新事件：心跳把它写出去（10d ★ 验收：暂停横幅不出现）。"""
+    job = ctx.state.job_create("demo", {})
+    ctx.state.job_update(job.id, status="running")
+    h = StateJob(ctx.state, job.id, heartbeat_interval=0.05, live_min_interval=3600)
+    h.snapshot({"n": 1})
+    h.snapshot({"paused": True})  # 被节流，留作待写
+    assert _live(ctx, job.id) == {"n": 1}
+    h.start()
+    try:
+        deadline = time.monotonic() + 5
+        while _live(ctx, job.id) != {"paused": True} and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert _live(ctx, job.id) == {"paused": True}
+    finally:
+        h.stop()
