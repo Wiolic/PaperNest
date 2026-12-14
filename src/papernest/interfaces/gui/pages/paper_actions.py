@@ -388,7 +388,7 @@ class PaperDetailPage(Page):
 
     def choose_pdf(self) -> Path | None:
         """选一份本机 PDF；测试里替换。"""
-        name, _f = QFileDialog.getOpenFileName(self, "选择要挂上的 PDF", "", "PDF（*.pdf）")
+        name, _f = QFileDialog.getOpenFileName(self, "选择要挂上的 PDF", "", "PDF (*.pdf)")
         return Path(name) if name else None
 
     def attach_pdf(self, citekey: str) -> None:

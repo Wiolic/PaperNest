@@ -14,6 +14,7 @@ from pathlib import Path
 
 from papernest.core.index import SearchQuery
 from papernest.core.state import JobRecord
+from papernest.interfaces.shared import install_acquire_ingest
 from papernest.services import jobs
 from papernest.services import settings as settings_svc
 from papernest.services.context import (
@@ -83,6 +84,9 @@ class GuiSession:
             report(2, STEPS[2])
             ctx.index.sync()
             count = ctx.index.search(SearchQuery(limit=1)).library_total
+            # 协助下载/OA 下载接住后自动提交入库（REST、MCP 同样装这一层；10e 验收发现界面漏了，
+            # PDF 一直留在 inbox，"找 PDF"也就挂不回原条目）
+            install_acquire_ingest()
             runner = JobRunner(factory)
         except BaseException:
             ctx.close()

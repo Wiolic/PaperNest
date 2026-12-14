@@ -15,6 +15,7 @@ from papernest.interfaces.gui.inbox_data import (
 )
 from papernest.interfaces.gui.widgets.buttons import ActionButton, BarButton
 from papernest.interfaces.gui.widgets.common import TextLine
+from papernest.interfaces.gui.widgets.detail import CORNER_RESERVE
 from papernest.interfaces.gui.widgets.inbox_list import KindBadge
 
 
@@ -29,6 +30,7 @@ class BatchPanel(QWidget):
         outer.setContentsMargins(26, 22, 26, 18)
         outer.setSpacing(14)
         head = QHBoxLayout()
+        head.setContentsMargins(0, 0, CORNER_RESERVE, 0)  # 右上角是整块详情的固定与 ×
         self.title = TextLine(
             "", theme.font(20, weight=QFont.Weight.DemiBold), theme.INK, height=32
         )

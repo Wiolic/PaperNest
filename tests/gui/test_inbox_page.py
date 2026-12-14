@@ -310,7 +310,11 @@ def test_hit_want_adds_wanted(qtbot, opened, monkeypatch: pytest.MonkeyPatch) ->
     page.select(row.ident)
     _wait_detail(qtbot, page, row.ident)
     page.act("enter")
-    qtbot.waitUntil(lambda: page.list.model().rowCount() == 1 and not page.loading, timeout=TIMEOUT)
+    # 10e 验收确认：加入后跳到待下载那条（待下载原有 2 条 + 新加 1 条）
+    qtbot.waitUntil(
+        lambda: page.category == "want" and page.list.model().rowCount() == 3 and not page.loading,
+        timeout=TIMEOUT,
+    )
     assert page.session is not None
     dois = {w.doi for w in page.session.ctx.state.wanted_list()}
     assert any(d and d.startswith("10.0000/fict.hit.") for d in dois)
@@ -580,3 +584,152 @@ def test_esc_clears_multi_select_and_hint_shown(qtbot, opened) -> None:  # type:
         lambda: page.detail_stack.currentWidget() is not page.batch_panel, timeout=TIMEOUT
     )
     assert len(page.list.selected_rows()) == 1 and not page.batch_rows
+
+
+# ---- 详情同文献页：弹出 / 固定 / × / Esc（10e 验收时用户要求） ----
+
+
+def _settled(qtbot, page: InboxPage) -> None:  # type: ignore[no-untyped-def]
+    qtbot.waitUntil(lambda: page.slider.anim is None, timeout=TIMEOUT)
+
+
+def _click_current(qtbot, page: InboxPage) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtCore import Qt
+
+    idx = page.list.currentIndex()
+    assert idx.isValid()
+    rect = page.list.visualRect(idx)
+    qtbot.mouseClick(page.list.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    _settled(qtbot, page)
+
+
+def test_detail_closed_by_default_list_full_width(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    assert not page.detail_open and page.detail_host.isHidden()
+    assert page.list.current_row() is not None  # 有当前条，但读完列表不自动打开
+    assert page.list_col.width() >= page.splitter.width() - 2
+    page.reload()
+    _wait(qtbot, page)
+    assert not page.detail_open and page.detail_host.isHidden()
+
+
+def test_click_opens_and_close_button_closes(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtCore import Qt
+
+    _win, page, _keys, _n = opened
+    full = page.list_col.width()
+    _click_current(qtbot, page)
+    assert page.detail_open and page.detail_host.isVisible()
+    assert page.corner.pin.isVisible() and page.corner.close_btn.isVisible()
+    assert page.corner.close_btn.toolTip() == "收起（Esc）"
+    assert page.list_col.width() < full
+    # 右上角贴着整块详情的右上角，各面板头部右侧留了位
+    assert page.corner.close_btn.geometry().right() == page.detail_host.width() - 15
+    qtbot.mouseClick(page.corner.close_btn, Qt.MouseButton.LeftButton)
+    _settled(qtbot, page)
+    assert not page.detail_open and page.detail_host.isHidden()
+    qtbot.waitUntil(lambda: page.list_col.width() >= page.splitter.width() - 2, timeout=TIMEOUT)
+    # 换一条（上下键 / 点选）就滑出
+    page.step(1)
+    _settled(qtbot, page)
+    assert page.detail_open and page.detail_host.isVisible()
+
+
+def test_escape_closes_unpinned_detail(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    _click_current(qtbot, page)
+    page._on_escape()
+    _settled(qtbot, page)
+    assert not page.detail_open and page.detail_host.isHidden()
+
+
+def test_pinned_stays_and_close_button_still_closes(  # type: ignore[no-untyped-def]
+    qtbot, opened, gui_settings: QSettings
+) -> None:
+    from PySide6.QtCore import Qt
+
+    _win, page, _keys, _n = opened
+    _click_current(qtbot, page)
+    page.corner.toggle_pin()
+    assert page.corner.pin.label == "已固定"
+    assert gui_settings.value("inbox/pinned") == "true"
+    assert gui_settings.value("library/pinned") in (None, "false")  # 不与文献页共用
+    page._on_escape()  # 固定后 Esc 不收起
+    _settled(qtbot, page)
+    assert page.detail_open
+    qtbot.mouseClick(page.corner.close_btn, Qt.MouseButton.LeftButton)  # × 仍可收起
+    _settled(qtbot, page)
+    assert not page.detail_open
+    # 固定 = 常驻：新开的收件页一进来就开着，没选中时显示"从左边选一条"
+    p2 = InboxPage()
+    qtbot.addWidget(p2)
+    p2.set_settings(gui_settings)
+    assert p2.detail_open and not p2.detail_host.isHidden()
+    assert p2.corner.is_pinned()
+    assert p2.detail_stack.currentWidget() is p2.placeholder
+
+
+def test_detail_widths_remembered_separately(  # type: ignore[no-untyped-def]
+    qtbot, opened, gui_settings: QSettings
+) -> None:
+    _win, page, _keys, _n = opened
+    _click_current(qtbot, page)
+    total = sum(page.splitter.sizes())
+    page.splitter.setSizes([total - 500, 500])
+    page.slider.save_width()
+    popup_w = page.splitter.sizes()[1]
+    assert int(gui_settings.value("inbox/detail_w_popup")) == popup_w
+    assert gui_settings.value("library/detail_w_popup") is None
+    page.corner.toggle_pin()
+    page.splitter.setSizes([total - 420, 420])
+    page.slider.save_width()
+    pinned_w = int(gui_settings.value("inbox/detail_w_pinned"))
+    assert pinned_w == page.splitter.sizes()[1] and pinned_w != popup_w
+    page.corner.toggle_pin()
+    assert page.splitter.sizes()[1] == popup_w
+
+
+def test_enter_while_closed_only_opens(qtbot, opened, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.set_category("hit")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    row = page.rows()[0]
+    _wait_detail(qtbot, page, row.ident)
+    acted: list[str] = []
+    monkeypatch.setattr(page, "_hit_want", lambda r: acted.append(r.key))
+    assert not page.detail_open
+    page.key_act("enter")  # 关着：只打开
+    _settled(qtbot, page)
+    assert page.detail_open and not acted
+    page.key_act("enter")  # 开着：照常执行
+    assert acted == [row.key]
+
+
+def test_multi_select_opens_detail_and_esc_clears_first(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    assert not page.detail_open
+    _select_all(qtbot, page, "hit", 2)
+    _settled(qtbot, page)
+    assert page.detail_open and page.detail_host.isVisible()
+    page._on_escape()  # 多选时 Esc 先取消多选，不关详情
+    qtbot.waitUntil(lambda: not page.batch_rows, timeout=TIMEOUT)
+    _settled(qtbot, page)
+    assert page.detail_open
+    page._on_escape()
+    _settled(qtbot, page)
+    assert not page.detail_open
+
+
+def test_done_and_next_keeps_detail_open(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
+    _win, page, _keys, _n = opened
+    page.set_category("new")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 3, timeout=TIMEOUT)
+    first, second = page.rows()[0], page.rows()[1]
+    page.select(second.ident)
+    page.select(first.ident)
+    _wait_detail(qtbot, page, first.ident)
+    _settled(qtbot, page)
+    assert page.detail_open
+    page.act("enter")
+    qtbot.waitUntil(lambda: page.current == second.ident and not page.loading, timeout=TIMEOUT)
+    assert page.detail_open and page.detail_host.isVisible()

@@ -239,6 +239,43 @@ def test_import_dialog_counts_and_notes(qtbot, meta_lib) -> None:  # type: ignor
     assert not dlg.ok.isEnabled()
 
 
+def test_import_dialog_table_is_themed_and_click_toggles(qtbot, meta_lib) -> None:  # type: ignore[no-untyped-def]
+    """自绘表格：无网格线；点一行任意处切换"新"条目的勾选，已在库/无效的点了不变。"""
+    from papernest.interfaces.gui.dialogs.meta_import import MetaTable, verdict_note
+
+    plan = _plan(meta_lib[0], "sample.ris", write_notes=False)
+    extra = [
+        ingest_meta.MetaPlanItem(
+            key="file:98", title="Dup", verdict="duplicate", match="X", reason="DOI 已在库中（X）"
+        ),
+        ingest_meta.MetaPlanItem(key="file:99", verdict="invalid", reason="没有标题也没有 DOI"),
+    ]
+    plan = plan.model_copy(update={"items": [*plan.items, *extra]})
+    dlg = MetaImportDialog(plan)
+    qtbot.addWidget(dlg)
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    dlg.show()
+    t = dlg.table
+    assert isinstance(t, MetaTable) and not t.showGrid()
+    assert t.header_view.labels[1:] == ["标题", "年", "出处", "DOI", "判定"]
+    before = len(dlg.selected_keys())
+    t.scrollToTop()
+    rect = t.visualRect(t.model().index(0, 3))
+    qtbot.mouseClick(t.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    assert len(dlg.selected_keys()) == before - 1
+    assert dlg.ok.text() == f"入库 {before - 1} 条"
+    qtbot.mouseClick(t.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    assert len(dlg.selected_keys()) == before
+    for row in (len(plan.items) - 2, len(plan.items) - 1):
+        t.scrollToBottom()
+        r = t.visualRect(t.model().index(row, 1))
+        qtbot.mouseClick(t.viewport(), Qt.MouseButton.LeftButton, pos=r.center())
+        assert len(dlg.selected_keys()) == before
+    assert verdict_note(extra[0]) == "DOI 已在库中（X）"
+    img = dlg.grab().toImage()
+    assert not img.isNull()
+
+
 def test_import_dialog_llm_confirm_threshold() -> None:
     from datetime import datetime, timedelta
 
@@ -494,3 +531,196 @@ def test_jobs_summary_and_attached_link(qtbot, lib_win) -> None:  # type: ignore
     with qtbot.waitSignal(dlg.open_paper, timeout=2000) as sig:
         link.clicked.emit()
     assert sig.args == [NO_PDF]
+
+
+def test_jobs_dialog_renders_meta_result(qtbot, lib_win) -> None:  # type: ignore[no-untyped-def]
+    """导入题录的结果按组渲染，不出现原始 JSON；点新建的一行跳文献页；"详细"默认折叠。"""
+    from papernest.core.state import JobRecord
+    from papernest.interfaces.gui.dialogs.jobs_dialog import ResultRow
+
+    win, _page = lib_win
+    win.open_jobs_dialog()
+    dlg = win._jobs_dialog
+    assert dlg is not None
+    result = {
+        "created": [
+            {"key": "file:1", "citekey": NO_PDF, "title": TITLE_NO_PDF, "note_basis": "metadata"}
+        ],
+        "duplicates": [{"key": "file:2", "title": "Dup", "match": WITH_PDF, "layer": "doi"}],
+        "reviews": [{"key": "file:3", "item_id": "r", "reason": "suspect_duplicate"}],
+        "failed": [{"key": "doi:10.9999/x", "reason": "查询失败"}],
+        "invalid": [{"key": "file:4", "reason": "缺标题"}],
+    }
+    job = JobRecord(
+        id="jm",
+        kind="ingest_meta",
+        status="succeeded",
+        params={"plan_id": "p", "selected": ["file:1"]},
+        result=result,
+        created_at="2026-01-01T10:00:00",
+    )
+    dlg._show_job(job)
+    assert dlg.results.isVisibleTo(dlg)
+    assert [g.title for g in dlg.results.groups] == ["新建", "重复", "待审核", "失败", "无效"]
+    rows = dlg.results.rows()
+    texts = [r.line.text + r.line.sub for r in rows]
+    assert not any(ch in t for t in texts for ch in '{}"')
+    assert "{" not in dlg.params.toPlainText()
+    assert not dlg.raw.isVisibleTo(dlg) and dlg.raw_toggle.isVisibleTo(dlg)
+    dlg.raw_toggle.setChecked(True)
+    assert dlg.raw.isVisibleTo(dlg) and '"created"' in dlg.raw.toPlainText()
+    first = next(r for r in rows if r.line.citekey == NO_PDF)
+    with qtbot.waitSignal(dlg.open_paper, timeout=2000) as sig:
+        first.clicked.emit(NO_PDF)
+    assert sig.args == [NO_PDF]
+    assert isinstance(first, ResultRow)
+
+    failed = JobRecord(
+        id="jf",
+        kind="cite",
+        status="failed",
+        params={},
+        error={"code": "EXTERNAL_SERVICE", "message": "LLM 超时"},
+        created_at="2026-01-01T11:00:00",
+    )
+    dlg._show_job(failed)
+    assert [g.title for g in dlg.results.groups] == ["错误"]
+    assert dlg.results.rows()[0].line.text == "LLM 超时"
+
+
+def test_paste_doi_meta_choice_survives_dialog_teardown(  # type: ignore[no-untyped-def]
+    qtbot, inbox_win, monkeypatch
+) -> None:
+    """10e 验收发现：对话框关闭后 Qt 销毁了单选部件，再读它就报错、点"入库"没反应。"""
+    from shiboken6 import Shiboken
+
+    _win, page, _k, _n = inbox_win
+    calls: list[tuple[str, Any]] = []
+
+    def plan(ctx: Any, source: Any, *, write_notes: Any = None) -> Any:
+        calls.append(("plan", (source.dois, write_notes)))
+        return type("P", (), {"plan_id": "p1"})()
+
+    def apply(ctx: Any, plan_id: str, **kw: Any) -> Any:
+        calls.append(("apply", kw.get("write_notes")))
+
+    monkeypatch.setattr(ingest_meta, "plan_ingest_meta", plan)
+    monkeypatch.setattr(ingest_meta, "apply_ingest_meta", apply)
+
+    def confirm(title: str, summary: str, items: list[str], **kw: Any) -> bool:
+        choice = kw["extra"]
+        choice.meta_radio.setChecked(True)
+        Shiboken.delete(choice)  # 模拟对话框关闭后部件被销毁
+        return True
+
+    page.confirm_plan = confirm  # type: ignore[method-assign]
+    page.add_text("10.0000/fict.paste.9")
+    qtbot.waitUntil(lambda: len(calls) == 2, timeout=TIMEOUT)
+    assert calls[0] == ("plan", (["10.0000/fict.paste.9"], True))
+    assert calls[1] == ("apply", True)
+
+
+def test_add_bar_has_visible_paste_box(qtbot) -> None:  # type: ignore[no-untyped-def]
+    """10e 验收时用户要求：添加条上要有看得出能粘贴的输入框，回车即添加。"""
+    from papernest.interfaces.gui.widgets.inbox_list import PASTE_HINT, AddBar
+
+    bar = AddBar()
+    qtbot.addWidget(bar)
+    got: list[str] = []
+    bar.text_dropped.connect(got.append)
+    assert bar.paste_edit.placeholderText() == PASTE_HINT
+    bar.paste_edit.setText("  10.1021/jacs.6c13577 10.1021/jacs.6c13377 ")
+    bar.paste_edit.returnPressed.emit()
+    assert got == ["10.1021/jacs.6c13577 10.1021/jacs.6c13377"]
+    assert bar.paste_edit.text() == ""
+    bar.paste_edit.returnPressed.emit()  # 空的不发
+    assert len(got) == 1
+
+
+def test_paste_box_enter_is_not_stolen_by_page_shortcut(qtbot, inbox_win) -> None:  # type: ignore[no-untyped-def]
+    """10e 验收发现：页面的 Enter 快捷键抢走了粘贴框的回车。"""
+    _win, page, _k, _n = inbox_win
+    got: list[str] = []
+    page.add_text = got.append  # type: ignore[method-assign]
+    page.add_bar.text_dropped.disconnect()
+    page.add_bar.text_dropped.connect(page.add_text)
+    edit = page.add_bar.paste_edit
+    edit.setFocus()
+    qtbot.keyClicks(edit, "10.1021/jacs.6c13577")
+    qtbot.keyClick(edit, Qt.Key.Key_Return)
+    assert got == ["10.1021/jacs.6c13577"]
+
+
+def test_hit_download_jumps_to_wanted_with_assist(qtbot, inbox_win) -> None:  # type: ignore[no-untyped-def]
+    """规格 10e 第 8 节（验收时确认）：查新"下载 PDF 入库"后直接跳到那条待下载、可协助下载。"""
+    _win, page, _k, notices = inbox_win
+    page.set_category("hit")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    row = page.rows()[0]
+    page.select(row.ident)
+    _wait_detail(qtbot, page, row.ident)
+    page.act("want")
+    qtbot.waitUntil(
+        lambda: (
+            page.category == "want"
+            and page.current is not None
+            and page.current[0] == "want"
+            and page.detail_stack.currentWidget() is page.want_panel
+        ),
+        timeout=TIMEOUT,
+    )
+    assert page.detail_open
+    assert "assist" in page.want_panel.ok.buttons
+    assert any("待下载" in n for n in notices)
+
+
+def test_ctrl_click_second_hit_shows_batch_panel(qtbot, inbox_win) -> None:  # type: ignore[no-untyped-def]
+    """10e 验收发现：Ctrl+点第二条后，单条详情的读取回来把批量面板顶掉，批量按钮点不到。"""
+    _win, page, _k, _n = inbox_win
+    page.set_category("hit")
+    qtbot.waitUntil(lambda: page.list.model().rowCount() == 2, timeout=TIMEOUT)
+    lv = page.list
+    qtbot.mouseClick(
+        lv.viewport(), Qt.MouseButton.LeftButton, pos=lv.visualRect(lv.model().index(0, 0)).center()
+    )
+    qtbot.waitUntil(lambda: page.detail_stack.currentWidget() is page.hit_panel, timeout=TIMEOUT)
+    qtbot.wait(400)  # 等详情滑出、列表变窄后再取第二行的位置
+    qtbot.mouseClick(
+        lv.viewport(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ControlModifier,
+        pos=lv.visualRect(lv.model().index(1, 0)).center(),
+    )
+    qtbot.wait(600)  # 让可能迟到的单条读取回来
+    assert len(page.batch_rows) == 2
+    assert page.detail_stack.currentWidget() is page.batch_panel
+    assert page.batch_panel.buttons[("hit", "meta")].isVisible()
+
+
+def test_gui_session_chains_ingest_after_assist(tmp_path: Path) -> None:
+    """10e 验收发现：界面没装"下载后自动入库"，协助下载接住的 PDF 一直留在 inbox。"""
+    from papernest.interfaces import shared
+    from papernest.interfaces.gui.session import GuiSession
+    from papernest.services.jobs import get_kind
+
+    lib = make_sample_library(tmp_path / "lib")
+    session = GuiSession.open(lib, adapters="none")
+    try:
+        assert get_kind("acquire_assist").fn is shared._assist_then_ingest
+        assert get_kind("acquire").fn is shared._acquire_then_ingest
+    finally:
+        session.close()
+
+
+def test_file_dialog_filters_use_ascii_parens() -> None:
+    """10e 验收发现：过滤串写成"PDF（*.pdf）"（全角括号），Qt 认不出，对话框里一个文件都不显示。"""
+    import re as _re
+
+    src = Path(__file__).resolve().parents[2] / "src" / "papernest" / "interfaces" / "gui"
+    bad = [
+        f"{p.relative_to(src)}:{i}"
+        for p in src.rglob("*.py")
+        for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+        if _re.search(r"（\s*\*", line)
+    ]
+    assert bad == []

@@ -317,7 +317,7 @@ def _open_first(qtbot, page: LibraryPage) -> None:  # type: ignore[no-untyped-de
     qtbot.waitUntil(
         lambda: page.detail.data is not None and page.detail.citekey == FIRST, timeout=TIMEOUT
     )
-    qtbot.waitUntil(lambda: page._anim is None, timeout=TIMEOUT)
+    qtbot.waitUntil(lambda: page.slider.anim is None, timeout=TIMEOUT)
 
 
 def test_detail_content(qtbot, opened) -> None:  # type: ignore[no-untyped-def]
@@ -561,7 +561,9 @@ def test_thousand_papers_scroll_smoothly(qtbot, big_lib: Path, gui_settings: QSe
     full_ms = frames(page.table)
     page.table.verticalScrollBar().setValue(0)
     page.open_paper(page.model.row_data(0).citekey)  # type: ignore[union-attr]
-    qtbot.waitUntil(lambda: page._anim is None and page.detail.data is not None, timeout=TIMEOUT)
+    qtbot.waitUntil(
+        lambda: page.slider.anim is None and page.detail.data is not None, timeout=TIMEOUT
+    )
     compact_ms = frames(page.compact_list)
     # 一帧 16ms；留出测试机余量，平均每次滚动重绘不超过 30ms
     assert full_ms < 30, f"全宽列表每帧 {full_ms:.1f}ms"

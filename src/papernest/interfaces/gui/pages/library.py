@@ -14,25 +14,13 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from PySide6.QtCore import (
-    QEasingCurve,
-    QModelIndex,
-    QPoint,
-    QRectF,
-    QSettings,
-    Qt,
-    QTimer,
-    QVariantAnimation,
-    Signal,
-)
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPaintEvent, QPen, QShortcut
+from PySide6.QtCore import QModelIndex, QPoint, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMenu,
     QMessageBox,
-    QSplitter,
-    QSplitterHandle,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -63,15 +51,13 @@ from papernest.interfaces.gui.widgets.paper_list import (
     PaperTable,
     SkeletonRows,
 )
+from papernest.interfaces.gui.widgets.slide_detail import DetailSlider, SlideKeys, Splitter
 from papernest.interfaces.gui.widgets.tag_list import TagListView
 from papernest.services import tag_manage
 from papernest.services.maintenance import DeleteResult
 from papernest.services.tag_manage import TagPlan, TagResult
 
-SLIDE_MS = 150
 SEARCH_DELAY_MS = 250
-DEFAULT_DETAIL_W = 560
-MIN_LIST_W = 340
 YEAR_PRESETS: tuple[tuple[str, int | None], ...] = (
     ("今年", 0),
     ("近 3 年", 2),
@@ -87,29 +73,7 @@ K_PINNED = "library/pinned"
 K_W_PINNED = "library/detail_w_pinned"
 K_W_POPUP = "library/detail_w_popup"
 
-GRIP_W = 10
-
-
-class GripHandle(QSplitterHandle):
-    """列表与详情之间的分隔条：2px 浅蓝线 + 中间一个小把手（设计稿 .grip）。"""
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor(theme.CARD))
-        p.fillRect(4, 0, 2, self.height(), QColor(theme.PRIMARY))
-        mid = self.height() / 2
-        p.setBrush(QColor(theme.CARD))
-        p.setPen(QPen(QColor(theme.PRIMARY), 1.5))
-        p.drawRoundedRect(QRectF(1.75, mid - 17.25, 6.5, 34.5), 3.5, 3.5)
-        p.end()
-
-
-class Splitter(QSplitter):
-    def createHandle(self) -> QSplitterHandle:  # noqa: N802
-        h = GripHandle(self.orientation(), self)
-        h.setToolTip("拖动调整列表与详情的宽度")
-        return h
+SLIDE_KEYS = SlideKeys(K_PINNED, K_W_PINNED, K_W_POPUP)
 
 
 class SearchBox(QLineEdit):
@@ -148,7 +112,6 @@ class LibraryPage(PaperDetailPage):
         self._gen = 0  # 列表读取的代号：只认最新一次的结果
         self._detail_gen = 0
         self._tags_gen = 0
-        self._anim: QVariantAnimation | None = None
         self._restoring = False
         self.loading = False
         self.error: str | None = None
@@ -162,9 +125,7 @@ class LibraryPage(PaperDetailPage):
         self.model = PaperListModel(self)
         self.model.sort_changed.connect(self._save_sort)
 
-        self.splitter = Splitter(Qt.Orientation.Horizontal)
-        self.splitter.setHandleWidth(GRIP_W)
-        self.splitter.setChildrenCollapsible(False)
+        self.splitter = Splitter()
         self.body_layout.addWidget(self.splitter)
 
         # ---- 左：列表栏 ----
@@ -231,10 +192,13 @@ class LibraryPage(PaperDetailPage):
         # ---- 右：详情 ----
         self.detail = DetailPanel()
         self.splitter.addWidget(self.detail)
-        self.splitter.setCollapsible(0, False)
-        self.splitter.setCollapsible(1, True)
-        self.detail.setVisible(False)
-        self.list_col.setMinimumWidth(MIN_LIST_W)
+        self.slider = DetailSlider(
+            self.splitter,
+            self.detail,
+            SLIDE_KEYS,
+            is_pinned=self.detail.is_pinned,
+            is_open=lambda: self.detail_open,
+        )
 
         # ---- 信号 ----
         self._search_timer = QTimer(self)
@@ -255,9 +219,8 @@ class LibraryPage(PaperDetailPage):
         sel = self.compact_list.selectionModel()
         sel.currentChanged.connect(self._compact_current)
         self.detail.close_requested.connect(self.close_detail)
-        self.detail.pin_toggled.connect(self._pin_toggled)
+        self.detail.pin_toggled.connect(self.slider.pin_changed)
         self.connect_detail()
-        self.splitter.splitterMoved.connect(lambda *_: self._save_detail_width())
 
         esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         esc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -314,6 +277,7 @@ class LibraryPage(PaperDetailPage):
 
     def set_settings(self, settings: QSettings | None) -> None:
         self.settings = settings
+        self.slider.settings = settings
         if settings is None:
             return
         self._restoring = True
@@ -326,7 +290,7 @@ class LibraryPage(PaperDetailPage):
             desc = settings.value(K_DESC)
             if isinstance(key, str) and key:
                 self.model.set_sort(key, str(desc).lower() in ("true", "1"))
-            self.detail.set_pinned(str(settings.value(K_PINNED, "false")).lower() == "true")
+            self.detail.set_pinned(self.slider.stored_pinned())
         finally:
             self._restoring = False
 
@@ -556,35 +520,11 @@ class LibraryPage(PaperDetailPage):
 
     # ---- 详情 ----
 
-    def _width_setting(self) -> str:
-        return K_W_PINNED if self.detail.is_pinned() else K_W_POPUP
-
     def detail_width_setting(self) -> int:
-        if self.settings is None:
-            return DEFAULT_DETAIL_W
-        try:
-            return int(str(self.settings.value(self._width_setting(), DEFAULT_DETAIL_W)))
-        except (TypeError, ValueError):
-            return DEFAULT_DETAIL_W
+        return self.slider.width_setting()
 
     def _save_detail_width(self) -> None:
-        if self.settings is None or not self.detail_open or self._anim is not None:
-            return
-        w = self.splitter.sizes()[1]
-        if w > 0:
-            self.settings.setValue(self._width_setting(), w)
-
-    def _pin_toggled(self, on: bool) -> None:
-        if self.settings is not None:
-            self.settings.setValue(K_PINNED, "true" if on else "false")
-        # 两种状态宽度分别记住：切换时换成另一份
-        if self.detail_open:
-            self._apply_detail_width(self.detail_width_setting())
-
-    def _apply_detail_width(self, w: int) -> None:
-        total = sum(self.splitter.sizes())
-        w = max(360, min(w, total - MIN_LIST_W))
-        self.splitter.setSizes([total - w, w])
+        self.slider.save_width()
 
     def _open_row(self, row: int) -> None:
         r = self.model.row_data(row)
@@ -666,13 +606,7 @@ class LibraryPage(PaperDetailPage):
         self.open_paper(citekey)
 
     def _slide_in(self) -> None:
-        target = self.detail_width_setting()
-        total = sum(self.splitter.sizes()) or self.splitter.width()
-        target = max(360, min(target, total - MIN_LIST_W - GRIP_W))
-        self.detail.setMinimumWidth(0)
-        self.detail.setVisible(True)
-        self.splitter.setSizes([total, 0])
-        self._animate(0, target, done=lambda: self.detail.setMinimumWidth(360))
+        self.slider.slide_in()
 
     def close_detail(self) -> None:
         if not self.detail_open:
@@ -680,41 +614,14 @@ class LibraryPage(PaperDetailPage):
         self._leave_note()
         if self.picker is not None:
             self.picker.close()
-        self._save_detail_width()
-        start = self.splitter.sizes()[1]
-        self.detail.setMinimumWidth(0)
 
         def finished() -> None:
             self.detail_open = False
-            self.detail.setVisible(False)
             self._list_margins.setContentsMargins(22, 18, 22, 0)
             self._show_list_state()
             self.table.setFocus()
 
-        self._animate(start, 0, done=finished)
-
-    def _animate(self, start: int, end: int, *, done: Callable[[], None]) -> None:
-        if self._anim is not None:
-            self._anim.stop()
-        anim = QVariantAnimation(self)
-        anim.setDuration(SLIDE_MS)
-        anim.setStartValue(start)
-        anim.setEndValue(end)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        total = sum(self.splitter.sizes())
-
-        def step(v: object) -> None:
-            w = int(v)  # type: ignore[call-overload]
-            self.splitter.setSizes([max(0, total - w), w])
-
-        def finished() -> None:
-            self._anim = None
-            done()
-
-        anim.valueChanged.connect(step)
-        anim.finished.connect(finished)
-        self._anim = anim
-        anim.start()
+        self.slider.slide_out(finished)
 
     def _on_escape(self) -> None:
         if self.detail.note.is_editing():

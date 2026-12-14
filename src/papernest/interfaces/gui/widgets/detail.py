@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QEnterEvent,
@@ -44,6 +44,8 @@ from papernest.interfaces.gui.widgets.markdown import MarkdownView
 from papernest.interfaces.gui.widgets.text import draw_centered_text, text_width
 
 RN_PLACEHOLDER = "写点自己的想法…"
+# 详情右上角"固定"与 × 占的宽度：各面板头部右侧留出这么多，免得被压住
+CORNER_RESERVE = 96
 EDIT_HINT = "Ctrl+Enter 保存 · Esc 放弃"
 
 
@@ -481,6 +483,56 @@ class ToolChip(QWidget):
             self.clicked.emit()
 
 
+class CornerTools(QObject):
+    """详情右上角的"固定"与 ×（文献页详情、收件页整块详情共用）。
+
+    两个按钮直接挂在宿主控件上，宿主改尺寸时跟着贴右上角。
+    """
+
+    close_requested = Signal()
+    pin_toggled = Signal(bool)
+
+    def __init__(self, host: QWidget) -> None:
+        super().__init__(host)
+        self.host = host
+        self.pin = ToolChip("固定", parent=host)
+        self.pin.clicked.connect(self.toggle_pin)
+        self.close_btn = ToolChip("×", square=True, parent=host)
+        self.close_btn.setToolTip("收起（Esc）")
+        self.close_btn.clicked.connect(self.close_requested)
+        self.set_pinned(False)
+        host.installEventFilter(self)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if obj is self.host and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.place()
+        return False
+
+    def place(self) -> None:
+        x = self.host.width() - 14 - self.close_btn.width()
+        self.close_btn.move(x, 12)
+        self.pin.move(x - 6 - self.pin.width(), 12)
+        self.pin.raise_()
+        self.close_btn.raise_()
+
+    def set_visible(self, on: bool) -> None:
+        self.pin.setVisible(on)
+        self.close_btn.setVisible(on)
+
+    def is_pinned(self) -> bool:
+        return self.pin.is_on()
+
+    def set_pinned(self, on: bool) -> None:
+        self.pin.set_on(on)
+        self.pin.set_text("已固定" if on else "固定")
+        self.pin.setToolTip("取消固定" if on else "固定详情：常驻右侧，点哪条显示哪条")
+        self.place()
+
+    def toggle_pin(self) -> None:
+        self.set_pinned(not self.is_pinned())
+        self.pin_toggled.emit(self.is_pinned())
+
+
 def _wrap_label(font: QFont, color: str) -> QLabel:
     lab = QLabel()
     lab.setTextFormat(Qt.TextFormat.PlainText)
@@ -568,7 +620,8 @@ class DetailPanel(QWidget):
         self.tag_holder = QWidget()
         self.tag_holder.setStyleSheet("background: transparent;")
         self.tag_flow = FlowLayout(self.tag_holder)
-        self.tag_flow.setContentsMargins(0, 0, 96 if tools else 0, 0)  # 右上角是固定与 ×
+        # 右上角是固定与 ×；收件页由外层整块详情统一放，同样要留位
+        self.tag_flow.setContentsMargins(0, 0, CORNER_RESERVE, 0)
         band.addWidget(self.tag_holder)
         self.title = _wrap_label(
             theme.font(theme.FS_DETAIL_TITLE, weight=QFont.Weight.DemiBold), theme.INK
@@ -637,40 +690,23 @@ class DetailPanel(QWidget):
         self.scroller.setWidget(content)
 
         # ---- 右上角 ----
-        self.pin = ToolChip("固定", parent=self)
-        self.pin.clicked.connect(self._toggle_pin)
-        self.close_btn = ToolChip("×", square=True, parent=self)
-        self.close_btn.setToolTip("收起（Esc）")
-        self.close_btn.clicked.connect(self.close_requested)
-        self.pin.setVisible(tools)
-        self.close_btn.setVisible(tools)
-        self._place_tools()
+        self.corner = CornerTools(self)
+        self.pin = self.corner.pin
+        self.close_btn = self.corner.close_btn
+        self.corner.close_requested.connect(self.close_requested)
+        self.corner.pin_toggled.connect(self.pin_toggled)
+        self.corner.set_visible(tools)
 
     # ---- 右上角 ----
 
-    def _place_tools(self) -> None:
-        x = self.width() - 14 - self.close_btn.width()
-        self.close_btn.move(x, 12)
-        self.pin.move(x - 6 - self.pin.width(), 12)
-        self.pin.raise_()
-        self.close_btn.raise_()
-
-    def resizeEvent(self, e: object) -> None:  # noqa: N802
-        super().resizeEvent(e)  # type: ignore[arg-type]
-        self._place_tools()
-
     def is_pinned(self) -> bool:
-        return self.pin.is_on()
+        return self.corner.is_pinned()
 
     def set_pinned(self, on: bool) -> None:
-        self.pin.set_on(on)
-        self.pin.set_text("已固定" if on else "固定")
-        self.pin.setToolTip("取消固定" if on else "固定详情：常驻右侧，点哪篇显示哪篇")
-        self._place_tools()
+        self.corner.set_pinned(on)
 
     def _toggle_pin(self) -> None:
-        self.set_pinned(not self.is_pinned())
-        self.pin_toggled.emit(self.is_pinned())
+        self.corner.toggle_pin()
 
     # ---- 内容 ----
 

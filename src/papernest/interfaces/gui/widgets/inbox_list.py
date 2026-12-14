@@ -10,6 +10,7 @@ from typing import Any
 
 from PySide6.QtCore import (
     QAbstractListModel,
+    QEvent,
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
@@ -31,10 +32,12 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QResizeEvent,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
+    QLineEdit,
     QListView,
     QSizePolicy,
     QStyle,
@@ -390,6 +393,7 @@ class InboxListView(QListView):
     current_row_changed = Signal(object)  # InboxRow | None
     selection_changed = Signal()  # 多选变了（批量面板用）
     escape_pressed = Signal()
+    collapse_requested = Signal()  # 单选时按 Esc：收起右侧详情
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -430,8 +434,11 @@ class InboxListView(QListView):
         return [r for r in (self.inbox_model.row_data(i) for i in rows) if r is not None]
 
     def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802
-        if e.key() == Qt.Key.Key_Escape and len(self.selectionModel().selectedRows()) > 1:
-            self.escape_pressed.emit()
+        if e.key() == Qt.Key.Key_Escape:
+            if len(self.selectionModel().selectedRows()) > 1:
+                self.escape_pressed.emit()
+            else:
+                self.collapse_requested.emit()
             return
         super().keyPressEvent(e)
 
@@ -451,8 +458,12 @@ class InboxListView(QListView):
 # ---- 添加文献条 ----
 
 ADD_H = 58
+ICON_W = 46  # 窄时只留图标：图标右缘 46 之后再空 12（spacer 后不加布局间距）
+PASTE_MIN_W = 140
+TEXT_W = 230  # 自绘的图标与"添加文献/拖入…"两行字占的宽度
 ADD_TITLE = "添加文献"
-ADD_HINT = "拖入 PDF，或粘贴 DOI、网址"
+ADD_HINT = "拖入 PDF 或题录文件"
+PASTE_HINT = "粘贴 DOI 或网址，回车添加"
 
 
 def _drop_files(e: QDropEvent | QDragEnterEvent) -> list[Path]:
@@ -471,6 +482,20 @@ def _drop_text(e: QDropEvent | QDragEnterEvent) -> str:
     return md.text() if md.hasText() else ""
 
 
+class PasteEdit(QLineEdit):
+    """粘贴框：有焦点时回车归它，不让页面的 Enter 快捷键（主操作）抢走。"""
+
+    def event(self, e: QEvent) -> bool:
+        if (
+            e.type() == QEvent.Type.ShortcutOverride
+            and isinstance(e, QKeyEvent)
+            and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape)
+        ):
+            e.accept()
+            return True
+        return super().event(e)
+
+
 class AddBar(QWidget):
     """虚线框 + 上传图标 + 两行字 + "选择文件"；文件与文字（DOI、网址）都可以拖进来。"""
 
@@ -487,7 +512,24 @@ class AddBar(QWidget):
         self.setToolTip("拖入 PDF；Ctrl+V 粘贴 DOI 或网址")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 0, 12, 0)
-        lay.addStretch(1)
+        lay.setSpacing(8)
+        lay.addSpacing(TEXT_W)  # 左侧图标与两行字是自绘的；窄时只留图标（resizeEvent）
+        lead = lay.itemAt(0)
+        self._lead = lead.spacerItem() if lead is not None else None
+        self.compact = False
+        # 常驻输入框：让人一眼看出这里能粘贴（以前只能 Ctrl+V 或拖文字，没人发现）
+        self.paste_edit = PasteEdit()
+        self.paste_edit.setPlaceholderText(PASTE_HINT)
+        self.paste_edit.setFixedHeight(34)
+        self.paste_edit.setMinimumWidth(PASTE_MIN_W)
+        self.paste_edit.setClearButtonEnabled(True)
+        self.paste_edit.setStyleSheet(
+            f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.LINE};"
+            f" border-radius: 12px; padding: 0 12px; font-size: 13px; }}"
+            f"QLineEdit:focus {{ border-color: {theme.PRIMARY}; }}"
+        )
+        self.paste_edit.returnPressed.connect(self._submit_paste)
+        lay.addWidget(self.paste_edit, 1)
         self.choose_refs = ActionButton("导入题录…")
         self.choose_refs.setToolTip("导入 RIS、BibTeX 题录文件（只存题录，不要 PDF）")
         self.choose_refs.clicked.connect(self.refs_clicked)
@@ -496,11 +538,35 @@ class AddBar(QWidget):
         self.choose.clicked.connect(self.choose_clicked)
         lay.addWidget(self.choose)
 
+    def full_width(self) -> int:
+        """两行字、输入框与两个按钮都放得下所需的宽度；窄于它就收起两行字。"""
+        buttons = self.choose_refs.minimumWidth() + self.choose.minimumWidth()
+        return 12 + TEXT_W + 8 + PASTE_MIN_W + 8 + buttons + 8 + 12
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        # 详情栏打开后列表栏变窄，自绘的两行字会压到输入框上：收起字、只留图标
+        compact = self.width() < self.full_width()
+        if compact != self.compact or self._lead is None:
+            self.compact = compact
+            if self._lead is not None:
+                self._lead.changeSize(ICON_W if compact else TEXT_W, 0)
+                lay = self.layout()
+                if lay is not None:
+                    lay.invalidate()
+            self.update()
+        super().resizeEvent(event)
+
+    def _submit_paste(self) -> None:
+        text = self.paste_edit.text().strip()
+        if text:
+            self.paste_edit.clear()
+            self.text_dropped.emit(text)
+
     def title_rect(self) -> QRectF:
         return QRectF(58, ADD_H / 2 - 18, 220, 18)
 
     def hint_rect(self) -> QRectF:
-        return QRectF(58, ADD_H / 2 + 1, self.choose_refs.x() - 66, 18)
+        return QRectF(58, ADD_H / 2 + 1, TEXT_W - 58, 18)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)
@@ -518,6 +584,9 @@ class AddBar(QWidget):
         p.setBrush(QColor(theme.NAV_ON_BG))
         p.drawRoundedRect(icon, 10, 10)
         paint_icon(p, QRectF(icon.left() + 8.5, icon.top() + 8.5, 17, 17), "up", theme.DEEP_BLUE)
+        if self.compact:
+            p.end()
+            return
         draw_centered_text(
             p,
             self.title_rect(),

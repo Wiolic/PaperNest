@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint, QSettings, Qt, QUrl, Signal
+from PySide6.QtCore import QPoint, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -57,7 +57,7 @@ from papernest.interfaces.gui.inbox_data import (
 from papernest.interfaces.gui.library_data import DetailData, TagInfo, doi_in
 from papernest.interfaces.gui.pages.paper_actions import PaperDetailPage
 from papernest.interfaces.gui.widgets.common import TextLine
-from papernest.interfaces.gui.widgets.detail import DetailPanel
+from papernest.interfaces.gui.widgets.detail import CornerTools, DetailPanel
 from papernest.interfaces.gui.widgets.inbox_batch import BatchPanel
 from papernest.interfaces.gui.widgets.inbox_detail import (
     ErrorPanel,
@@ -74,6 +74,7 @@ from papernest.interfaces.gui.widgets.inbox_list import (
     KindBadge,
 )
 from papernest.interfaces.gui.widgets.paper_list import EmptyState, SkeletonRows
+from papernest.interfaces.gui.widgets.slide_detail import DetailSlider, SlideKeys, Splitter
 from papernest.interfaces.gui.worker import run_in_thread
 from papernest.services import (
     acquire,
@@ -93,9 +94,11 @@ from papernest.services.ingest_web import UrlIngestPlan, apply_ingest_urls, plan
 from papernest.services.maintenance import DeleteResult
 from papernest.services.review_preview import preview_resolve
 
-LIST_W = 420
+LIST_W = 420  # 详情打开时列表栏的最小宽度
 MULTI_HINT = "Ctrl/Shift 点选可多选 · Esc 取消"
-FILE_FILTER = "文献（*.pdf *.docx *.doc *.html *.htm *.md *.txt）;;所有文件（*）"
+# 详情的固定状态与两份宽度：收件页自己一套，不与文献页共用
+SLIDE_KEYS = SlideKeys("inbox/pinned", "inbox/detail_w_pinned", "inbox/detail_w_popup")
+FILE_FILTER = "文献 (*.pdf *.docx *.doc *.html *.htm *.md *.txt);;所有文件 (*)"
 URL_ROUTE = {
     "pdf": "PDF，入库",
     "webpage": "网页，入库",
@@ -153,19 +156,20 @@ class InboxPage(PaperDetailPage):
         self.hit: DiscoveryHit | None = None
         self.want_view: WantView | None = None
         self.error_view: ErrorView | None = None
+        # 详情同文献页（10e 验收改）：默认关、列表全宽；点一条从右侧滑出，可固定
+        self.detail_open = False
+        self._size_pending = False  # 启动时已固定：第一次显示后再按记住的宽度摆
+        self._open_on_load = False  # select_review：读完列表后打开详情
 
         self.title_line.setVisible(False)
         outer = self.layout()
         assert outer is not None
         outer.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        self.body_layout.addLayout(row)
+        self.splitter = Splitter()
+        self.body_layout.addWidget(self.splitter)
 
         # ---- 左：添加条 + 计数 + 列表 ----
         self.list_col = QWidget()
-        self.list_col.setFixedWidth(LIST_W)
         lc = QVBoxLayout(self.list_col)
         lc.setContentsMargins(14, 18, 14, 0)
         lc.setSpacing(10)
@@ -191,14 +195,15 @@ class InboxPage(PaperDetailPage):
         for w in (self.list, self.skeleton, self.empty):
             self.list_stack.addWidget(w)
         lc.addWidget(self.list_stack, 1)
-        row.addWidget(self.list_col)
-        rule = QWidget()
-        rule.setFixedWidth(1)
-        rule.setStyleSheet(f"background: {theme.LINE_2};")
-        row.addWidget(rule)
+        self.splitter.addWidget(self.list_col)
 
-        # ---- 右：详情 ----
+        # ---- 右：详情（整块一组"固定"与 ×，不论当前是哪种面板）----
+        self.detail_host = QWidget()
+        host = QVBoxLayout(self.detail_host)
+        host.setContentsMargins(0, 0, 0, 0)
+        host.setSpacing(0)
         self.detail_stack = QStackedWidget()
+        host.addWidget(self.detail_stack)
         self.placeholder = EmptyState()
         self.placeholder.set_text("从左边选一条")
         self.new_view = QWidget()
@@ -238,7 +243,18 @@ class InboxPage(PaperDetailPage):
         for p in self.panels.values():
             p.action.connect(self.act)
         self.want_panel.assist.stop_requested.connect(self.stop_assist)
-        row.addWidget(self.detail_stack, 1)
+        self.corner = CornerTools(self.detail_host)  # 建在面板之后，盖在上面
+        self.corner.close_requested.connect(self.close_detail)
+        self.corner.pin_toggled.connect(self._pin_toggled)
+        self.splitter.addWidget(self.detail_host)
+        self.slider = DetailSlider(
+            self.splitter,
+            self.detail_host,
+            SLIDE_KEYS,
+            is_pinned=self.corner.is_pinned,
+            is_open=lambda: self.detail_open,
+            min_list=LIST_W,
+        )
         self.connect_detail()
 
         # ---- 信号与快捷键 ----
@@ -248,13 +264,16 @@ class InboxPage(PaperDetailPage):
         self.add_bar.text_dropped.connect(self.add_text)
         self.add_bar.choose_clicked.connect(self.choose_and_add)
         self.add_bar.refs_clicked.connect(self.choose_and_import_refs)
-        self._shortcut(Qt.Key.Key_Return, lambda: self.act("enter"))
-        self._shortcut(Qt.Key.Key_Enter, lambda: self.act("enter"))
-        self._shortcut(Qt.Key.Key_S, lambda: self.act("later"))
-        self._shortcut(Qt.Key.Key_T, self.open_tag_picker)
+        # 作用于当前条的快捷键：详情关着时只打开详情，不替没看到的人做决定
+        self._shortcut(Qt.Key.Key_Return, lambda: self.key_act("enter"))
+        self._shortcut(Qt.Key.Key_Enter, lambda: self.key_act("enter"))
+        self._shortcut(Qt.Key.Key_S, lambda: self.key_act("later"))
+        self._shortcut(Qt.Key.Key_T, lambda: self.key_act("tag"))
         self._shortcut(QKeySequence.StandardKey.Paste, self.paste)
-        # Esc 取消多选：列表与批量面板自己接键，不用 QShortcut，免得抢研究笔记编辑框的 Esc
+        # Esc：在编辑研究笔记时先放弃编辑；多选时取消多选；否则收起详情（未固定时）
+        self._shortcut(Qt.Key.Key_Escape, self._on_escape)
         self.list.escape_pressed.connect(self.clear_batch)
+        self.list.clicked.connect(lambda _i: self._list_clicked())
         self.batch_panel.escape_pressed.connect(self.clear_batch)
         for key, step in ((Qt.Key.Key_Up, -1), (Qt.Key.Key_Down, 1)):
             sc = QShortcut(QKeySequence(key), self.detail_stack)
@@ -311,6 +330,16 @@ class InboxPage(PaperDetailPage):
 
     def set_settings(self, settings: QSettings | None) -> None:
         self.settings = settings
+        self.slider.settings = settings
+        pinned = self.slider.stored_pinned()
+        self.corner.set_pinned(pinned)
+        if pinned and not self.detail_open:
+            # 固定 = 常驻：一进来就开着（没有选中时显示"从左边选一条"）
+            self.detail_open = True
+            self.detail_host.setVisible(True)
+            self._size_pending = True
+            if self.isVisible():
+                QTimer.singleShot(0, self._apply_pending_size)
 
     def set_session(self, session: Any) -> None:
         super().set_session(session)
@@ -319,6 +348,8 @@ class InboxPage(PaperDetailPage):
 
     def showEvent(self, e: Any) -> None:  # noqa: N802
         super().showEvent(e)
+        if self._size_pending:
+            QTimer.singleShot(0, self._apply_pending_size)
         if self.session is not None and not self.loading:
             self.reload()
 
@@ -379,6 +410,9 @@ class InboxPage(PaperDetailPage):
             found = self.list.select_ident(rows[0].ident)
             self.list.blockSignals(False)
         row = self.list.current_row()
+        if found and row is not None and self._open_on_load:
+            self.open_detail()  # 从别处跳来看某条审核；普通重读不自动打开关着的详情
+        self._open_on_load = False
         if found and row is not None:
             self.show_row(row, keep_scroll=want == self.current)
         elif self._finished_kind is not None:
@@ -411,7 +445,60 @@ class InboxPage(PaperDetailPage):
 
     # ---- 选中与详情 ----
 
+    def _apply_pending_size(self) -> None:
+        if self._size_pending and self.detail_open and self.splitter.width() > 0:
+            self._size_pending = False
+            self.slider.show_now()
+
+    def open_detail(self) -> None:
+        """详情从右侧滑出（已开着就不动）。"""
+        if self.detail_open:
+            return
+        self.detail_open = True
+        self._size_pending = False
+        self.slider.slide_in()
+
+    def close_detail(self) -> None:
+        """× 与 Esc：收起详情，列表恢复全宽。"""
+        if not self.detail_open:
+            return
+        self._leave_note()
+        if self.picker is not None:
+            self.picker.close()
+        self.slider.slide_out(self.list.setFocus)  # 先存宽度（要求"开着"），再记成关
+        self.detail_open = False
+
+    def _pin_toggled(self, on: bool) -> None:
+        self.slider.pin_changed(on)
+
+    def _on_escape(self) -> None:
+        if self.detail_open and self.detail.note.is_editing():
+            self.detail.note.cancel_edit()
+            return
+        if self.batch_rows:
+            self.clear_batch()
+            return
+        if self.detail_open and not self.corner.is_pinned():
+            self.close_detail()
+
+    def _list_clicked(self) -> None:
+        # 点当前那条不会换行，current_row_changed 不发：在这里打开
+        if self.list.current_row() is not None:
+            self.open_detail()
+
+    def key_act(self, key: str) -> None:
+        """Enter / S / T：详情关着时只打开详情（有当前条或多选时），不执行。"""
+        if not self.detail_open:
+            if self.current_row() is not None or self.batch_rows:
+                self.open_detail()
+            return
+        if key == "tag":
+            self.open_tag_picker()
+        else:
+            self.act(key)
+
     def _row_changed(self, row: object) -> None:
+        self.open_detail()  # 用户换了一条（点选或上下键）：滑出详情
         if len(self.list.selected_rows()) > 1:
             self._show_batch()
         elif isinstance(row, InboxRow):
@@ -430,7 +517,11 @@ class InboxPage(PaperDetailPage):
                 self.show_row(row)
 
     def _show_batch(self) -> None:
+        self.open_detail()  # 多选时批量面板在详情里：关着就打开
         self._leave_note()
+        # Ctrl+点选时 Qt 先改当前行（已发起读单条详情）再改选中集合；作废那次读取，
+        # 否则它回来后会把批量面板换回单条面板，而单条按钮在多选时不响应（10e 验收发现）
+        self._detail_gen += 1
         self.batch_rows = self.list.selected_rows()
         self.batch_panel.fill(self.batch_rows)
         self.batch_panel.set_busy(False)
@@ -537,7 +628,7 @@ class InboxPage(PaperDetailPage):
     # ---- 共用详情的钩子（新入库） ----
 
     def detail_is_open(self) -> bool:
-        return self.current is not None and self.current[0] == "new"
+        return self.detail_open and self.current is not None and self.current[0] == "new"
 
     def tag_infos(self) -> list[TagInfo]:
         return self.snapshot.tags if self.snapshot is not None else []
@@ -557,7 +648,7 @@ class InboxPage(PaperDetailPage):
     # ---- 操作 ----
 
     def act(self, key: str) -> None:
-        """操作条按钮与快捷键。Enter 是本类的主操作。"""
+        """操作条按钮（快捷键经 `key_act`）。Enter 是本类的主操作。"""
         row = self.current_row()
         if row is None or self.busy or self.batch_rows:
             return  # 多选时 Enter/S 不作用到某一条
@@ -585,6 +676,15 @@ class InboxPage(PaperDetailPage):
         self.category = "all"
         self.categories.set_active("all")
         self._pending_select = ("review", review_id)
+        self._open_on_load = True
+        self.reload()
+
+    def select_wanted(self, wanted_id: str) -> None:
+        """选中某条待下载（切到"待下载"分类并打开详情，主按钮是"协助下载"）。"""
+        self.category = "want"
+        self.categories.set_active("want")
+        self._pending_select = ("want", wanted_id)
+        self._open_on_load = True
         self.reload()
 
     def later(self) -> None:
@@ -716,7 +816,10 @@ class InboxPage(PaperDetailPage):
         def done(res: object) -> None:
             assert isinstance(res, acquire_wanted.WantedAddResult)
             if res.added:
-                self.done_and_next("已加入待下载")
+                # 规格 10e 第 8 节（验收时用户确认）：加入后直接跳到待下载那条，给出"协助下载"
+                self.busy = False
+                self.notify("已加入待下载，可以协助下载了")
+                self.select_wanted(res.added[0].id)
             else:
                 why = "；".join(s.detail or s.reason for s in res.skipped) or "没有加入"
                 self.done_and_next(f"没有加入待下载：{why}")
@@ -1269,8 +1372,12 @@ class InboxPage(PaperDetailPage):
                 self.notify("这些网址都不能入库：" + "；".join(items))
                 return
             choice = DoiAddChoice(len(dois)) if dois else None
+            # 选项随点随记：对话框关闭后 Qt 会连同这个部件一起销毁，之后不能再读它
+            picked = {"meta": False, "notes": True}
             if choice is not None:
                 self.doi_choice = choice  # 测试里取来改选项
+                choice.meta_radio.toggled.connect(lambda on: picked.__setitem__("meta", on))
+                choice.notes_box.toggled.connect(lambda on: picked.__setitem__("notes", on))
             if not self.confirm_plan(
                 "添加文献",
                 f"添加 {len(dois) + selectable} 项？",
@@ -1280,8 +1387,8 @@ class InboxPage(PaperDetailPage):
                 extra=choice,
             ):
                 return
-            meta_mode = choice is not None and choice.mode() == DoiAddChoice.META
-            meta_notes = choice is not None and choice.write_notes()
+            meta_mode = choice is not None and picked["meta"]
+            meta_notes = meta_mode and picked["notes"]
 
             def apply() -> str:
                 parts: list[str] = []
@@ -1353,7 +1460,7 @@ class InboxPage(PaperDetailPage):
 
     def choose_save_path(self, fmt: str, default_name: str) -> Path | None:
         """导出 RIS/BibTeX 时选存放位置；测试里替换。"""
-        flt = "RIS（*.ris）" if fmt == "ris" else "BibTeX（*.bib）"
+        flt = "RIS (*.ris)" if fmt == "ris" else "BibTeX (*.bib)"
         name, _f = QFileDialog.getSaveFileName(self, "导出题录", default_name, flt)
         return Path(name) if name else None
 

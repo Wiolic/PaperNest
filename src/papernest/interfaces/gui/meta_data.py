@@ -20,7 +20,7 @@ from papernest.services.refparse import parse_refs
 
 REF_SUFFIXES = (".ris", ".bib")
 SNIFF_BYTES = 64 * 1024
-REF_FILTER = "题录（*.ris *.bib *.txt）;;所有文件（*）"
+REF_FILTER = "题录 (*.ris *.bib *.txt);;所有文件 (*)"
 LLM_CONFIRM_THRESHOLD = CONFIRM_THRESHOLD
 
 

@@ -39,7 +39,12 @@ from papernest.interfaces.gui.inbox_data import (
 from papernest.interfaces.gui.library_data import has_cjk
 from papernest.interfaces.gui.widgets.buttons import ActionButton, BarButton
 from papernest.interfaces.gui.widgets.common import TextLine
-from papernest.interfaces.gui.widgets.detail import FactCell, FlowLayout, paint_gradient
+from papernest.interfaces.gui.widgets.detail import (
+    CORNER_RESERVE,
+    FactCell,
+    FlowLayout,
+    paint_gradient,
+)
 from papernest.interfaces.gui.widgets.inbox_list import KindBadge
 from papernest.interfaces.gui.widgets.text import draw_centered_text
 
@@ -150,6 +155,7 @@ class KindPanel(QWidget):
         self.badge_holder = QWidget()
         self.badge_holder.setStyleSheet("background: transparent;")
         self.badges = FlowLayout(self.badge_holder)
+        self.badges.setContentsMargins(0, 0, CORNER_RESERVE, 0)  # 右上角是整块详情的固定与 ×
         band.addWidget(self.badge_holder)
         self.title = wrap_label("", title_font("A"))
         band.addWidget(self.title)

@@ -442,10 +442,11 @@ def test_add_bar(qtbot, monkeypatch: pytest.MonkeyPatch, part: str) -> None:  # 
     from papernest.interfaces.gui.widgets.inbox_list import AddBar
 
     a = AddBar()
-    a.resize(400, a.height())
+    a.resize(820, a.height())  # 窄于 full_width() 时两行字收起，只留图标
     qtbot.addWidget(a)
     a.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
-    a.show()  # 让布局放好"选择文件"按钮，提示框的宽度靠它
+    a.show()
+    assert not a.compact
     box = a.title_rect() if part == "title" else a.hint_rect()
 
     def clear() -> None:
@@ -709,3 +710,113 @@ def test_help_link(qtbot, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ign
 
     diff, top, bottom = gap_diff(w, w.label_rect(), clear)
     _check("侧栏使用说明", diff, top, bottom)
+
+
+# ---- 10e 验收修整：导入题录对话框、任务对话框 ----
+
+
+@pytest.mark.parametrize("text", ["按摘要写简版笔记（约 3 次 LLM）", "只入题录"])
+@pytest.mark.parametrize("checked", [False, True])
+def test_check_box(qtbot, text: str, checked: bool) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.widgets.check import CheckBox
+
+    c = CheckBox(text)
+    c.setChecked(checked)
+    c.resize(c.sizeHint())
+    qtbot.addWidget(c)
+    diff, top, bottom = gap_diff(c, c.label_rect(), lambda: c.setText(""))
+    _check(f"勾选框 {text}", diff, top, bottom)
+
+
+def test_meta_import_header_cells(qtbot) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.dialogs.meta_import import COLUMNS, MetaTable
+
+    t = MetaTable([])
+    t.resize(900, 200)
+    qtbot.addWidget(t)
+    t.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    t.show()
+    h = t.header_view
+    for i in range(1, len(COLUMNS)):
+        saved = list(h.labels)
+
+        def clear(i: int = i) -> None:
+            h.labels[i] = ""
+            h.viewport().update()
+
+        diff, top, bottom = gap_diff(h, h.label_rect(i), clear)
+        h.labels[:] = saved
+        _check(f"导入题录列头 {COLUMNS[i]}", diff, top, bottom)
+
+
+@pytest.mark.parametrize(
+    ("text", "col"),
+    [("虚构的中文题录：示例合金", 1), ("无 DOI", 4), ("新", 5), ("无效", 5)],
+)
+def test_meta_import_cells(qtbot, text: str, col: int) -> None:  # type: ignore[no-untyped-def]
+    """表格行里的中文：标题、"无 DOI"、判定色块。"""
+    from papernest.interfaces.gui.dialogs.meta_import import MetaTable
+    from papernest.services.ingest_meta import MetaPlanItem
+
+    verdict = "invalid" if text == "无效" else "new"
+    item = MetaPlanItem(key="k", title=text if col == 1 else "T", verdict=verdict)  # type: ignore[arg-type]
+    t = MetaTable([item])
+    t.resize(900, 120)
+    qtbot.addWidget(t)
+    t.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    t.show()
+    rect = QRectF(t.visualRect(t.model().index(0, col)))
+    rect.setHeight(rect.height() - 1)  # 底边分隔线不算
+    if col == 5:
+        from papernest.interfaces.gui.widgets.inbox_list import BADGE_H
+
+        top = float(int(rect.top() + (rect.height() - BADGE_H) / 2))
+        rect = QRectF(rect.left() + 8, top, rect.width() - 16, BADGE_H)
+
+    def clear() -> None:
+        if col == 1:
+            t.plan_items[0] = item.model_copy(update={"title": " "})
+        elif col == 4:
+            t.plan_items[0] = item.model_copy(update={"doi": " "})
+        else:
+            t.plan_items[0] = item.model_copy(update={"verdict": "zz"})
+        t.viewport().update()
+
+    if col == 5:
+        from papernest.interfaces.gui.dialogs import meta_import
+
+        # 色块底色留着，只去掉字：把判定文字换成空串
+        saved = dict(meta_import.VERDICT_TEXT)
+
+        def clear_badge() -> None:
+            meta_import.VERDICT_TEXT[verdict] = ""
+            t.viewport().update()
+
+        try:
+            diff, top_gap, bottom_gap = gap_diff(t.viewport(), rect, clear_badge)
+        finally:
+            meta_import.VERDICT_TEXT.clear()
+            meta_import.VERDICT_TEXT.update(saved)
+    else:
+        diff, top_gap, bottom_gap = gap_diff(t.viewport(), rect, clear)
+    _check(f"导入题录格 {text}", diff, top_gap, bottom_gap)
+
+
+@pytest.mark.parametrize(
+    ("text", "sub"),
+    [("新建一条虚构的题录", ""), ("入库：无", ""), ("文件第 3 条", "疑似重复")],
+)
+def test_job_result_row(qtbot, text: str, sub: str) -> None:  # type: ignore[no-untyped-def]
+    from papernest.interfaces.gui.dialogs.jobs_dialog import ResultRow
+    from papernest.interfaces.gui.jobs_data import ResultLine
+
+    r = ResultRow(ResultLine(text, sub))
+    r.resize(420, r.height())
+    qtbot.addWidget(r)
+    box = QRectF(r.rect())
+
+    def clear() -> None:
+        r.line = ResultLine("", "")
+
+    diff, top, bottom = gap_diff(r, box, clear)
+    _check(f"结果行 {text}", diff, top, bottom)
