@@ -141,7 +141,8 @@ def test_bib_export_roundtrip_with_braces(ctx: ServiceContext) -> None:
     assert e["title"].startswith("{") and e["title"].endswith("}")
     assert e["author"] == r"Ludwig van der Waals and Ana de la Cruz and {Acme and Sons}"
     assert (e["volume"], e["number"], e["pages"]) == ("12", "3", "100-110")
-    assert _unescape(e["doi"]) == "10.1000/abc_1" and e["journal"] == "Nature"
+    # DOI 原样写出，不转义下划线（EndNote 回导会把 `\_` 读进 DOI，10e 验收发现）
+    assert e["doi"] == "10.1000/abc_1" and e["journal"] == "Nature"
     assert "volume" not in parsed[CK]
 
 

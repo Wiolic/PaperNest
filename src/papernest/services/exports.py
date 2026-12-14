@@ -200,9 +200,10 @@ def render_bib_entry(r: PaperRow, *, abstract: str | None = None) -> str:
         fields.append(("number", bib_escape(r.issue)))
     if r.pages:
         fields.append(("pages", bib_escape(r.pages)))
+    # DOI 与网址都不转义：样式按原样输出这两个字段（url/doi 宏），转义反而写坏 `_`、`%`；
+    # EndNote 回导也会把 `\_` 原样读进 DOI（10e 验收发现）
     if r.doi:
-        fields.append(("doi", bib_escape(r.doi)))
-    # 网址不转义：BibTeX 样式用 url 宏输出，转义反而会把 `_`、`%` 写坏
+        fields.append(("doi", r.doi))
     if r.url:
         fields.append(("url", r.url))
     if r.accessed:
