@@ -62,7 +62,8 @@
 - **10d 第 1 段**（2026-12-14，执行档）：软件侧自动登录——`AutologinCfg`、凭据两键、`autologin.json`、`services/autologin.py` 与三入口、SSO 平台规则与拼接、`acquire_assist` 的 `LoginGate` 与三个 `/v1/login/*` 端点；见"阶段 10d 第 1 段"。
 - **10d 第 2 段**（2026-12-14，执行档，分支 `worktree-agent-a102abcd1ad60d3d0`）：扩展侧自动登录——`lib/autologin.js` 编排、`lib/login_inject.js` 两个注入函数、选项页授权认证主机、静态扫描改写、认证页样例 11 个；`node --test extension/test` 169 过。接收端（第 1 段）并行实现，未联调；见「阶段 10d 第 2 段」。
 - **10d 第 1、2 段合并**（2026-12-14，架构档）：两分支合入 main；补正闸门"已登录"按出版商记（`done_publishers`，换一家出版商另开一次 running，规格 4.2 已改）；裁决两段待决 10 条（见「10d 第 1、2 段合并与裁决」）。全量：unit 2401 过 1 跳、integration 484、gui 400、node 169 全过，ruff、pyright 0 错。
-- **下一步**：10d 第 3 段界面与说明（Sonnet），可与 10f 第 1 段（纯算法）并行；之后 10d 第 4 段 ★ 验收（Opus，用户在场）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
+- **10d 第 3 段**（2026-12-14，执行档）：设置页"自动登录学校账号"块、协助下载对话框复选、暂停横幅"打开设置"、使用说明新节、界面测试 21 项、截图 `docs/screens/10d-*.png`。全量：unit 2401 过 1 跳、integration 484、gui 421、node 169 全过，ruff、pyright 0 错；见"阶段 10d 第 3 段"。
+- **下一步**：10d 第 4 段 ★ 验收（Opus，用户在场）；10f 第 1 段（纯算法）可并行。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
 
@@ -847,6 +848,23 @@
 5. `login/begin`、`credentials`、`result` 的 DOI 状态检查放宽到任意清单内状态，是否 pending 由处理器判断（begin 非 pending → `login_required`）。
 6. `acquire autologin set` 里数组类字段（`--submit-text` 等）是整体替换，不是追加。
 7. 登录 `ok` 后若 begin 的篇目不属 owner 不会改状态；`wait` 的篇目由扩展在 `state=done` 后重载（扩展侧负责）。
+### 阶段 10d 第 3 段（界面与说明，2026-12-14，执行档）
+
+完成：
+- `pages/settings_autologin.py`：`AutologinBlock`，挂在设置 → 浏览器扩展 的配对卡之后。状态胶囊（已就绪 / 已启用缺什么 / 未启用）、上次结果行、认证主机与 entityID、启用开关（按表单当前值判断配置完整，缺认证主机、entityID，或提交方式为"点指定按钮"却没填按钮选择器时灰掉并写缺什么）、"高级设置"折叠（两选择器、提交方式、按钮选择器、按钮文字、错误片段、二次验证片段各一行一条、三个秒数）、"保存设置"（先 plan 后 apply，缺凭据的警告并入提示）。账号密码卡：只显示已设置/未设置；密码框 `EchoMode.Password` 且无右键菜单；点保存先取值并清空两个输入框，再在工作线程保存；任一为空则不清空、提示"账号与密码都要填"；"删除账号密码"先确认。提醒条只对 `failed`/`timeout`/`no_permission` 出现。
+- 协助下载对话框：新增复选"自动登录学校账号"（扩展就绪且自动登录就绪时默认勾；否则灰掉，说明里写原因；取消勾"使用浏览器扩展"时一并灰掉）。`confirm_assist` 返回值改为 `(确认, 使用扩展, 自动登录)`，`autologin` 只在用了扩展时才传 True。
+- 暂停横幅：`AssistPanel` 在 `reason == login_failed` 时显示"打开设置"按钮；`InboxPage.navigate` 信号经 `MainWindow.navigate_to("settings/extension")` 跳转。
+- 使用说明：`08-download.md` 新节"自动登录学校账号"（虚构示例大学，认证主机 `authserver.example.edu.cn`），并改写"软件不碰你的账号密码"一节、协助下载窗口说明；`07-settings.md` 扩展一节加一条。
+- 测试：`tests/gui/test_autologin_settings.py`（21 项）；`test_inbox_page.py` 适配三元组；`test_gui_static` 的 QSettings 键名扫描加 `institution_`、`username`。
+- 截图（虚构学校与账号，凭据库用内存替身，配置目录用临时目录）：`docs/screens/10d-settings-autologin.png`、`10d-settings-advanced.png`、`10d-assist-dialog.png`、`10d-pause-banner.png`。
+
+踩坑：`TextLine.text` 是方法不是属性；`QSpinBox` 放进"左标签 + 右控件"一行要单独限宽，否则被拉满。
+
+待架构档决定：
+1. 设置页"保存设置"是显式按钮，不接入 `SettingsPanel` 的未保存修改拦截（`can_leave` 恒为 True）；离开前未保存的认证主机等会丢。是否要接入？
+2. 协助下载对话框里 `plan.autologin == "incomplete"` 与 `"off"` 只在说明里分开写，复选框都灰。够用？
+3. 本段只在界面里检查了"认证主机/entityID/按钮选择器"三项配置缺失，账号密码缺失按状态胶囊显示；没有另做"启用前必须已存凭据"（与第 1 段裁决一致）。
+
 ### 阶段 10d 第 2 段（扩展侧，执行档，2026-12-14）
 
 **完成**（按规格 08c 第 5、8.1 节；只改 `extension/`、`tests/fixtures/browser/login/`、本文件，未碰 Python）：
