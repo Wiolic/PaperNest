@@ -18,8 +18,10 @@ from tests.fakes.word import FakeDoc, FakeWord, Para
 from tests.helpers.word_env import (
     CK1,
     CK2,
+    S1,
     main_doc,
     make_llm,
+    make_sel_llm,
     not_running,
     prepare_word_library,
     write_citemap,
@@ -168,6 +170,61 @@ def test_autocite_selection_only_without_selection_fails(
     code, out, _ = run(lib, "word", "autocite", "--selection-only", "--json", "--citekey", CK1)
     assert code == 1
     assert j(out)["error"]["code"] == "invalid_argument"
+
+
+def _sel_env(monkeypatch: pytest.MonkeyPatch, lib: Path, tmp_path: Path) -> tuple[Path, FakeDoc]:
+    doc = main_doc(tmp_path / "docs")
+    doc.set_cursor(1, 0, select=len(S1))
+    word = FakeWord([doc])
+    orig = ServiceContext.open
+    llm = make_sel_llm()
+
+    def opened(root: Path, *, adapters: str = "none") -> ServiceContext:
+        ctx = orig(root, adapters="none")
+        ctx.llm = llm  # type: ignore[assignment]
+        ctx.word = lambda: word
+        return ctx
+
+    monkeypatch.setattr(ServiceContext, "open", staticmethod(opened))
+    return lib, doc
+
+
+def test_cite_selection_target(monkeypatch: pytest.MonkeyPatch, lib: Path, tmp_path: Path) -> None:
+    lib, doc = _sel_env(monkeypatch, lib, tmp_path)
+    code, out, _ = run(lib, "word", "cite-selection", "--target", "--json")
+    assert code == 0, out
+    assert j(out)["sentence"] == S1 and j(out)["anchor"]
+    code, out, _ = run(lib, "word", "cite-selection", "--target")
+    assert code == 0 and S1 in out and doc.info.name in out
+    doc.set_cursor(0, 0, select=3)
+    code, out, _ = run(lib, "word", "cite-selection", "--target", "--json")
+    assert code == 1 and j(out)["error"]["code"] == "invalid_argument"
+
+
+def test_cite_selection_lists_then_apply_inserts_first_support(
+    monkeypatch: pytest.MonkeyPatch, lib: Path, tmp_path: Path
+) -> None:
+    lib, doc = _sel_env(monkeypatch, lib, tmp_path)
+    code, out, _ = run(lib, "word", "cite-selection", "--citekey", CK1, "--citekey", CK2)
+    assert code == 0, out
+    assert f"support  {CK1}" in out and f"默认引用：{CK1}" in out and "--apply" in out
+    assert doc.cite_controls() == []  # 不加 --apply 不写文档
+
+    code, _, _ = run(lib, "word", "cite-selection", "--json", "--tag", "x", "--top", "--max", "20")
+    assert code in (0, 1) and doc.cite_controls() == []  # 别名 --top/--max 可解析，且不写文档
+    code, out, _ = run(lib, "word", "cite-selection", "--apply", "--json", "--citekey", CK1)
+    assert code == 0, out
+    res = j(out)
+    assert res["apply"]["inserted"] is True and res["apply"]["at_caret"] is False
+    assert len(doc.cite_controls()) == 1 and len(doc.undo_records) == 1
+
+
+def test_cite_selection_confirmation(
+    monkeypatch: pytest.MonkeyPatch, lib: Path, tmp_path: Path
+) -> None:
+    lib, doc = _sel_env(monkeypatch, lib, tmp_path)
+    code, _, err = run(lib, "word", "cite-selection", "--max", "200")
+    assert code == 1 and "--yes" in err
 
 
 def test_plain_preview_and_apply(env: tuple[Path, FakeWord, FakeDoc]) -> None:

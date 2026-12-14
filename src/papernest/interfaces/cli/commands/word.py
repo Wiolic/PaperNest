@@ -1,9 +1,10 @@
-"""word status / styles / insert / refresh / style / bibliography-here / autocite / plain /
-upgrade-legacy（规格 10 第 10 节）。
+"""word status / styles / insert / refresh / style / bibliography-here / autocite / cite-selection /
+plain / upgrade-legacy（规格 10 第 10 节、10g 第 5 节）。
 
 这些命令改的是用户已打开的 Word 文档（Word 里一次 Ctrl+Z 可撤销），不改文献库。不传 `--doc`
 时用唯一或活动文档，输出里写明是哪份。`plain` 与 `upgrade-legacy` 缺省只预览，`--apply` 才执行；
-`autocite` 调 LLM、只读文档，加 `--apply` 才把每条建议的 `default_keys` 写进文档。
+`autocite` 调 LLM、只读文档，加 `--apply` 才把每条建议的 `default_keys` 写进文档；
+`cite-selection` 同理，只处理 Word 里选中的一句，`--target` 只读目标、不调 LLM。
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from papernest.interfaces.cli.commands._common import (
     _emit,
     _guard,
 )
+from papernest.interfaces.cli.commands._knowledge import split_keywords
 from papernest.interfaces.cli.commands._selection import (
     CitekeyOpt,
     JournalOpt,
@@ -49,6 +51,10 @@ from papernest.services.word import (
     PlainCopyPlan,
     PlainCopyResult,
     RefreshResult,
+    SelCiteApplyResult,
+    SelCiteParams,
+    SelCiteResult,
+    SelCiteTarget,
 )
 
 word_app = typer.Typer(
@@ -378,6 +384,135 @@ def autocite(
             lines += _autocite_apply_lines(applied)
         else:
             lines.append(f"任务 {rec.id}；确认后可加 --apply 重跑写入，或用 REST/界面逐条选择")
+        typer.echo("\n".join(lines))
+
+
+# ---- 选中文字引文献（10g） ----
+
+
+def _target_lines(t: SelCiteTarget) -> list[str]:
+    lines = [f"文档：{t.document}", f"第 {t.para_index} 段：{t.sentence}"]
+    lines.append("句末已有引用，插入会合并进去" if t.already_cited else "句末还没有引用")
+    if t.anchor is None:
+        lines.append("没定位到句末：插入时会插在光标处")
+    return lines
+
+
+def _selcite_lines(res: SelCiteResult) -> list[str]:
+    lines = _target_lines(res.target)
+    lines.append(f"LLM 调用 {res.llm_calls} 次")
+    if not res.claim.needs_citation:
+        why = res.claim.reason_if_not or "未给理由"
+        lines.append(f"这句不需要引用：{why}")
+    lines += [f"  support  {j.citekey}：{j.reason}" for j in res.support]
+    lines += [f"  contradict  {j.citekey}：{j.reason}" for j in res.contradict]
+    if res.default_keys:
+        lines.append(f"默认引用：{', '.join(res.default_keys)}")
+    return lines
+
+
+def _selcite_apply_lines(a: SelCiteApplyResult) -> list[str]:
+    if a.not_located:
+        lines = ["那句话改动过，找不到了，没有改文档，请重新选中"]
+    elif a.at_caret:
+        lines = [f"没找到句末，已插在光标处（文档：{a.document}）：{a.rendered_text}"]
+    else:
+        lines = [f"已插到句末（文档：{a.document}）：{a.rendered_text}，可在 Word 里撤销"]
+    lines += [f"  [警告] {w}" for w in a.warnings]
+    return lines
+
+
+@word_app.command("cite-selection")
+def cite_selection(
+    ctx: typer.Context,
+    doc: DocOpt = None,
+    target: Annotated[
+        bool, typer.Option("--target", help="只读 Word 里选中的一句（不调 LLM、不改文档）")
+    ] = False,
+    apply: Annotated[
+        bool,
+        typer.Option("--apply", help="跑完后把第一条 support 插到该句句末（没有 support 则不插）"),
+    ] = False,
+    keywords: Annotated[
+        list[str] | None,
+        typer.Option("--keywords", help="检索关键词（字面短语），可多次，也可逗号分隔"),
+    ] = None,
+    max_candidates: Annotated[
+        int,
+        typer.Option("--max-candidates", "--max", min=1, max=200, help="送判的候选上限"),
+    ] = 30,
+    yes: Annotated[bool, typer.Option("--yes", help="确认候选上限 > 190 的请求")] = False,
+    citekey: CitekeyOpt = None,
+    tag: TagOpt = None,
+    journal: JournalOpt = None,
+    top_journals: Annotated[
+        bool, typer.Option("--top-journals", "--top", help="只选顶刊（与 --journal 互斥）")
+    ] = False,
+    title_regex: TitleRegexOpt = None,
+    keyword_regex: KeywordRegexOpt = None,
+    year_from: YearFromOpt = None,
+    year_to: YearToOpt = None,
+    status: StatusOpt = None,
+    library: LibraryOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """为 Word 里选中的一句（无选区取光标所在句）找支持文献；加 --apply 才写入句末。"""
+    with _guard(as_json), _context(ctx, library, "none" if target else "online") as sc:
+        if target:
+            t = word.read_selection_target(sc, doc)
+            _emit(t, as_json, lambda: "\n".join(_target_lines(t)))
+            return
+        params = SelCiteParams(
+            doc=doc,
+            selection=build_selection(
+                citekey,
+                tag,
+                journal,
+                top_journals,
+                title_regex,
+                keyword_regex,
+                year_from,
+                year_to,
+                status,
+            ),
+            keywords=split_keywords(keywords),
+            max_candidates=max_candidates,
+            confirm=yes,
+        )
+        try:
+            word.prepare_cite_selection(sc, params)
+        except PaperNestError as e:
+            if e.code == ErrorCode.CONFIRMATION_REQUIRED:
+                raise PaperNestError(e.code, f"{e.message}；加 --yes 确认", e.details) from e
+            raise
+        rec = run_foreground(
+            sc, "word_cite_selection", params.model_dump(mode="json"), console=not as_json
+        )
+        if rec.status != "succeeded" or rec.result is None:
+            if as_json:
+                typer.echo(_dump(_job_json(rec)))
+            elif rec.status == "cancelled":
+                typer.echo(f"任务已取消（{rec.id}）", err=True)
+            else:
+                typer.echo(f"错误：{(rec.error or {}).get('message', '任务失败')}", err=True)
+            raise typer.Exit(130 if rec.status == "cancelled" else 1)
+        result = SelCiteResult.model_validate(rec.result)
+        applied: SelCiteApplyResult | None = None
+        if apply and result.default_keys:
+            applied = word.apply_cite_selection(sc, result.target, result.default_keys)
+        if as_json:
+            payload = _job_json(rec)
+            if applied is not None:
+                payload["apply"] = applied.model_dump(mode="json")
+            typer.echo(_dump(payload))
+            return
+        lines = _selcite_lines(result)
+        if applied is not None:
+            lines += _selcite_apply_lines(applied)
+        elif apply:
+            lines.append("没有 support 文献，未插入")
+        else:
+            lines.append("确认后加 --apply 重跑，把第一条 support 插到句末")
         typer.echo("\n".join(lines))
 
 

@@ -30,6 +30,9 @@ from papernest.services.word import (
     PlainCopyResult,
     RefreshResult,
     RevealFolderResult,
+    SelCiteApplyResult,
+    SelCiteParams,
+    SelCiteTarget,
     StyleInfo,
 )
 from papernest.services.word.port import DocInfo
@@ -70,6 +73,11 @@ class AutociteApplyRequest(BaseModel):
     doc: str | None = None
     job_id: str
     choices: list[AutociteChoice]
+
+
+class CiteSelectionApplyRequest(BaseModel):
+    target: SelCiteTarget = Field(description="`word_cite_selection` 任务结果里的 target，原样回传")
+    citekeys: list[str] = Field(description="1–20 篇，去重保序")
 
 
 # ---- 只读 ----
@@ -135,6 +143,30 @@ def autocite(
 @router.post("/autocite/apply", response_model=AutociteApplyResult, responses=_WORD_ERRORS)
 def autocite_apply(body: AutociteApplyRequest, ctx: CtxDep) -> AutociteApplyResult:
     return word.apply_autocite(ctx, body.doc, body.job_id, body.choices)
+
+
+# ---- 选中文字引文献（10g） ----
+
+
+@router.get("/selection-target", response_model=SelCiteTarget, responses=_WORD_ERRORS)
+def selection_target(ctx: CtxDep, doc: DocQuery = None) -> SelCiteTarget:
+    """读 Word 里选中的一句（无选区取光标所在句）；只读，不调 LLM。"""
+    return word.read_selection_target(ctx, doc)
+
+
+@router.post("/cite-selection", response_model=JobAccepted, status_code=202, responses=_WORD_ERRORS)
+def cite_selection(
+    body: SelCiteParams, ctx: CtxDep, runner: RunnerDep, response: Response
+) -> JobAccepted:
+    word.prepare_cite_selection(ctx, body)  # 选区不合格、超阈值未确认在这里就报
+    job_id = runner.submit("word_cite_selection", body.model_dump(mode="json"))
+    response.headers["Location"] = f"/api/v1/jobs/{job_id}"
+    return JobAccepted(job_id=job_id)
+
+
+@router.post("/cite-selection/apply", response_model=SelCiteApplyResult, responses=_WORD_ERRORS)
+def cite_selection_apply(body: CiteSelectionApplyRequest, ctx: CtxDep) -> SelCiteApplyResult:
+    return word.apply_cite_selection(ctx, body.target, body.citekeys)
 
 
 # ---- 纯文本副本、旧文档升级 ----

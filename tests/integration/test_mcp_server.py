@@ -32,6 +32,7 @@ SPEC_TOOLS = {
     "paper_attach_apply", "paper_clear_basis", "discover_export_refs",
     "word_status", "word_styles", "word_insert", "word_refresh", "word_set_style",
     "word_autocite", "word_autocite_apply", "word_plain", "word_upgrade_legacy",
+    "word_selection_target", "word_cite_selection", "word_cite_selection_apply",
 }  # fmt: skip
 
 

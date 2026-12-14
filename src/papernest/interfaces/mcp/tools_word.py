@@ -20,7 +20,7 @@ from papernest.interfaces.mcp.results import run
 from papernest.services import word
 from papernest.services.context import ServiceContext
 from papernest.services.jobs import JobRunner
-from papernest.services.word import AutociteChoice, AutociteParams
+from papernest.services.word import AutociteChoice, AutociteParams, SelCiteParams
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 # 改 Word 文档，但可在 Word 里撤销（或只写新文件），不改库
@@ -144,6 +144,75 @@ def register(server: MCPServer, ctx: ServiceContext, runner: JobRunner) -> None:
         （not_located，需用户手动插入）与刷新结果。
         """
         return run(lambda: word.apply_autocite(ctx, doc, job_id, choices))
+
+    @server.tool(annotations=READ_ONLY)
+    def word_selection_target(doc: str | None = None) -> CallToolResult:
+        """读 Word 里用户选中的一句（没有选区时取光标所在的那一句），不调 LLM、不改文档。
+
+        返回 sentence（要找文献的文字）、所在段落、是否已有引用、句末锚点（anchor 为空表示
+        定位不到句末）。选区跨段、过短（< 8 字）、超过 600 字、在标题/表格/参考文献里都报
+        invalid_argument。
+        """
+        return run(lambda: word.read_selection_target(ctx, doc))
+
+    @server.tool(annotations=LLM_READ)
+    def word_cite_selection(
+        doc: str | None = None,
+        citekeys: list[str] | None = None,
+        tags: list[str] | None = None,
+        journals: list[str] | None = None,
+        top_journals: bool = False,
+        title_regex: str | None = None,
+        keyword_regex: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        status: list[Status] | None = None,
+        keywords: list[str] | None = None,
+        max_candidates: int = 30,
+        confirm: bool = False,
+    ) -> CallToolResult:
+        """为 Word 里选中的一句（无选区取光标所在句）在库里找支持文献。只读文档、不写。
+
+        当作一个论点处理（约 4 次 LLM 调用），提交后台任务并返回 {job_id, status: "queued"}，
+        用 job_wait 取结果：target、support（前 5 条）、contradict、default_keys（第一条
+        support）。max_candidates 超过 190 须 confirm=true，否则报 confirmation_required。
+        要把引用写到该句句末，再调 word_cite_selection_apply（会修改 Word 文档）。
+        keywords 给出时跳过自动取关键词。选择条件限定候选文献范围，取交集。
+        """
+
+        def body() -> Any:
+            params = SelCiteParams(
+                doc=doc,
+                selection=build_selection(
+                    citekeys,
+                    tags,
+                    journals,
+                    top_journals,
+                    title_regex,
+                    keyword_regex,
+                    year_from,
+                    year_to,
+                    status,
+                ),
+                keywords=keywords or [],
+                max_candidates=max_candidates,
+                confirm=confirm,
+            )
+            word.prepare_cite_selection(ctx, params)
+            return queued(runner.submit("word_cite_selection", params.model_dump(mode="json")))
+
+        return run(body)
+
+    @server.tool(annotations=DOC_WRITE)
+    def word_cite_selection_apply(job_id: str, citekeys: list[str]) -> CallToolResult:
+        """把引用写到 word_cite_selection 任务所读那句话的句末（target 由服务端从任务结果取）。
+
+        会修改用户已打开的 Word 文档，可在 Word 里撤销（一次 Ctrl+Z）。citekeys 1–20 篇，
+        通常取结果里的 default_keys。任务必须已成功；文档不是取选区时的那份报 invalid_argument；
+        那句话改动过找不到时返回 not_located=true 且不改文档；取目标时就没定位到句末的，才
+        插在光标处并标 at_caret=true。
+        """
+        return run(lambda: word.apply_cite_selection_job(ctx, job_id, citekeys))
 
     @server.tool(annotations=DOC_WRITE)
     def word_plain(doc: str | None = None, apply: bool = False) -> CallToolResult:

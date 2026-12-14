@@ -20,6 +20,7 @@ from tests.helpers.word_env import (
     S1,
     main_doc,
     make_llm,
+    make_sel_llm,
     not_running,
     prepare_word_library,
     word_ctx_factory,
@@ -231,6 +232,70 @@ def test_autocite_apply_bad_job_and_unknown_sid(env: Env) -> None:
         f"{API}/autocite/apply",
         json={"job_id": rec["id"], "choices": [{"sid": "s999", "citekeys": [CK1]}]},
     )
+    assert r.status_code == 422 and err(r)["code"] == "invalid_argument"
+
+
+# ---- 选中文字引文献（10g） ----
+
+
+@pytest.fixture
+def sel_env(make_app: Callable[..., FastAPI], small_lib_path: Path, tmp_path: Path) -> Env:
+    prepare_word_library(small_lib_path)
+    doc = main_doc(tmp_path / "docs")
+    doc.set_cursor(1, 0, select=len(S1))
+    word = FakeWord([doc])
+    app = make_app()
+    swap_runtime(app, word_ctx_factory(small_lib_path, word, make_sel_llm()))
+    return TestClient(app, base_url=BASE, headers=AUTH), word, doc
+
+
+def test_selection_target_route(sel_env: Env) -> None:
+    client, _, doc = sel_env
+    r = client.get(f"{API}/selection-target")
+    assert r.status_code == 200, r.text
+    t = r.json()
+    assert t["sentence"] == S1 and t["document"] == doc.info.name and t["anchor"]
+    assert client.get(f"{API}/selection-target", params={"doc": "论文"}).status_code == 200
+    doc.set_cursor(0, 0, select=3)  # 太短
+    r = client.get(f"{API}/selection-target")
+    assert r.status_code == 422 and err(r)["code"] == "invalid_argument"
+    assert doc.cite_controls() == []
+
+
+def test_cite_selection_job_then_apply(sel_env: Env) -> None:
+    client, _, doc = sel_env
+    rec = finish(
+        client,
+        client.post(f"{API}/cite-selection", json={"selection": {"citekeys": [CK1, CK2]}}),
+    )
+    assert rec["kind"] == "word_cite_selection" and rec["status"] == "succeeded"
+    res = rec["result"]
+    assert res["default_keys"] == [CK1] and res["target"]["sentence"] == S1
+    assert doc.cite_controls() == []  # 找文献不写文档
+
+    r = client.post(
+        f"{API}/cite-selection/apply",
+        json={"target": res["target"], "citekeys": res["default_keys"]},
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["inserted"] is True and out["at_caret"] is False and not out["not_located"]
+    assert len(doc.cite_controls()) == 1 and len(doc.undo_records) == 1
+    r = client.post(f"{API}/cite-selection/apply", json={"target": res["target"], "citekeys": []})
+    assert r.status_code == 422 and err(r)["code"] == "invalid_argument"
+    r = client.post(
+        f"{API}/cite-selection/apply",
+        json={"target": res["target"], "citekeys": ["2099-No-Such"]},
+    )
+    assert r.status_code == 404 and err(r)["code"] == "citekey_not_found"
+
+
+def test_cite_selection_rejects_before_queueing(sel_env: Env) -> None:
+    client, _, doc = sel_env
+    r = client.post(f"{API}/cite-selection", json={"max_candidates": 200})
+    assert r.status_code == 409 and err(r)["code"] == "confirmation_required"
+    doc.set_cursor(0, 0, select=3)
+    r = client.post(f"{API}/cite-selection", json={})
     assert r.status_code == 422 and err(r)["code"] == "invalid_argument"
 
 

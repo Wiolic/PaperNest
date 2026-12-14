@@ -370,6 +370,25 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
         [("POST", "/api/v1/word/autocite/apply")],
         ["word_autocite_apply"],
     ),
+    # 阶段 10g：选中文字引文献（读目标、找文献、写句末）
+    (
+        "word.selection_target",
+        ("word", "cite-selection"),
+        [("GET", "/api/v1/word/selection-target")],
+        ["word_selection_target"],
+    ),
+    (
+        "word.cite_selection",
+        ("word", "cite-selection"),
+        [("POST", "/api/v1/word/cite-selection")],
+        ["word_cite_selection"],
+    ),
+    (
+        "word.cite_selection.apply",
+        ("word", "cite-selection"),
+        [("POST", "/api/v1/word/cite-selection/apply")],
+        ["word_cite_selection_apply"],
+    ),
     (
         "word.plain",
         ("word", "plain"),

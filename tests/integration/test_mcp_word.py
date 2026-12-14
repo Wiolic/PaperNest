@@ -16,8 +16,10 @@ from tests.helpers.mcp_env import McpEnv
 from tests.helpers.word_env import (
     CK1,
     CK2,
+    S1,
     main_doc,
     make_llm,
+    make_sel_llm,
     not_running,
     prepare_word_library,
     word_ctx_factory,
@@ -32,6 +34,9 @@ WORD_TOOLS = {
     "word_set_style",
     "word_autocite",
     "word_autocite_apply",
+    "word_selection_target",
+    "word_cite_selection",
+    "word_cite_selection_apply",
     "word_plain",
     "word_upgrade_legacy",
 }
@@ -40,6 +45,7 @@ EDITS_DOCUMENT = {
     "word_refresh",
     "word_set_style",
     "word_autocite_apply",
+    "word_cite_selection_apply",
     "word_upgrade_legacy",
 }
 
@@ -154,6 +160,46 @@ def test_autocite_needs_confirmation(small_lib_path: Path) -> None:
     try:
         err = e.err("word_autocite")
         assert err["code"] == "confirmation_required" and err["details"]["estimated_calls"] > 20
+    finally:
+        e.runner.shutdown(wait=False)
+        e.ctx.close()
+
+
+def _sel_env(small_lib_path: Path, tmp_path: Path) -> tuple[McpEnv, FakeDoc]:
+    prepare_word_library(small_lib_path)
+    doc = main_doc(tmp_path / "docs")
+    doc.set_cursor(1, 0, select=len(S1))
+    factory = word_ctx_factory(small_lib_path, FakeWord([doc]), make_sel_llm())
+    ctx = factory()
+    runner = JobRunner(factory)
+    return McpEnv(small_lib_path, ctx, runner, build_server(ctx, runner)), doc
+
+
+def test_selection_target_cite_selection_and_apply(small_lib_path: Path, tmp_path: Path) -> None:
+    e, doc = _sel_env(small_lib_path, tmp_path)
+    try:
+        tools = _tools(e)
+        assert tools["word_selection_target"].annotations.read_only_hint is True
+        assert tools["word_cite_selection"].annotations.open_world_hint is True
+        assert "target" not in tools["word_cite_selection_apply"].input_schema["properties"]
+        t = e.ok("word_selection_target")
+        assert t["sentence"] == S1 and t["anchor"] and doc.cite_controls() == []
+        queued = e.ok("word_cite_selection", citekeys=[CK1, CK2])
+        assert queued["status"] == "queued"
+        rec = wait(e, queued["job_id"])
+        assert rec["result"]["default_keys"] == [CK1] and doc.cite_controls() == []
+        res = e.ok("word_cite_selection_apply", job_id=queued["job_id"], citekeys=[CK1])
+        assert res["inserted"] is True and res["at_caret"] is False
+        assert len(doc.cite_controls()) == 1 and len(doc.undo_records) == 1
+        err = e.err("word_cite_selection_apply", job_id="nope", citekeys=[CK1])
+        assert err["code"] == "job_not_found"
+        assert e.err("word_cite_selection_apply", job_id=queued["job_id"], citekeys=[])["code"] == (
+            "invalid_argument"
+        )
+        err = e.err("word_cite_selection", max_candidates=200)
+        assert err["code"] == "confirmation_required"
+        doc.set_cursor(0, 0, select=3)
+        assert e.err("word_selection_target")["code"] == "invalid_argument"
     finally:
         e.runner.shutdown(wait=False)
         e.ctx.close()

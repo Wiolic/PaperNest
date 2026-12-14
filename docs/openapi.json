@@ -1553,6 +1553,28 @@
         "title": "CiteRequest",
         "type": "object"
       },
+      "CiteSelectionApplyRequest": {
+        "properties": {
+          "citekeys": {
+            "description": "1–20 篇，去重保序",
+            "items": {
+              "type": "string"
+            },
+            "title": "Citekeys",
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/SelCiteTarget",
+            "description": "`word_cite_selection` 任务结果里的 target，原样回传"
+          }
+        },
+        "required": [
+          "target",
+          "citekeys"
+        ],
+        "title": "CiteSelectionApplyRequest",
+        "type": "object"
+      },
       "ClearBasisResult": {
         "properties": {
           "changed": {
@@ -7561,6 +7583,143 @@
           "heading"
         ],
         "title": "Section",
+        "type": "object"
+      },
+      "SelCiteApplyResult": {
+        "properties": {
+          "at_caret": {
+            "default": false,
+            "title": "At Caret",
+            "type": "boolean"
+          },
+          "document": {
+            "default": "",
+            "title": "Document",
+            "type": "string"
+          },
+          "inserted": {
+            "default": false,
+            "title": "Inserted",
+            "type": "boolean"
+          },
+          "not_located": {
+            "default": false,
+            "title": "Not Located",
+            "type": "boolean"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rendered_text": {
+            "default": "",
+            "title": "Rendered Text",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "title": "SelCiteApplyResult",
+        "type": "object"
+      },
+      "SelCiteParams": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "max_candidates": {
+            "default": 30,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Candidates",
+            "type": "integer"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/PaperSelection"
+          }
+        },
+        "title": "SelCiteParams",
+        "type": "object"
+      },
+      "SelCiteTarget": {
+        "properties": {
+          "already_cited": {
+            "title": "Already Cited",
+            "type": "boolean"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
+          "doc_key": {
+            "title": "Doc Key",
+            "type": "string"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "para_fingerprint": {
+            "title": "Para Fingerprint",
+            "type": "string"
+          },
+          "para_index": {
+            "title": "Para Index",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_key",
+          "document",
+          "para_index",
+          "sentence",
+          "anchor",
+          "already_cited",
+          "para_fingerprint"
+        ],
+        "title": "SelCiteTarget",
         "type": "object"
       },
       "Skip": {
@@ -14578,6 +14737,148 @@
         ]
       }
     },
+    "/api/v1/word/cite-selection": {
+      "post": {
+        "operationId": "cite_selection_api_v1_word_cite_selection_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelCiteParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Cite Selection",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/cite-selection/apply": {
+      "post": {
+        "operationId": "cite_selection_apply_api_v1_word_cite_selection_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiteSelectionApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelCiteApplyResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Cite Selection Apply",
+        "tags": [
+          "word"
+        ]
+      }
+    },
     "/api/v1/word/document": {
       "get": {
         "operationId": "document_status_api_v1_word_document_get",
@@ -15152,6 +15453,88 @@
           }
         },
         "summary": "Reveal",
+        "tags": [
+          "word"
+        ]
+      }
+    },
+    "/api/v1/word/selection-target": {
+      "get": {
+        "description": "读 Word 里选中的一句（无选区取光标所在句）；只读，不调 LLM。",
+        "operationId": "selection_target_api_v1_word_selection_target_get",
+        "parameters": [
+          {
+            "description": "文档 key 或名字；缺省取唯一或活动文档（响应里写明是哪份）",
+            "in": "query",
+            "name": "doc",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "文档 key 或名字；缺省取唯一或活动文档（响应里写明是哪份）",
+              "title": "Doc"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelCiteTarget"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Selection Target",
         "tags": [
           "word"
         ]

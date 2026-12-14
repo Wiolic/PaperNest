@@ -105,6 +105,9 @@ TOOL_NAMES = (
     "word_set_style",
     "word_autocite",
     "word_autocite_apply",
+    "word_selection_target",
+    "word_cite_selection",
+    "word_cite_selection_apply",
     "word_plain",
     "word_upgrade_legacy",
 )
@@ -121,7 +124,8 @@ INSTRUCTIONS = (
     "带 apply 的工具缺省只预览，不改库；会调用 LLM 的任务（cite、topic_draft、paper_regenerate、"
     "perf_extract）提交后台任务，用 job_wait 取结果，预览里写明预计调用次数。"
     "Word 引用：word_status 看文档；word_insert、word_refresh、word_set_style、"
-    "word_autocite_apply 会修改用户已打开的 Word 文档（可在 Word 里撤销）。"
+    "word_autocite_apply、word_cite_selection_apply 会修改用户已打开的 Word 文档"
+    "（可在 Word 里撤销）。"
 )
 
 _log = logging.getLogger(__name__)

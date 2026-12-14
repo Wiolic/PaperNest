@@ -29,6 +29,7 @@ __all__ = [
     "S3",
     "SELECTION",
     "make_llm",
+    "make_sel_llm",
     "main_doc",
     "not_running",
     "prepare_word_library",
@@ -51,6 +52,12 @@ def make_llm() -> StubLLM:
             {"text": t, "needs_citation": True, "keyword_regex": "ruthenium"} for t in (S1, S3)
         ]
     }
+    return StubLLM(segment=claims, judge=verdicts({CK1: "support"}))
+
+
+def make_sel_llm() -> StubLLM:
+    """选中一句引文献（10g）：句子模式只有一条论点。"""
+    claims = {"claims": [{"text": S1, "needs_citation": True, "keyword_regex": "ruthenium"}]}
     return StubLLM(segment=claims, judge=verdicts({CK1: "support"}))
 
 
