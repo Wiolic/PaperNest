@@ -47,6 +47,7 @@ from papernest.services.acquire_wanted import (
     wanted_from_dois,
     wanted_from_hits,
 )
+from papernest.services.autologin import AutologinSummary, autologin_summary
 from papernest.services.context import ServiceContext
 from papernest.services.ingest import add_to_inbox
 from papernest.services.jobs import JobHandle, JobKind, register
@@ -121,7 +122,7 @@ class AcquirePlan(_Model):
 
 
 class AcquirePaused(_Model):
-    reason: Literal["challenge", "login_required", "consecutive_failures"]
+    reason: Literal["challenge", "login_required", "login_failed", "consecutive_failures"]
     at_wanted_id: str
     hint: str
 
@@ -176,6 +177,7 @@ class AcquireStatus(_Model):
     extension_paired: bool = False  # 凭据库里有扩展配对令牌（令牌本身从不外露）
     extension_port: int = 47615
     extension_dir: str | None = None  # 扩展目录（安装包内或源码仓库里）；找不到为 None
+    autologin: AutologinSummary | None = None  # 自动登录摘要（规格 08c 第 6 节）；不含账号密码
     hints: list[str] = Field(default_factory=list)
 
 
@@ -401,6 +403,7 @@ def acquire_status(ctx: ServiceContext, *, runtime: AcquireRuntime | None = None
         extension_paired=secrets.get_extension_token() is not None,
         extension_port=cfg.extension_port,
         extension_dir=str(ext_dir) if ext_dir is not None else None,
+        autologin=autologin_summary(),
         hints=hints,
     )
 

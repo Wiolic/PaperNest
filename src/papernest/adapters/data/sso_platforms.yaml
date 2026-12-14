@@ -1,0 +1,7 @@
+# 机构登录直达入口的平台模板（规格 08c 第 3 节）。随包发布，用户不改。
+# 占位符：{idp} = URL 编码的学校 IdP entityID；{target} = URL 编码的完整落地页地址；
+# {target_path} = URL 编码的落地页路径加查询串；{host} = 落地页主机（不编码）。
+# 模板至少含 {idp}；拼出的地址必须 https 且主机在出版商规则的 hosts 内（本身或子域）。
+atypon: "https://{host}/action/ssostart?idp={idp}&redirectUri={target_path}"
+shibboleth_sp: "https://{host}/Shibboleth.sso/Login?entityID={idp}&target={target}"
+springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"

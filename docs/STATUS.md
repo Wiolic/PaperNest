@@ -59,6 +59,7 @@
 - **阶段 10e 第 4 段 ★ 验收通过**（2026-12-14，用户在场，真实库**副本** `D:\Dev\papernest-accept10e`）：裁决第 0–3 段待决 16 条与 5 个答复；规格第 12 节 8 步全过（导入 35 条 RIS、粘贴 DOI、查新只入题录、Word 引用、找 PDF 自动挂回并按全文重写、附上 PDF、体检、BibTeX 回导 EndNote）；验收中修了 14 处问题（见「阶段 10e 第 4 段 ★ 验收」）。**用户签字（2026-12-14），阶段 10e 完成**；改动尚未提交，见下一步。
 - **10e 收尾 + 10d、10f 规格**（2026-12-14，架构档）：清理验收副本（见「阶段 10e 第 4 段 ★ 验收」末尾）；全量测试 unit 2294 过 1 跳、integration 471、gui 400 全过，ruff、pyright 0 错；10e 改动按建议分 9 次提交；写 `docs/specs/08c-autologin.md`（10d）与 `docs/specs/10f-word-adopt.md`（10f），PLAN、ARCHITECTURE、DATA_MODEL、08b、10 已同步。见「10d、10f 规格」。
 - **10d 第 0 段摸底**（2026-12-14，架构档，用户在场）：用户在 Edge（挂 EasyConnect，FlClash TUN 全局下出版商流量不走学校 VPN，所以仍要机构登录）里操作，架构档只截屏看地址、Elements 与请求网址。Wiley、ACS、Nature、Science 四家都能带 entityID 直达学校认证页；学校认证页是单页应用、登录按钮在表单外，`requestSubmit` 无效。按用户要求改为更通用的做法：SSO 入口**按平台**（atypon / shibboleth_sp / springer_nature）配模板，提交方式默认 `auto`（自动找唯一"登录"按钮）。规格 08c 第 1、2、3、5.3、5.4、5.6、8、9 节已改，新增第 11 节摸底结果与脱敏样例清单。见「10d 第 0 段摸底」。
+- **10d 第 1 段**（2026-12-14，执行档）：软件侧自动登录——`AutologinCfg`、凭据两键、`autologin.json`、`services/autologin.py` 与三入口、SSO 平台规则与拼接、`acquire_assist` 的 `LoginGate` 与三个 `/v1/login/*` 端点；见"阶段 10d 第 1 段"。
 - **下一步**：10d 第 1、2 段（Sonnet，可并行）与 10f 第 1 段（纯算法，可并行）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
@@ -807,6 +808,34 @@
 - 订阅文献从"软件驱动 Edge 下载"改为"用户浏览器协助下载"，再加阶段 8b 浏览器扩展自动下载（2026-12-07，Cloudflare 拦截软件驱动的浏览器；用户要便捷，架构档拒绝代管密码与规避检测）。
 
 ## 记录
+
+### 阶段 10d 第 1 段（软件侧，2026-12-14，执行档）
+
+完成：
+- `core.models.AutologinCfg`（第 2.1 节全部字段与校验）挂 `UserConfig.autologin`，`render_user_config` 写 `[autologin]`，旧文件读入不报错。`auth_host` 校验时转小写（请求里的主机与配置逐字比较，大小写变体不匹配）。
+- `adapters/secrets`：`institution_username`/`institution_password` 两键，只有 `get_institution_credentials` 一条读明文路径（仅 `_ExtHandler.login_credentials` 调用）；无环境变量覆盖。
+- `services/autologin.py`：`autologin_status`、`autologin_summary`、`plan_/apply_autologin_config`、`set_/delete_institution_credentials`、`autologin.json` 读写（损坏当作没有）。
+- 三入口：CLI `acquire autologin status|set|credentials`（credentials 用 `input` + `getpass`，不回显地拒绝多余参数）、`acquire assist --no-autologin`、`acquire status` 加一行；REST `GET /acquire/autologin`、`POST /acquire/autologin/plan`、`POST /acquire/autologin`（无凭据端点，有路由表扫描测试）；MCP 只在 `acquire_status` 里带 `autologin` 摘要。`docs/openapi.json` 已重新生成（快照测试要求）。
+- 规则：`adapters/data/sso_platforms.yaml`；`publisher_rules.yaml` 的 Wiley、AAAS（atypon）、ACS（shibboleth_sp）、Nature（springer_nature）标平台，`sso_calibrated: false`；`parse_rules` 校验平台存在与模板含 `{idp}`；纯函数 `build_sso_url`、`sso_url_allowed`；`/v1/session` 的规则子集不含新字段。共享样例 `sso_cases.json` 的 build 与 allowed 全过，且断言其 `platforms` 与包内文件一致。
+- 接收端与服务层：`LoginGate`、`/v1/login/begin|credentials|result`（credentials 响应及其错误响应 `Cache-Control: no-store`，失败一律 409 `not_in_session`）、第 4.3 节六个前提各有测试、`AcquirePaused.reason` 加 `login_failed`、`AssistResult.autologin`、`AssistPlan.autologin`、`AssistParams.autologin`。
+- 架构档补充两条已照做：`/v1/session` 的 `autologin` 另带 `second_factor_markers`、`error_markers`；扩展发 `failed`/`timeout`/`no_permission` 后不再补 `report`，接收端在 `login_result` 里把 owner 篇目记成结论（`login_failed` / `login_required`，`attempts+1`，`ext_state=done`，`outcomes` 有值）；`wait` 响应带 `retry_after_s: 30`。
+
+对规格的增补（请架构档确认并回写规格）：
+- credentials 响应的 `selectors` 另带 `submit_mode`、`submit_texts`、`form_wait_ms`、`submit_settle_ms`；`/v1/session.autologin` 另带 `submit_settle_s`、`form_wait_s`、`second_factor_markers`、`error_markers`。
+
+踩坑：
+- 工作树起初落后 main（缺规格与共享样例），先 `git merge --ff-only main`。
+- Typer 对多余位置参数的报错会回显参数值（可能就是密码），所以 `credentials` 用 `allow_extra_args` 自己判断并拒绝。
+- 协议里 attempts ≥ 2 实际走不到（一次 running 只下发一次、结果后即 done/failed/paused），测试里直接改闸门计数验证防线。
+
+待架构档决定：
+1. `AssistResult.autologin` 的字面值没有 `captcha`、`no_permission`：现把 `captcha` 并入 `second_factor`、`no_permission` 并入 `timeout`；`autologin.json` 里保留原值。是否扩字面值？
+2. 启用开关的前置条件：现要求认证主机、entityID（click 模式再加按钮选择器）齐全才能 `enabled=true`，账号密码未存只给警告（`autologin_status.ready` 才要求凭据齐）。是否也要求凭据在先？
+3. `autologin.json` 对 `second_factor`/`captcha` 也写（最近一次），之后 `ok` 覆盖；设置页提醒条只对 `failed`/`timeout`/`no_permission` 触发。
+4. `login_result` 来自非 owner 篇目时静默忽略（仍回 `{"ok": true}`）；`detail` 字段收下但不使用、不记录。
+5. `login/begin`、`credentials`、`result` 的 DOI 状态检查放宽到任意清单内状态，是否 pending 由处理器判断（begin 非 pending → `login_required`）。
+6. `acquire autologin set` 里数组类字段（`--submit-text` 等）是整体替换，不是追加。
+7. 登录 `ok` 后若 begin 的篇目不属 owner 不会改状态；`wait` 的篇目由扩展在 `state=done` 后重载（扩展侧负责）。
 
 ### 阶段 10 第 5 段（架构档本机 Word 自验，2026-12-10）
 

@@ -1,6 +1,7 @@
 # 出版商规则（规格 08 第 7.5 节）。
 # 全部「未校准」：下面的选择器与标记按公开页面结构推测，第 11 节验收时逐家校准，
 # 校准过的那条把 calibrated 改为 true。规则错误会触发风控，改规则要发版，不让用户改。
+# sso_platform / sso_url_template / sso_calibrated：机构登录直达入口（规格 08c 第 3 节），不下发给扩展。
 # 规则未覆盖的主机只尝试 meta（页面声明的 citation_pdf_url）。
 # 字段：hosts 为主机或其父域；pdf_url_template 必须含 {doi}，没把握就留 null；
 # click_selectors 每个最多点一次；login_markers 必须同时出现在 denied_markers 里。
@@ -14,6 +15,8 @@
   # 8b ★ 验收（2026-12-08）：citation_pdf_url（/jacsat/article-pdf/…pdf）经浏览器下载取到真 PDF，2 篇；
   # 已登录文章页不误判 denied。模板 /doi/pdf/ 只在后台 fetch 下试过（403，属取法问题）
   calibrated: true
+  sso_platform: shibboleth_sp
+  sso_calibrated: false  # 08c ★ 验收跑通后置 true
 
 - name: Wiley
   hosts: [onlinelibrary.wiley.com]
@@ -25,6 +28,8 @@
   # 8b ★ 验收（2026-12-08）：模板 /doi/pdfdirect/ 经浏览器下载取到真 PDF，2 篇（adma、anie 子域都可）；
   # citation_pdf_url 的 /doi/pdf/ 是网页版阅读器，落成 .htm，故 prefer_template。已登录文章页不误判 denied
   calibrated: true
+  sso_platform: atypon
+  sso_calibrated: false  # 08c ★ 验收跑通后置 true
 
 - name: Elsevier
   hosts: [sciencedirect.com]
@@ -41,6 +46,8 @@
   denied_markers: ["Access through your institution", "Subscribe to this journal", "Log in to access"]
   login_markers: ["Log in to access"]
   calibrated: false
+  sso_platform: springer_nature
+  sso_calibrated: false  # 08c ★ 验收跑通后置 true
 
 - name: Springer Nature (SpringerLink)
   hosts: [link.springer.com]
@@ -65,6 +72,8 @@
   denied_markers: ["Check access", "Log in to get access", "Purchase access"]
   login_markers: ["Log in to get access"]
   calibrated: false
+  sso_platform: atypon
+  sso_calibrated: false  # 08c ★ 验收跑通后置 true
 
 - name: Cell Press
   hosts: [cell.com]

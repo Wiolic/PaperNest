@@ -323,3 +323,40 @@ def test_assist_missing_watch_dir_fails_job(
     job = _wait(client, resp.json()["job_id"])
     assert job["status"] == "failed" and job["error"]["code"] == "invalid_argument"
     assert opened == []
+
+
+# ---- 自动登录（规格 08c 第 6 节）：只有非秘密配置，没有凭据端点 ----
+
+
+def test_autologin_rest_status_plan_apply(client: TestClient) -> None:
+    r = client.get("/api/v1/acquire/autologin")
+    assert r.status_code == 200 and r.json()["enabled"] is False
+    body = {"auth_host": "auth.example.edu.cn", "idp_entity_id": "urn:mace:example:idp"}
+    r = client.post("/api/v1/acquire/autologin/plan", json=body)
+    assert r.status_code == 200 and r.json()["changed"] == ["auth_host", "idp_entity_id"]
+    assert client.get("/api/v1/acquire/autologin").json()["auth_host"] == ""
+    r = client.post("/api/v1/acquire/autologin", json=body)
+    assert r.status_code == 200 and r.json()["auth_host"] == "auth.example.edu.cn"
+    bad = client.post("/api/v1/acquire/autologin", json={"auth_host": "http://x"})
+    assert bad.status_code == 400 or bad.status_code == 422
+    r = client.post("/api/v1/acquire/autologin", json={"unknown": 1})
+    assert r.status_code == 422
+
+
+def test_autologin_rest_has_no_credential_endpoint(app: FastAPI, client: TestClient) -> None:
+    paths = [getattr(r, "path", "") for r in app.routes]
+    assert not [p for p in paths if "credential" in p or "password" in p]
+    secrets.set_institution_credentials("fakeuser-zz9", "fake-pw-zz9")
+    text = client.get("/api/v1/acquire/autologin").text
+    text += client.get("/api/v1/acquire/status").text
+    assert "fakeuser-zz9" not in text and "fake-pw-zz9" not in text
+    st = client.get("/api/v1/acquire/autologin").json()
+    assert st["username_set"] is True and st["password_set"] is True
+    assert client.get("/api/v1/acquire/status").json()["autologin"]["state"] in (
+        "unconfigured",
+        "ready",
+        "last_failed",
+    )
+    for method in ("get", "post", "put", "delete"):
+        r = getattr(client, method)("/api/v1/acquire/autologin/credentials")
+        assert r.status_code in (404, 405)

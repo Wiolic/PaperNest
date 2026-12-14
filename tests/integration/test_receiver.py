@@ -22,6 +22,9 @@ from papernest.adapters.base import (
     DeliverOutcome,
     ExtDelivery,
     ExtReport,
+    LoginCredentials,
+    LoginDecision,
+    LoginSelectors,
     SessionInfo,
     SessionItem,
     SessionPause,
@@ -55,6 +58,22 @@ class FakeHandler:
         self.states: dict[str, str] = {DOI: "pending", "10.5555/rcv.2": "claimed"}
         self.paused: SessionPause | None = None
         self.claim_result = ClaimDecision(go=True)
+        self.begin_result = LoginDecision(go=True, sso_url="https://sso.example.test/x")
+        self.cred_result: LoginCredentials | None = LoginCredentials(
+            username="fakeuser-zz9",
+            password="fake-pw-zz9",
+            selectors=LoginSelectors(
+                username="",
+                password="",
+                submit="",
+                submit_mode="auto",
+                submit_texts=["登录"],
+                form_wait_ms=10000,
+                submit_settle_ms=15000,
+            ),
+            second_factor_markers=["x"],
+            error_markers=[],
+        )
         self.calls: list[tuple[str, Any]] = []
         self.fail = False
 
@@ -80,6 +99,17 @@ class FakeHandler:
     def deliver(self, doi: str, meta: ExtDelivery, data: bytes) -> DeliverOutcome:
         self.calls.append(("deliver", (doi, meta, data)))
         return DeliverOutcome(result="caught")
+
+    def login_begin(self, doi: str, host: str, landing: str) -> LoginDecision:
+        self.calls.append(("login_begin", (doi, host, landing)))
+        return self.begin_result
+
+    def login_credentials(self, doi: str, auth_host: str) -> LoginCredentials | None:
+        self.calls.append(("login_credentials", (doi, auth_host)))
+        return self.cred_result
+
+    def login_result(self, doi: str, outcome: str) -> None:
+        self.calls.append(("login_result", (doi, outcome)))
 
 
 class Rig:
@@ -579,3 +609,76 @@ def test_end_to_end_real_receiver_with_service_handler(
     assert res.caught == 1 and res.items[0].via == "extension" and res.extension_used
     with pytest.raises(httpx.TransportError):  # 任务结束，端口已关
         httpx.get(f"{base}/v1/session", headers=hdr, trust_env=False, timeout=10)
+
+
+# ---- 自动登录端点（规格 08c 第 4.2 节、第 8.2 节） ----
+
+LOGIN_PATHS = ("/v1/login/begin", "/v1/login/credentials", "/v1/login/result")
+LOGIN_BODIES: dict[str, dict[str, Any]] = {
+    "/v1/login/begin": {"doi": DOI, "host": "pubs.example.test", "landing": "https://x.test/a"},
+    "/v1/login/credentials": {"doi": DOI, "auth_host": "auth.example.edu.cn"},
+    "/v1/login/result": {"doi": DOI, "outcome": "ok"},
+}
+
+
+@pytest.mark.parametrize("path", LOGIN_PATHS)
+def test_login_endpoints_run_the_32_checks(rig: Rig, path: str) -> None:
+    body = LOGIN_BODIES[path]
+    assert rig.post(path, body, Host="evil.example").status_code == 421
+    assert rig.post(path, body, Origin="https://evil.example").status_code == 403
+    assert rig.post(path, body, Authorization="Bearer wrong").status_code == 401
+    assert rig.post(path, body, Authorization=None).status_code == 401
+    assert rig.get(path).status_code == 405
+    assert rig.post(path, {**body, "doi": "10.5555/other"}).status_code == 409
+    assert rig.post(path, {**body, "extra": 1}).status_code == 400
+    assert rig.handler.calls == []
+
+
+def test_login_begin_responses(rig: Rig) -> None:
+    path = "/v1/login/begin"
+    assert rig.post(path, LOGIN_BODIES[path]).json() == {
+        "go": True,
+        "sso_url": "https://sso.example.test/x",
+    }
+    rig.handler.begin_result = LoginDecision(go=False, wait=True, retry_after_s=30)
+    assert rig.post(path, LOGIN_BODIES[path]).json() == {
+        "go": False,
+        "wait": True,
+        "retry_after_s": 30,
+    }
+    rig.handler.begin_result = LoginDecision(go=False, stop="login_failed")
+    assert rig.post(path, LOGIN_BODIES[path]).json() == {"go": False, "stop": "login_failed"}
+
+
+def test_login_credentials_no_store_and_409_without_reason(rig: Rig) -> None:
+    path = "/v1/login/credentials"
+    resp = rig.post(path, LOGIN_BODIES[path])
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-store"
+    body = resp.json()
+    assert body["username"] == "fakeuser-zz9" and body["password"] == "fake-pw-zz9"
+    assert body["selectors"]["submit_mode"] == "auto" and body["selectors"]["form_wait_ms"] == 10000
+    assert body["second_factor_markers"] == ["x"] and body["error_markers"] == []
+    rig.handler.cred_result = None
+    resp = rig.post(path, LOGIN_BODIES[path])
+    assert resp.status_code == 409 and err(resp) == "not_in_session"
+    assert resp.headers["Cache-Control"] == "no-store"
+    assert "fakeuser" not in resp.text
+
+
+def test_login_credentials_auth_host_passed_verbatim(rig: Rig) -> None:
+    path = "/v1/login/credentials"
+    rig.post(path, {"doi": DOI, "auth_host": "Auth.Example.EDU.cn"})
+    assert rig.handler.calls[-1] == ("login_credentials", (DOI, "Auth.Example.EDU.cn"))
+
+
+def test_other_endpoints_have_no_cache_control(rig: Rig) -> None:
+    assert "Cache-Control" not in rig.get("/v1/session").headers
+
+
+def test_login_result_validation(rig: Rig) -> None:
+    path = "/v1/login/result"
+    for bad in ({"doi": DOI, "outcome": "weird"}, {"doi": DOI}, {"doi": DOI, "outcome": 1}):
+        assert rig.post(path, bad).status_code == 400
+    ok = rig.post(path, {"doi": DOI, "outcome": "failed", "detail": "pw=secret-xyz"})
+    assert ok.json() == {"ok": True}
+    assert rig.handler.calls == [("login_result", (DOI, "failed"))]  # detail 不传给处理器

@@ -51,7 +51,15 @@ _ROUTES: dict[str, str] = {
     "/v1/claim": "POST",
     "/v1/report": "POST",
     "/v1/pdf": "POST",
+    "/v1/login/begin": "POST",
+    "/v1/login/credentials": "POST",
+    "/v1/login/result": "POST",
 }
+_NO_STORE_PATHS = frozenset({"/v1/login/credentials"})  # 响应里有学校账号密码（规格 08c 4.2）
+_LOGIN_OUTCOMES = frozenset(
+    {"ok", "failed", "second_factor", "captcha", "timeout", "no_permission"}
+)
+_LANDING_MAX = 2048
 _PDF_METHODS = frozenset({"meta", "template"})
 _HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
 
@@ -127,6 +135,8 @@ class _Request(BaseHTTPRequestHandler):
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            if urlsplit(self.path).path in _NO_STORE_PATHS:
+                self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Connection", "close")
             self.end_headers()
@@ -195,6 +205,12 @@ class _Request(BaseHTTPRequestHandler):
                 self._send(200, self._claim(handler))
             elif path == "/v1/report":
                 self._send(200, self._report(handler))
+            elif path == "/v1/login/begin":
+                self._send(200, self._login_begin(handler))
+            elif path == "/v1/login/credentials":
+                self._send(200, self._login_credentials(handler))
+            elif path == "/v1/login/result":
+                self._send(200, self._login_result(handler))
             else:
                 self._send(200, self._pdf(handler))
         except _Reject as r:
@@ -279,6 +295,62 @@ class _Request(BaseHTTPRequestHandler):
             raise _Reject(400, "bad_request") from None
         doi = self._in_session(handler, doi_raw, "pending", "claimed")
         handler.report(doi, rep)
+        return {"ok": True}
+
+    def _in_session_any(self, handler: ExtensionHandler, doi: object) -> str:
+        """登录三端点：DOI 须在清单内；状态由处理器按登录闸门自己判断。"""
+        return self._in_session(handler, doi, "pending", "claimed", "caught", "done")
+
+    def _login_begin(self, handler: ExtensionHandler) -> dict[str, Any]:
+        doc = self._json_body()
+        if set(doc) != {"doi", "host", "landing"}:
+            raise _Reject(400, "bad_request")
+        host = _clean_host(doc["host"])
+        landing = doc["landing"]
+        if not isinstance(landing, str) or not landing or len(landing) > _LANDING_MAX:
+            raise _Reject(400, "bad_request")
+        doi = self._in_session_any(handler, doc["doi"])
+        dec = handler.login_begin(doi, host, landing)
+        if dec.go and dec.sso_url:
+            return {"go": True, "sso_url": dec.sso_url}
+        if dec.wait:
+            out: dict[str, Any] = {"go": False, "wait": True}
+            if dec.retry_after_s:
+                out["retry_after_s"] = dec.retry_after_s
+            return out
+        return {"go": False, "stop": dec.stop or "login_required"}
+
+    def _login_credentials(self, handler: ExtensionHandler) -> dict[str, Any]:
+        doc = self._json_body()
+        if set(doc) != {"doi", "auth_host"}:
+            raise _Reject(400, "bad_request")
+        auth_host = doc["auth_host"]
+        # 不转小写：与用户配置逐字相等才下发（规格 08c 4.3 第 5 条）
+        if not isinstance(auth_host, str) or not auth_host or len(auth_host) > 253:
+            raise _Reject(400, "bad_request")
+        doi = self._in_session_any(handler, doc["doi"])
+        cred = handler.login_credentials(doi, auth_host)
+        if cred is None:
+            raise _Reject(409, "not_in_session")  # 不说明哪一条前提不满足
+        return {
+            "username": cred.username,
+            "password": cred.password,
+            "selectors": cred.selectors.model_dump(mode="json"),
+            "second_factor_markers": cred.second_factor_markers,
+            "error_markers": cred.error_markers,
+        }
+
+    def _login_result(self, handler: ExtensionHandler) -> dict[str, Any]:
+        doc = self._json_body()
+        if not {"doi", "outcome"} <= set(doc) or not set(doc) <= {"doi", "outcome", "detail"}:
+            raise _Reject(400, "bad_request")
+        outcome = doc["outcome"]
+        if not isinstance(outcome, str) or outcome not in _LOGIN_OUTCOMES:
+            raise _Reject(400, "bad_request")
+        if "detail" in doc and not isinstance(doc["detail"], str):
+            raise _Reject(400, "bad_request")  # detail 收下但不使用，免得误带的内容进日志
+        doi = self._in_session_any(handler, doc["doi"])
+        handler.login_result(doi, outcome)  # type: ignore[arg-type]
         return {"ok": True}
 
     def _pdf(self, handler: ExtensionHandler) -> dict[str, Any]:
