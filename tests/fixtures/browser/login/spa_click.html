@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>示例大学统一身份认证</title></head>
+<body>
+<div id="app">
+  <div class="login-box">
+    <div class="left-pane">
+      <form class="el-form login-form" autocomplete="on">
+        <div class="el-form-item">
+          <input type="text" name="username" placeholder="用户名（本人学工号）">
+          <div class="el-form-item__error">用户名不能为空</div>
+        </div>
+        <div class="el-form-item">
+          <input type="password" name="password" id="login-password" oncut="return false" oncopy="return false">
+          <div class="el-form-item__error">密码不能为空</div>
+        </div>
+      </form>
+      <button type="button" class="el-button content_submit submitBtnColor el-button--primary"><span>登录</span></button>
+    </div>
+    <div class="right-pane">
+      <div class="qr-title">微信扫码登录</div>
+      <div class="qr-expired">二维码已失效</div>
+      <button type="button" class="refresh-btn">刷新二维码</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

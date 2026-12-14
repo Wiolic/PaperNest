@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>示例大学统一身份认证</title></head>
+<body>
+<!-- 页面加载 500 ms 后才由脚本插入表单（单页应用的渲染延迟）。data-delay-ms 供 Node 里的 DOM 替身模拟同一件事。 -->
+<div id="app">
+  <template id="late" data-delay-ms="500">
+    <form class="login-form">
+      <input type="text" name="username">
+      <input type="password" name="password">
+    </form>
+    <button type="button" class="content_submit">登录</button>
+  </template>
+</div>
+<script>
+  setTimeout(function () {
+    var t = document.getElementById("late");
+    t.replaceWith(t.content);
+  }, 500);
+</script>
+</body>
+</html>
