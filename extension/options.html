@@ -8,7 +8,7 @@
     label { display: block; margin-top: 14px; font-weight: 600; }
     input[type="text"], input[type="password"], select { width: 100%; padding: 6px; box-sizing: border-box; }
     button { margin: 14px 8px 0 0; padding: 6px 14px; }
-    #status { margin-top: 16px; padding: 8px; background: #f2f4f7; border-radius: 4px; min-height: 1.6em; }
+    #status, #authstatus { margin-top: 16px; padding: 8px; background: #f2f4f7; border-radius: 4px; min-height: 1.6em; }
     small { color: #666; }
   </style>
 </head>
@@ -31,6 +31,15 @@
     <button id="more">也在其他出版商网站工作</button>
   </div>
   <div id="status" role="status"></div>
+
+  <h2>自动登录学校账号</h2>
+  <p><small>协助下载遇到要登录的出版商页面时，扩展可在学校统一认证页代你登录。账号密码在 PaperNest 设置 → 浏览器扩展里填写，保存在系统凭据库，<b>扩展不保存、这里没有账号密码输入框</b>。这里只需要授权扩展在学校认证页上工作。</small></p>
+  <label for="authhost">学校认证主机</label>
+  <input id="authhost" type="text" placeholder="例如 auth.example.edu.cn（只填主机名，与 PaperNest 设置里一致）" autocomplete="off">
+  <div>
+    <button id="grant">授权该网站</button>
+  </div>
+  <div id="authstatus" role="status"></div>
   <script type="module" src="options.js"></script>
 </body>
 </html>

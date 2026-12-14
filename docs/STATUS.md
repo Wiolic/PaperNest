@@ -60,6 +60,7 @@
 - **10e 收尾 + 10d、10f 规格**（2026-12-14，架构档）：清理验收副本（见「阶段 10e 第 4 段 ★ 验收」末尾）；全量测试 unit 2294 过 1 跳、integration 471、gui 400 全过，ruff、pyright 0 错；10e 改动按建议分 9 次提交；写 `docs/specs/08c-autologin.md`（10d）与 `docs/specs/10f-word-adopt.md`（10f），PLAN、ARCHITECTURE、DATA_MODEL、08b、10 已同步。见「10d、10f 规格」。
 - **10d 第 0 段摸底**（2026-12-14，架构档，用户在场）：用户在 Edge（挂 EasyConnect，FlClash TUN 全局下出版商流量不走学校 VPN，所以仍要机构登录）里操作，架构档只截屏看地址、Elements 与请求网址。Wiley、ACS、Nature、Science 四家都能带 entityID 直达学校认证页；学校认证页是单页应用、登录按钮在表单外，`requestSubmit` 无效。按用户要求改为更通用的做法：SSO 入口**按平台**（atypon / shibboleth_sp / springer_nature）配模板，提交方式默认 `auto`（自动找唯一"登录"按钮）。规格 08c 第 1、2、3、5.3、5.4、5.6、8、9 节已改，新增第 11 节摸底结果与脱敏样例清单。见「10d 第 0 段摸底」。
 - **10d 第 1 段**（2026-12-14，执行档）：软件侧自动登录——`AutologinCfg`、凭据两键、`autologin.json`、`services/autologin.py` 与三入口、SSO 平台规则与拼接、`acquire_assist` 的 `LoginGate` 与三个 `/v1/login/*` 端点；见"阶段 10d 第 1 段"。
+- **10d 第 2 段**（2026-12-14，执行档，分支 `worktree-agent-a102abcd1ad60d3d0`）：扩展侧自动登录——`lib/autologin.js` 编排、`lib/login_inject.js` 两个注入函数、选项页授权认证主机、静态扫描改写、认证页样例 11 个；`node --test extension/test` 169 过。接收端（第 1 段）并行实现，未联调；见「阶段 10d 第 2 段」。
 - **下一步**：10d 第 1、2 段（Sonnet，可并行）与 10f 第 1 段（纯算法，可并行）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
@@ -836,6 +837,40 @@
 5. `login/begin`、`credentials`、`result` 的 DOI 状态检查放宽到任意清单内状态，是否 pending 由处理器判断（begin 非 pending → `login_required`）。
 6. `acquire autologin set` 里数组类字段（`--submit-text` 等）是整体替换，不是追加。
 7. 登录 `ok` 后若 begin 的篇目不属 owner 不会改状态；`wait` 的篇目由扩展在 `state=done` 后重载（扩展侧负责）。
+### 阶段 10d 第 2 段（扩展侧，执行档，2026-12-14）
+
+**完成**（按规格 08c 第 5、8.1 节；只改 `extension/`、`tests/fixtures/browser/login/`、本文件，未碰 Python）：
+
+- `extension/lib/autologin.js`：`createAutologin(ctx)` 登录编排（begin go/wait/stop、途经任意主机不动作、认证页只读检查 → 取凭据 → 填写提交、回出版商 `result ok` 再交回 8b 的 `process`、验证码/二次验证停手并等用户、提交后再见表单判 `failed`、`settle` 闹钟判原地失败、`login`/`lchal`/`lwait` 闹钟、标签页被关告知接收端）；纯函数 `ssoUrlAllowed`、`isAuthPage`。`chrome.*` 经 `deps.chrome`（只给 `tabs`、`scripting`）注入，`background.js` 只装配并把 `documentId` 传给 `onCompleted`。
+- `extension/lib/login_inject.js`：`inspectLoginPage`（每 250 ms 轮询至多 `formWaitMs`，四个布尔，图形验证码按结构判）、`fillAndSubmit`（原生 setter + `input`/`change`；auto/form/click；auto 向上至多 3 层找唯一文字匹配的按钮；先选好再填，选不出就什么都不填；返回值不含字段值），两者自包含；另有不注入的 `parseCredentialsResponse`（凭据响应解析，账号密码以 `secret` 数组返回，字段缺失用规格 2.1 默认值）与 `BASE_LOGIN_CFG`。
+- `protocol.js`：`parseSession` 增 `autologin`（缺失或格式不对 = null，退回 8b）、`parseLoginBegin`、`buildLoginBegin`、`buildLoginResult`、`normalizeAuthHost`。
+- 选项页：认证主机输入 + "授权该网站"（`permissions.request`，成功后存 `storage.local.authHost`）+ 已授权/未授权状态；没有账号密码框。manifest 未改（`optional_host_permissions` 本来就有）。
+- 测试：`autologin.test.js`（43 项，编排全路径与各失败分支、凭据明文搜遍所有替身记录）、`login_inject.test.js`（34 项，经 `test/dom_stub.js` 极简 DOM 替身读 `tests/fixtures/browser/login/*.html` 全部 11 个样例，含 500 ms 晚渲染）、`static.test.js` 改写为第 5.6 节各行并读共享样例 `sso_cases.json` 的 `allowed`。`node --test extension/test` 全过：169 项（旧 82 项照过）。
+- `extension/README.md` 加"自动登录学校账号"一节与修订后的"不做的事"。认证页样例（虚构示例大学，主机 `auth.example.edu.cn`）由我直接写，没派 Haiku（样例与 DOM 替身的格式要对着改，一人更快）。
+
+**对协议的理解（接收端实现者请核对）**：
+
+- `/v1/session` 的 `autologin`：`{auth_host, login_wait_s, state, submit_settle_s, form_wait_s}`；缺 `submit_settle_s`/`form_wait_s` 用 15/10。扩展还会读可选的 `second_factor_markers`、`error_markers`（见下"待决 1"）。
+- `/v1/login/credentials` 响应：`{username, password, selectors: {username, password, submit, submit_mode, submit_texts, form_wait_ms, submit_settle_ms}, second_factor_markers, error_markers}`；非 200 一律当"不给"，不重试、不报失败，靠总超时收场。
+- `login/begin` 的 `stop` 按规格处理：`already_logged_in` 报 `no_access`，其余报 `login_required`（扩展自己 `report`）。`login/result` 的 `failed`/`timeout`/`no_permission` 之后扩展**不再**补 `report`（规格写"接收端整批暂停"；若补报会覆盖 `login_failed` 暂停原因）。
+- `login/result` 在这些时刻发：回到出版商主机 → `ok`；见验证码 → `captcha`；见二次验证 → `second_factor`；提交后仍见表单 → `failed`（detail `提交后仍停在登录表单` 或 `认证页提示账号或密码错误`）；找不到表单/按钮 → `failed`（detail `no_form`/`no_fields`/`no_submit`）；总等待或验证码等待超时、入口地址未通过 `ssoUrlAllowed`、标签页被关、凭据响应格式不对 → `timeout`；没有认证主机权限 → `no_permission`。
+
+**踩坑**：
+
+- worktree 起点不是 `56c025b`（缺规格 08c 与 `sso_cases.json`），先 `git reset --hard 56c025b`（本分支当时无自己的提交）。
+- 规格 5.6 要求 `password` 只在 `login_inject.js`，而 `autologin.js` 必须处理凭据响应：把响应解析放进 `login_inject.js`（`parseCredentialsResponse`，不注入），`autologin.js` 只见 `creds.secret` 数组，静态扫描断言它只在 `executeScript` 的 `args` 一行出现。
+- 旧静态扫描里 `\bform\b` 一条（"不碰表单"）与 `submit_mode: "form"` 冲突，删了；`password`、`input[`、`.value =`、`requestSubmit`、`dispatchEvent`、`.click(` 仍限制在 `login_inject.js`。
+- DOM 替身只支持复合简单选择器（无后代组合子）与 `<template data-delay-ms>` 模拟晚渲染；`late_render.html` 里另有真实脚本给浏览器用。
+
+**留给 ★ 验收**（Node 里测不了的）：真实 Vue/Element UI 页上原生 setter 是否真的触发双向绑定；`submit_mode=form` 在单页应用上 `requestSubmit` 是否真无效（替身只验证调用了它、没点击）；`webNavigation.onCompleted` 在认证主机上是否带 `documentId`、是否需要认证主机主机权限才触发；"回到出版商主机即算登录成功"在 Nature 的 `secure.nature.com` 中转页、ACS 的 `Shibboleth.sso` 上是否会被中转页误判；Edge 的 `chrome.alarms` 30 秒下限对 `lwait` 轮询的体感。
+
+**待架构档决定**：
+
+1. **标记应随会话下发**：规格里 `second_factor_markers`、`error_markers` 只在 `login/credentials` 响应里，而"看到二次验证不请求凭据"（规格 5.6 第二行）要求先检查再取。我的做法：认证页检查先用空标记（只能判 `captcha` 与 `hasForm`），取到凭据后、填写前用响应里的标记**再查一次**（`secondFactor` 则不填，但此时那次凭据下发已计入 `attempts`）。建议接收端在 `/v1/session.autologin` 里也带这两组标记（非秘密）；扩展已兼容——会话带了就只查一次且先于取凭据。
+2. **`lwait` 轮询间隔取 30 秒**（MV3 闹钟下限）：另一篇正在登录时，等待的篇目最多晚 30 秒才重载。可否由接收端在 `wait` 响应里给 `retry_after_s`？目前不给也能用。
+3. **"回到出版商主机"的判据**：规格 5.3 第 4 步只说"回到某出版商规则的主机并 `onCompleted`"。ACS 的 `Shibboleth.sso/Login` 与 Nature 的 `secure.nature.com` 都在规则主机内，若它们作为独立文档完成加载，会被当成"已回到出版商"提前判 `ok`、再以 `no_access`/`no_pdf_link` 收场。保守做法没加额外条件（加了容易漏判）；验收时看日志（`登录回到出版商 … host=…`）确认，必要时在规格里补"落地页路径或 DOI 匹配才算回到"。
+4. **`login/result` 不补 `report`**：见上。若接收端希望每篇都有一条 `report` 结论，请在 `login/result` 的 `failed`/`timeout` 处理里自己把该篇记成 `login_required`。
+
 
 ### 阶段 10 第 5 段（架构档本机 Word 自验，2026-12-10）
 
