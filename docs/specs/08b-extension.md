@@ -182,6 +182,7 @@ class PdfReceiver(Protocol):
 - 之后该标签页再次 `onCompleted` 且判为非 `challenge`（用户完成了）→ 解除全局暂停，继续 5.3。
 - `challenge_wait_s` 内未完成 → `report(challenge)`；接收端整批暂停，扩展收到 `paused` 后停止一切自动动作，通知"已暂停，处理后请重新运行 acquire assist"。
 - 落地页被重定向到登录页（规则 `login_markers` 命中，或主机是学校统一认证）→ `report(login_required)`，同样整批暂停。扩展**不在登录页上做任何事**。
+- **阶段 10d 修订**（`specs/08c-autologin.md`）：用户配置了自动登录时，判为要登录或无权访问的落地页改走机构登录流程——标签页导到接收端拼好的出版商机构登录地址，只在用户配置的学校认证主机上填账号密码并 `requestSubmit`；验证码与二次验证照旧停手、交给用户，完成后自动续。未配置自动登录时本节照旧。
 
 ### 5.6 选项页
 
@@ -219,6 +220,8 @@ class PdfReceiver(Protocol):
 | 不在会话外工作 | 单测：无会话 / DOI 不在清单 / 非 `pending` 时编排函数不产生任何动作 |
 | 不绕过节奏与限额 | 单测：未拿到 `go` 不 fetch；`stop` 后不再 claim；集成测试：注入时钟下两次 `go` 间隔 ≥ `min_interval_seconds` |
 | 接收端不对外 | Python 测试：绑定地址恒为 `127.0.0.1`；`Origin: https://evil.example` 403；无令牌 401；错 Host 421 |
+
+**阶段 10d 修订**：上表"不碰密码与表单""不自己打开或跳转页面"两行，在机构登录流程里按 `specs/08c-autologin.md` 第 5.6 节放宽（只在学校认证主机上填写、只导到接收端下发并校验过的地址）；"不过验证码"一行不变。
 
 若某出版商只能靠上述手段才能取到 PDF，就不支持它，回到用户手动点下载（13.2 照常接住）。
 

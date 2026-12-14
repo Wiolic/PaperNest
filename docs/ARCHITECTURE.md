@@ -87,7 +87,7 @@ papernest/                      仓库根
 | `llm` | OpenAI 兼容协议客户端。两个档位：`extract`（便宜，做结构化抽取）与 `summarize`（强，写给人看的内容与判断），模型名来自库配置。统一提供：超时、指数退避重试、并发上限、用量记录；`complete_json(tier, system, user, schema)` 用 pydantic 模型校验返回，校验失败带着错误信息重试一次，仍失败抛 `LLMOutputError`。 |
 | `crossref` `openalex` `unpaywall` | 基于共享的 `http` 模块（httpx、礼貌限速、磁盘缓存到 `.papernest/cache/`）。联系邮箱从配置读，默认不带。 |
 | `pdf_text` | PDF 文本抽取（pypdfium2）与 docx 文本抽取。返回文本 + 是否疑似扫描件。 |
-| `secrets` | 通过 `keyring` 读写系统凭据库。环境变量 `PAPERNEST_LLM_API_KEY` 优先。任何地方都不把密钥写入库目录、日志或任务记录。 |
+| `secrets` | 通过 `keyring` 读写系统凭据库。环境变量 `PAPERNEST_LLM_API_KEY` 优先。任何地方都不把密钥写入库目录、日志或任务记录。阶段 10d 起另存学校账号密码（`institution_username`、`institution_password`），只写不读，唯一读出明文的路径是扩展接收端在自动登录时下发给已配对扩展（`specs/08c-autologin.md` 第 4.3 节）。 |
 | `browser` | **实验性，默认关**（阶段 8 验收：对 Cloudflare 站点无效）。纯函数（规则、人机验证检测、`citation_pdf_url` 抽取）供 8b 共用。Playwright 驱动系统自带 Edge（`channel="msedge"`，有界面，持久化用户目录在 `.papernest/browser/profile`）。只提供"打开登录窗口"与"按 DOI 取回一篇 PDF"两件事；后者可读页面声明的 PDF 地址、按包内出版商规则点击下载按钮（阶段 8 用户裁定允许），遇人机验证或登录失效交还用户。不做任何伪装或绕过（无 stealth、不改 UA/指纹、不解验证码、不碰密码），细则见 `specs/08-discovery.md` 第 7 节。 |
 | `receiver` | 阶段 8b：浏览器扩展的本机接收端（标准库 HTTP 服务，只绑 `127.0.0.1`，只在 `acquire assist` 运行期间监听）。校验 Host、扩展 Origin、配对令牌，只收 PDF 且有大小上限；清单、闸门、入库判断由服务层以处理器对象注入。细则见 `specs/08b-extension.md` 第 3 节。 |
 | `web` | 阶段 10b：按网址抓取网页或 PDF（共享 `http` 客户端，不进缓存，不执行脚本、不带 cookie）。只允许 http/https，拒绝解析到本机与内网的地址（含重定向目标），有大小与重定向上限。细则见 `specs/10b-web-ingest.md` 第 2 节。 |
@@ -157,6 +157,7 @@ papernest/                      仓库根
 - 与 REST API 是两个端口：REST 给脚本，接收端只给 PaperNest 扩展，端口 `[acquire] extension_port`，只在 assist 任务期间监听。
 - 认证用配对令牌（系统凭据库 `extension_token`，由 CLI `acquire extension pair` 在终端显示一次，或由界面设置页经 `POST /api/v1/acquire/extension/pair/apply` 生成、在对话框里显示一次——阶段 9 定，见 `specs/09-frontend.md` 第 7 节；这是唯一含令牌的 REST 响应，MCP 仍拿不到），另校验 `Host` 与 `chrome-extension://` Origin；不设 CORS 头。
 - 协议见 `specs/08b-extension.md` 第 3.3 节，版本前缀 `/v1`。
+- 阶段 10d：协议加 `/v1/login/begin|credentials|result` 三个端点（仍是 `v1`，纯增量）。`credentials` 是全仓库唯一把学校密码交出进程的地方，六个前提缺一不可（`specs/08c-autologin.md` 第 4.3 节）；响应 `Cache-Control: no-store`，不进任何日志。自动登录设置属于用户而不属于库，存用户级配置 `[autologin]`，REST 与 MCP 只能看状态、不能写入或读出账号密码。
 
 ### 桌面界面（阶段 10c）
 

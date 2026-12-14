@@ -110,7 +110,7 @@ cite_position = "before_punct"               # 自动建议写入时引用放在
 csl_dir = ""                                 # 用户自定义 CSL 样式文件夹，空 = 不用
 ```
 
-API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。阶段 8b 的扩展配对令牌同样只在凭据库（键名 `extension_token`）。
+API 密钥不在此文件中，存系统凭据库（服务名 `papernest`，键名 `llm_api_key`）。阶段 8b 的扩展配对令牌同样只在凭据库（键名 `extension_token`）。阶段 10d 的学校账号密码也只在凭据库（键名 `institution_username`、`institution_password`）；自动登录的非秘密设置（认证主机、IdP entityID、选择器）属于用户，存**用户级配置** `[autologin]`，不进本文件，见 `specs/08c-autologin.md` 第 2 节。出版商规则（随包发布）新增字段 `sso_url_template`、`sso_calibrated`。
 
 ## 3. 笔记文件
 
