@@ -66,6 +66,7 @@
 - **10d 第 4 段 ★ 验收通过**（2026-12-15，架构档，用户在场，真实库副本 `D:\Dev\papernest-accept10d`）：6 篇 ACS/Wiley 订阅文献由扩展自动登录学校账号后取到并入库（用户未登录、未点下载），错误密码一轮只提交一次、整批暂停、横幅与提醒条出现；ACS、Wiley 置 `sso_calibrated: true`；验收中修了 6 处（规格 08c 第 12 节）；第 3 段待决 3 条裁决。**阶段 10d 完成**（系统通知未弹出、Nature/Science 未验，见下）。见「阶段 10d 第 4 段 ★ 验收」。
 - **计划调整**（2026-12-14/15，用户定）：扩展随安装包一起装（PLAN 阶段 11）；新增 10g"Word 里选中文字直接引文献"（PLAN，规格未写）。
 - **10g 规格**（2026-12-15，架构档）：写 `docs/specs/10g-word-selection-cite.md`，PLAN、ARCHITECTURE、DATA_MODEL 已同步。用户要求不讨论、直接交执行档，四项入口裁定由架构档按保守做法定（可推翻），见「10g 规格」。执行档第 1 段在独立 worktree 进行（同一时间另有会话在主目录做 10f 第 1 段）。
+- **10g 第 1 段**（2026-12-15，执行档，分支 `worktree-agent-a9e42c5696b986afd`）：服务与端口——`SelectionInfo.text/single_paragraph`、`DocPort.sentence_at_caret/activate`（COM 与 FakeDoc）、`sentence_insert.py` 公用句末插入、`selcite.py`（读目标、`word_cite_selection` 任务、写到句末）、写作页"最近"兼容；三入口与界面未做。见"阶段 10g 第 1 段"。
 - **下一步**：10f 第 1 段（另一会话在做）；10g 第 1 段（服务与端口，执行档，worktree 分支）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
@@ -160,6 +161,33 @@
 - 附带发现（不做进软件）：若让出版商流量走学校 VPN，可能按 IP 直接认机构、无需登录；但用户 FlClash 必须 TUN + 全局，Windows 版无法让指定地址绕过，故不采用。
 
 **待用户决定**：无。
+
+### 阶段 10g 第 1 段（执行档，2026-12-15，分支 `worktree-agent-a9e42c5696b986afd`）
+
+**完成**（规格 10g 第 3、4、7 节服务与端口部分；worktree 从 main 的 7d5db34 起）：
+- 端口：`SelectionInfo` 加 `text`、`single_paragraph`；`DocPort` 加 `sentence_at_caret()`、`activate()`。COM 把 `_para_text` 里"控件占位"逻辑抽成 `_marked_text(range)`，选区与光标句共用；`single_paragraph` 比较选区首字符与末字符（末端排他，退一格）所在段。`FakeDoc` 同步，另有测试开关 `multi_paragraph_selection`、`caret_sentence_override`、计数 `activations`。
+- `services/word/sentence_insert.py`：`insert_at_sentence_end`、`adjacent_control`，由 `autocite.py` 抽出；自动建议改调它，既有 22 项 autocite 测试未改即通过。返回值由 bool 改为"新 cite_id 或 None"（真假含义不变，供 selcite 取渲染文字）。
+- `autocite.py`：逐段判断抽成 `classify_paragraphs`（标题、表格、参考文献部分、参考文献表、过短、正文），`body_paragraphs` 改为它的包装，跳过计数不变；参考文献表区间抽成 `bib_ranges_of`。
+- `services/word/selcite.py`：`SelCiteParams/Target/Result/ApplyResult`、`read_selection_target`、`run_cite_selection`（JobKind `word_cite_selection`，已入 `job_kinds`）、`apply_cite_selection`。
+- "最近"：`gui/writing_data.recent_cites` 取 `cite` 与 `word_cite_selection` 两种按创建时间混排，后者标"Word 选中 · "；`load_cite_job` 把 `SelCiteResult` 展开成单论点 `CiteResult`，卡片可直接打开。`gui/text.py` 补任务种类中文名。
+- 测试：`tests/unit/test_word_selcite.py` 26 项（读目标 11 种情形、run 5、apply 8、最近 1）；`test_word_fake.py`、`test_word_com.py` 补端口与 COM 替身测试。
+
+**踩的坑**：
+- worktree 起初在 d93e67e，不是任务说的 7d5db34，先快进合并再做。
+- 同一句话在段里出现不止一次时，`make_anchor` 对第二处可能给出带前文的"唯一"锚点，而 `locate_claim` 只会命中第一处，容易插错位置；读目标时加了保守判断：命中文字在段内出现不止一次就不给锚点（退回光标处）。
+- 空的撤销记录：锚点在 apply 前一刻才消失时，会留下一条空的"PaperNest：插入引用"撤销记录（端口层不能事先知道）；无害，未处理。
+
+**待架构档决定**：
+1. `SelCiteParams` 我加了 `confirm: bool = False`（规格 4 节的字段表没有）：规格 4.2 要求 `max_candidates > 190` 时报 `confirmation_required`，没有确认标志就永远无法放行。第 2 段三入口按 `confirm` 透传。
+2. `apply_cite_selection` 的"文档 key 不符"只在按文档名子串解析到别的文档时触发；文档已关闭时 `resolve_document` 报 `not_found`（"找不到文档"），没有改写成 `invalid_argument`。是否统一提示，请架构档定。
+3. 无锚点路径（`at_caret=True`）调 `insert_citation(merge_adjacent=True)`，与卡片原来的"插到光标处"一致；光标不在选区末尾时位置由 Word 当前光标决定。规格只说"插在光标处"，保守照做。
+4. 选区只含引用控件（`text` 去占位后为空）归入"选中的文字太短"；选区在控件内部（`in_control`）不单独处理。
+5. 标题/表格/参考文献的拒绝文案规格没写，我按类别各写了一句（`selcite._REJECT_KINDS`）。过短段落（< 40 字）不拒绝，与自动建议不同，因为规格只要求选区 ≥ 8 字。
+6. `writing_data.recent_cites` 合并两种记录时各取 `limit` 条再截断；"Word 选中"记录的标签用结果里的句子（任务失败时无结果，显示"（无正文）"）。
+
+**架构档裁决（2026-12-15）**：1–6 全部**照准**。另：同句在段内重复时不给锚点、退回光标处，**照准**（用户刚选中时光标就在选区末尾，位置仍对）；空撤销记录不处理。规格不改，第 2 段三入口按 `confirm` 透传（REST/MCP `confirm`，CLI `--yes`）。
+
+**下一步**：10g 第 2 段（三入口，规格第 5 节）；第 3 段界面；第 4 段 ★ 验收。合并本分支前先与主目录的 10f 会话协调（`services/word` 下 `__init__.py`、`headings.py`、`store.py` 可能同改；本分支只改了 `autocite.py`、`com.py`、`port.py`、`job_kinds.py` 与新增文件）。
 
 ### 10g 规格（架构档，2026-12-15）
 
