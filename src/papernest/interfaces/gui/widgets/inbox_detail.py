@@ -594,6 +594,7 @@ class AssistPanel(QFrame):
     """协助下载运行中的状态（规格 09 第 8.3 节）：扩展状态灯、暂停横幅、逐篇状态、进度。"""
 
     stop_requested = Signal()
+    open_settings = Signal()  # login_failed 暂停时的"打开设置"
     STATE_TEXT = {
         "waiting": "排队中",
         "opened": "已打开",
@@ -623,6 +624,13 @@ class AssistPanel(QFrame):
         lay.addLayout(head)
         self.paused = wrap_label("", theme.font(12.5), theme.DANGER)
         lay.addWidget(self.paused)
+        self.settings_btn = ActionButton("打开设置")
+        self.settings_btn.clicked.connect(self.open_settings)
+        self.settings_btn.setVisible(False)
+        srow = QHBoxLayout()
+        srow.addWidget(self.settings_btn)
+        srow.addStretch(1)
+        lay.addLayout(srow)
         self.items = wrap_label("", theme.font(12.5), theme.INK)
         lay.addWidget(self.items)
         self.progress = TextLine("", theme.font(12), theme.INK_2, height=20)
@@ -654,6 +662,9 @@ class AssistPanel(QFrame):
         paused = live.get("paused")
         self.paused.setText(str(paused.get("hint", "")) if isinstance(paused, dict) else "")
         self.paused.setVisible(bool(paused))
+        self.settings_btn.setVisible(
+            isinstance(paused, dict) and paused.get("reason") == "login_failed"
+        )
         lines = []
         caught = 0
         items = live.get("items") or []

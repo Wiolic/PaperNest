@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout
 from papernest.interfaces.gui import theme
 from papernest.interfaces.gui.dialogs.settings_dialogs import TokenDialog
 from papernest.interfaces.gui.pages.settings import SettingsPage, SettingsPanel
+from papernest.interfaces.gui.pages.settings_autologin import AutologinBlock
 from papernest.interfaces.gui.widgets.buttons import ActionButton
 from papernest.interfaces.gui.widgets.common import TextLine
 from papernest.interfaces.gui.widgets.settings import SettingsCard, StatusPill, note_label
@@ -72,6 +73,8 @@ class ExtensionPanel(SettingsPanel):
         prow.addStretch(1)
         pair.body_layout.addLayout(prow)
         body.addWidget(pair)
+        self.autologin = AutologinBlock(self)
+        body.addWidget(self.autologin)
         body.addStretch(1)
 
     def load(self) -> None:
@@ -79,6 +82,7 @@ class ExtensionPanel(SettingsPanel):
             return
         ctx = self.session.ctx
         self.run(lambda: ext.extension_status(ctx), self._show)
+        self.autologin.load()
 
     def _show(self, st: object) -> None:
         assert isinstance(st, ExtensionStatus)

@@ -22,7 +22,7 @@ FORBIDDEN_PATTERNS: tuple[tuple[str, str], ...] = (
     ("RichText（不可信文本一律 PlainText 或经 Markdown 转换）", r"\bRichText\b"),
 )
 
-SECRET_WORDS = re.compile(r"key|secret|token|password|密钥", re.I)
+SECRET_WORDS = re.compile(r"key|secret|token|password|密钥|institution_|username", re.I)
 
 
 def _sources() -> list[Path]:

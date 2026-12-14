@@ -76,6 +76,9 @@ class MainWindow(DottedBackground):
         library = self.pages["library"]
         assert isinstance(library, LibraryPage)
         library.navigate.connect(self.navigate_to)
+        inbox = self.pages["inbox"]
+        assert isinstance(inbox, InboxPage)
+        inbox.navigate.connect(self.navigate_to)
         library.open_review.connect(self.open_review_in_inbox)
         library.library_count.connect(
             lambda n: self.sidebar.brand.set_library(session.library_name, n)

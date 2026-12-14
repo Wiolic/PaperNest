@@ -333,9 +333,9 @@ def test_want_assist_goes_through_plan(qtbot, opened, monkeypatch: pytest.Monkey
     assert page.detail_stack.currentWidget() is page.want_panel
     plans: list[Any] = []
 
-    def confirm(plan: Any) -> tuple[bool, bool]:
+    def confirm(plan: Any) -> tuple[bool, bool, bool]:
         plans.append(plan)
-        return True, False
+        return True, False, True
 
     page.confirm_assist = confirm  # type: ignore[method-assign]
     submitted: list[tuple[str, dict[str, Any]]] = []
@@ -349,6 +349,7 @@ def test_want_assist_goes_through_plan(qtbot, opened, monkeypatch: pytest.Monkey
     kind, params = submitted[0]
     assert kind == "acquire_assist"
     assert params["wanted_ids"] == [keys["want"]] and params["extension"] is False
+    assert params["autologin"] is False  # 没用扩展就不会自动登录
 
 
 def test_want_live_panel_from_jobs(qtbot, opened) -> None:  # type: ignore[no-untyped-def]

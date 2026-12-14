@@ -134,6 +134,7 @@ class InboxPage(PaperDetailPage):
     title = "收件"
     side_heading = "收件"
     counts_changed = Signal(object)  # InboxCounts
+    navigate = Signal(str)  # 如暂停横幅的"打开设置"：settings/extension
     open_in_library = Signal(str)  # citekey
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -243,6 +244,9 @@ class InboxPage(PaperDetailPage):
         for p in self.panels.values():
             p.action.connect(self.act)
         self.want_panel.assist.stop_requested.connect(self.stop_assist)
+        self.want_panel.assist.open_settings.connect(
+            lambda: self.navigate.emit("settings/extension")
+        )
         self.corner = CornerTools(self.detail_host)  # 建在面板之后，盖在上面
         self.corner.close_requested.connect(self.close_detail)
         self.corner.pin_toggled.connect(self._pin_toggled)
@@ -866,10 +870,12 @@ class InboxPage(PaperDetailPage):
                 why = "；".join(plan.warnings + plan.skipped) or "没有可下载的条目"
                 self.notify(f"不能协助下载：{why}")
                 return
-            ok, use_ext = self.confirm_assist(plan)
+            ok, use_ext, use_login = self.confirm_assist(plan)
             if not ok:
                 return
-            payload = params.model_copy(update={"extension": use_ext}).model_dump(mode="json")
+            payload = params.model_copy(
+                update={"extension": use_ext, "autologin": use_ext and use_login}
+            ).model_dump(mode="json")
             run_in_thread(
                 lambda: session.runner.submit("acquire_assist", payload),
                 lambda _id: self.notify(f"已开始协助下载 {len(plan.items)} 篇，{JOB_TEXT}"),
@@ -878,8 +884,8 @@ class InboxPage(PaperDetailPage):
 
         self._work(lambda: plan_assist(ctx, params), planned)
 
-    def confirm_assist(self, plan: AssistPlan) -> tuple[bool, bool]:
-        """协助下载的预览与确认；返回 (确认, 使用扩展)。测试里替换。"""
+    def confirm_assist(self, plan: AssistPlan) -> tuple[bool, bool, bool]:
+        """协助下载的预览与确认；返回 (确认, 使用扩展, 自动登录学校账号)。测试里替换。"""
         ext = {
             "ready": "扩展已配对，将自动取 PDF。",
             "unpaired": "扩展未配对：需要你在每个页面上手动点下载（设置 → 浏览器扩展 可配对）。",
@@ -894,9 +900,27 @@ class InboxPage(PaperDetailPage):
             "（机构登录）。遇到人机验证或登录页时会暂停，请在该页面处理。",
             *plan.warnings,
         ]
+        login_note = {
+            "ready": "自动登录学校账号：已就绪，出版商要求机构登录时由扩展代你登录。",
+            "off": "自动登录学校账号：未启用（设置 → 浏览器扩展 可配置）。",
+            "incomplete": "自动登录学校账号：配置不完整（设置 → 浏览器扩展 补全）。",
+        }[plan.autologin]
+        notes.insert(1, login_note)
         box = QCheckBox("使用浏览器扩展")
         box.setChecked(plan.extension == "ready")
         box.setEnabled(plan.extension == "ready")
+        login_box = QCheckBox("自动登录学校账号")
+        login_ready = plan.extension == "ready" and plan.autologin == "ready"
+        login_box.setChecked(login_ready)
+        login_box.setEnabled(login_ready)
+        box.toggled.connect(lambda on: login_box.setEnabled(on and plan.autologin == "ready"))
+        extra = QWidget()
+        extra_lay = QVBoxLayout(extra)
+        extra_lay.setContentsMargins(0, 0, 0, 0)
+        extra_lay.setSpacing(6)
+        extra_lay.addWidget(box)
+        extra_lay.addWidget(login_box)
+        self.assist_login_box = login_box
         dlg = PlanDialog(
             "协助下载",
             f"在浏览器里打开 {len(plan.items)} 篇的落地页并接住下载的 PDF？",
@@ -904,10 +928,11 @@ class InboxPage(PaperDetailPage):
             len(plan.items),
             ok_text="开始",
             notes=notes,
-            extra=box,
+            extra=extra,
             parent=self,
         )
-        return dlg.exec() == PlanDialog.DialogCode.Accepted, box.isChecked()
+        accepted = dlg.exec() == PlanDialog.DialogCode.Accepted
+        return accepted, box.isChecked(), login_box.isChecked() and login_box.isEnabled()
 
     def _want_oa(self, row: InboxRow) -> None:
         if self.session is None:
