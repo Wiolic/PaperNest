@@ -58,7 +58,8 @@
 - **阶段 10e 第 0–3 段完成**（2026-12-13，架构档指挥执行子代理，用户在场）：库格式 v3 与 `note_basis`、`services.refparse`（含回归用例）、题录入库 `ingest_meta` 与 P12 简版笔记、拿到 PDF 按 DOI 挂回与手动附上、找 PDF、按全文重写审核、重生成升级标记、体检与导出、查新"只入题录 / 下载 PDF 入库"两条路与 RIS/BibTeX 导出、REST/CLI/MCP/桌面界面全套、使用说明新章。见「阶段 10e 第 0–3 段」。
 - **阶段 10e 第 4 段 ★ 验收通过**（2026-12-14，用户在场，真实库**副本** `D:\Dev\papernest-accept10e`）：裁决第 0–3 段待决 16 条与 5 个答复；规格第 12 节 8 步全过（导入 35 条 RIS、粘贴 DOI、查新只入题录、Word 引用、找 PDF 自动挂回并按全文重写、附上 PDF、体检、BibTeX 回导 EndNote）；验收中修了 14 处问题（见「阶段 10e 第 4 段 ★ 验收」）。**用户签字（2026-12-14），阶段 10e 完成**；改动尚未提交，见下一步。
 - **10e 收尾 + 10d、10f 规格**（2026-12-14，架构档）：清理验收副本（见「阶段 10e 第 4 段 ★ 验收」末尾）；全量测试 unit 2294 过 1 跳、integration 471、gui 400 全过，ruff、pyright 0 错；10e 改动按建议分 9 次提交；写 `docs/specs/08c-autologin.md`（10d）与 `docs/specs/10f-word-adopt.md`（10f），PLAN、ARCHITECTURE、DATA_MODEL、08b、10 已同步。见「10d、10f 规格」。
-- **下一步**：10d 第 0 段摸底（Opus，用户在场：用户自己走一遍 ACS、Wiley 的机构登录，架构档只看地址与页面结构），之后执行 10d 第 1、2 段（可并行）与 10f 第 1 段（纯算法，与 10d 不冲突，可并行）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
+- **10d 第 0 段摸底**（2026-12-14，架构档，用户在场）：用户在 Edge（挂 EasyConnect，FlClash TUN 全局下出版商流量不走学校 VPN，所以仍要机构登录）里操作，架构档只截屏看地址、Elements 与请求网址。Wiley、ACS、Nature、Science 四家都能带 entityID 直达学校认证页；学校认证页是单页应用、登录按钮在表单外，`requestSubmit` 无效。按用户要求改为更通用的做法：SSO 入口**按平台**（atypon / shibboleth_sp / springer_nature）配模板，提交方式默认 `auto`（自动找唯一"登录"按钮）。规格 08c 第 1、2、3、5.3、5.4、5.6、8、9 节已改，新增第 11 节摸底结果与脱敏样例清单。见「10d 第 0 段摸底」。
+- **下一步**：10d 第 1、2 段（Sonnet，可并行）与 10f 第 1 段（纯算法，可并行）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
 
@@ -99,6 +100,16 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 10d 第 0 段摸底（架构档，用户在场，2026-12-14）
+
+- 方式：用户在自己 Edge 里点，架构档用只读截屏看地址栏、Elements、Network 的**请求网址**（不看表单数据、cookie、响应体），没经手密码。应用内浏览器面板每页都被 Cloudflare 拦，弃用。
+- 结论全文在 `specs/08c-autologin.md` 第 11 节。要点：IdP entityID `https://idpfudan.fudan.edu.cn/idp/shibboleth`（CARSI）；Wiley、Science 用 Atypon `ssostart`；ACS 已迁 Silverchair，用 `Shibboleth.sso/Login?entityID=&target=`；Nature 用 `sp.nature.com/saml/login?idp=&targetUrl=`。四家均验证直达（Nature、Science 在学校会话仍在时测的，★ 验收时在无登录态下再确认）。
+- 认证页：Vue 单页应用，登录按钮 `type=button` 在表单外一层；页面常驻"微信扫码登录""二维码已失效"，空表单就显示"不能为空"校验——默认二次验证标记去掉"扫码""验证码"。错误密码提示文字未知（★ 验收第 4 步补）。
+- 规格修订（架构档裁定，用户要求"更通用"）：`sso_platforms.yaml` 按平台给模板、规则只标 `sso_platform`；`submit_mode` 默认 `auto`；加 `submit_texts`、`form_wait_seconds`、`submit_settle_seconds`、`{host}` 占位符；单页应用原地失败的判定；原生 setter 赋值。
+- 附带发现（不做进软件）：若让出版商流量走学校 VPN，可能按 IP 直接认机构、无需登录；但用户 FlClash 必须 TUN + 全局，Windows 版无法让指定地址绕过，故不采用。
+
+**待用户决定**：无。
 
 ### 10d、10f 规格（架构档，2026-12-14）
 

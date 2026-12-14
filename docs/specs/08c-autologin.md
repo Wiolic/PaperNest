@@ -18,11 +18,11 @@
 | 是否代填密码 | 用户定（2026-12-13，PLAN"机构下载的边界"修订）：可以。账号密码由用户本人在软件里输入，存系统凭据库，只写不读。 |
 | 在哪里填 | 只在用户配置的**学校认证主机**（https，精确主机名）上、只在本次 assist 跟踪的标签页里填。其他任何站点一律不填。 |
 | 怎么到登录页 | 用出版商的"直达机构登录"地址（WAYFless URL：出版商 SSO 入口 + 学校 IdP 的 entityID + 回跳地址），由**接收端**按出版商规则拼好下发，扩展只负责把跟踪的标签页导过去。不点页面上的"机构登录"按钮。 |
-| 怎么提交 | 填入账号密码框后调用所在表单的 `requestSubmit()`（会触发页面自己的提交处理，例如先加密密码）。不调用 `.click()`。若用户学校的认证页只能靠点击提交，第 0 段摸底时报告，架构档另定。 |
+| 怎么提交 | 设置 `submit_mode` 三选一：`auto`（默认，换学校不用配）先看表单里有没有提交按钮，有就 `requestSubmit()`，没有就在同时包住账号框与密码框的最小容器里找**唯一**一个可见、可用、文字为"登录"一类的按钮点一次（规则见第 5.4 节）；`form` = 只用 `requestSubmit()`；`click` = 只点 `submit_selector` 指定的唯一按钮。都会触发页面自己的提交处理（例如先加密密码）。缘由：第 0 段摸底（第 11 节）发现用户学校的认证页是单页应用，登录按钮 `type="button"` 且在 `<form>` 外，`requestSubmit()` 无效；用户要求方法尽量通用（架构档 2026-12-14 裁定）。 |
 | 验证码、二次验证 | 用户的学校认证页只需账号密码。页面上出现验证码、短信、扫码等第二道验证 → 不填或不再继续，通知用户在该页完成；用户完成后自动续下（不必重跑 assist）。不识别、不绕过任何人机验证。 |
 | 失败 | 账号密码被拒 → 本次会话**不再**自动提交（防止学校账号被锁），整批暂停 `login_failed`，通知并在设置页留"上次自动登录失败"提醒。 |
 | 节奏与限额 | 不变（08 第 6.5 节、08b 第 4.2 节）。登录不计入机构下载额度，但每次 assist 会话每个认证主机至多 2 次自动提交。 |
-| 范围 | 首批只做规则里有 `sso_url_template` 的出版商：ACS、Wiley（第 0 段校准）；其余照 8b 报 `login_required`。 |
+| 范围 | 首批只做规则里有 `sso_platform` 的出版商：ACS、Wiley、Springer Nature（nature.com）、AAAS（Science）（第 0 段已在用户浏览器里验证直达，第 11 节）；其余照 8b 报 `login_required`。Nature 与 Science 为用户在第 0 段追加。 |
 | LLM | 登录与下载全程不调用 LLM。 |
 
 ## 2. 用户级设置与凭据
@@ -38,12 +38,19 @@ auth_host = ""                   # 学校统一认证页主机，精确匹配，
 idp_entity_id = ""               # 学校 IdP 的 entityID，如 "https://idp.example.edu.cn/idp/shibboleth"
 username_selector = ""           # 空 = 自动找（见第 5.4 节）；第 0 段摸底后可写死
 password_selector = ""
-submit_selector = ""             # requestSubmit 的 submitter；空 = 不传
+submit_mode = "auto"             # "auto" | "form" | "click"，见第 5.4 节
+submit_selector = ""             # form 模式：requestSubmit 的 submitter（空 = 不传）；click 模式：必填；auto 模式：填了就当 click 用
+submit_texts = ["登录", "登 录", "log in", "login", "sign in", "登入"]   # auto 模式认按钮的文字（去空白、小写后整串相等）
 error_markers = []               # 认证页"账号或密码错误"一类提示的文字片段
-second_factor_markers = ["验证码", "短信", "扫码", "二次认证", "动态码", "captcha"]
+second_factor_markers = ["短信验证码", "动态码", "二次认证", "二次验证", "captcha"]
 login_wait_seconds = 120         # 从导去 SSO 入口到回到出版商页面的最长等待
+form_wait_seconds = 10           # 认证页是单页应用时，等登录框渲染出来的最长时间
+submit_settle_seconds = 15       # 提交后不发生导航时，过这么久再检查一次页面判成败
 ```
 
+- 标记只能写**提交前不会出现**的文字。第 0 段发现：认证页常驻"微信扫码登录""二维码已失效"，空表单就显示"用户名不能为空""密码不能为空"，所以默认去掉了"扫码""验证码"，这些常驻文字也不能写进 `error_markers`。图形验证码改由 `inspectLoginPage` 按结构判（主框架里可见的、名字或占位符含 captcha/验证码的输入框，或旁边有验证码图片），不只靠文字。
+- `submit_mode = "click"` 时 `submit_selector` 必填，否则视为配置不完整。`submit_texts` 每条 ≤ 20 字、至多 10 条。
+- 普通用户只需填认证主机、entityID 与账号密码；选择器、提交方式、标记都在"高级"里，默认值应能覆盖常见的 CAS 表单页与单页应用认证页。
 - 校验：`auth_host` 只许主机名（无协议、路径、端口、通配）；`idp_entity_id` 必须是 `https://` 或 `urn:` 开头；选择器长度 ≤ 200；标记每条 ≤ 40 字、至多 20 条。
 - 这些都不是秘密，可以显示、可以出现在 REST/MCP 状态里。
 
@@ -61,17 +68,41 @@ login_wait_seconds = 120         # 从导去 SSO 入口到回到出版商页面�
 
 `%APPDATA%\PaperNest\autologin.json`（与用户级配置同目录）：`{"at": ISO 时间, "auth_host", "outcome": "ok" | "failed" | "second_factor" | "captcha" | "timeout" | "no_permission", "publisher"}`，只记最近一次，不含账号、不含 URL 查询串。设置页与 `acquire status` 用它做"登录失效提醒"。
 
-## 3. 出版商规则新字段
+## 3. 出版商规则新字段：按平台给 SSO 入口
 
-`publisher_rules.yaml`（08 第 7.5 节）加：
+出版商的机构登录入口按**平台**分，几家出版商共用一个平台。第 0 段摸底碰到三种（第 11 节），模板按平台定义一次，出版商规则只标平台。
+
+平台模板放新数据文件 `adapters/data/sso_platforms.yaml`（随包发布、用户不改；`publisher_rules.yaml` 仍是顶层列表，格式不变），每条出版商规则加 `sso_platform`：
 
 ```yaml
-sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={target_path}"
+# adapters/data/sso_platforms.yaml
+atypon:          "https://{host}/action/ssostart?idp={idp}&redirectUri={target_path}"
+shibboleth_sp:   "https://{host}/Shibboleth.sso/Login?entityID={idp}&target={target}"
+springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
 ```
 
-- 占位符：`{idp}` = URL 编码的 `idp_entity_id`；`{target}` = URL 编码的完整落地页地址；`{target_path}` = URL 编码的落地页路径加查询串。至少含 `{idp}`；拼出的地址必须 https、主机在该规则 `hosts`（本身或子域）内，否则视为没有模板。
-- 初值（第 0 段校准，校准后 `sso_calibrated: true`）：ACS、Wiley 都是 Atypon 平台，`…/action/ssostart?idp={idp}&redirectUri={target_path}`；Elsevier、Springer Nature、RSC 留 `null`。
-- 规则仍只有一份、随包发布、用户不改；`/v1/session` 下发的规则子集**不含**本字段（地址由接收端拼，见 4.2）。
+```yaml
+# publisher_rules.yaml 里的一条
+- name: Wiley
+  sso_platform: atypon
+  sso_calibrated: false
+```
+
+- 占位符：`{idp}` = URL 编码的 `idp_entity_id`；`{target}` = URL 编码的完整落地页地址；`{target_path}` = URL 编码的落地页路径加查询串；`{host}` = 落地页主机（不编码；Wiley 期刊有 `advanced.onlinelibrary.wiley.com` 这类子域，入口须与落地页同主机）。模板至少含 `{idp}`。
+- 拼出的地址必须 https、主机在该规则 `hosts`（本身或子域）内，否则视为没有入口（`login_required`）。`springer_nature` 的 `sp.nature.com` 属于 `nature.com`，所以只配给 Nature 规则。
+- 规则可另写 `sso_url_template` 覆盖平台模板（平台之外的个别出版商用；首批不用）。
+- 首批（第 0 段已在用户 Edge 里验证直达，见第 11 节；★ 验收跑通后才置 `sso_calibrated: true`）：
+
+| 规则 | `sso_platform` |
+|---|---|
+| Wiley | `atypon` |
+| AAAS（Science） | `atypon` |
+| ACS | `shibboleth_sp`（ACS 已迁 Silverchair，**不认** `ssostart`） |
+| Springer Nature (Nature) | `springer_nature` |
+| Elsevier、SpringerLink、RSC、Cell Press | 不配（未验证。以后加出版商只需确认它属于哪个平台、标一行并在验收时试一次） |
+
+- 规则仍只有一份、随包发布、用户不改；`/v1/session` 下发的规则子集**不含**这些字段（地址由接收端拼，见 4.2）。
+- 共享样例 `tests/fixtures/sso_cases.json` 每个平台至少两条（含子域、含查询串的落地页、`idp` 为 `urn:` 形式）与若干拒绝样例（http、规则外主机、模板缺 `{idp}`）。
 
 ## 4. 接收端与服务层
 
@@ -91,7 +122,7 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 | `POST /v1/login/result` | `{"doi", "outcome", "detail"?}`，`outcome` ∈ `ok`·`failed`·`second_factor`·`captcha`·`timeout`·`no_permission` | `{"ok": true}` |
 
 **`login/begin`**（处理器）：
-1. 本会话未启用自动登录、该篇不是 `pending`、主机不属于有 `sso_url_template` 的规则、或该篇已经 begin 过一次（每篇至多一次）→ `stop: "login_required"`（扩展按 8b 原路 `report(login_required)`，整批暂停）。
+1. 本会话未启用自动登录、该篇不是 `pending`、主机不属于有 SSO 入口（`sso_platform` 或 `sso_url_template`）的规则、或该篇已经 begin 过一次（每篇至多一次）→ `stop: "login_required"`（扩展按 8b 原路 `report(login_required)`，整批暂停）。
 2. `LoginGate.state = failed` → `stop: "login_failed"`；`paused` → `stop: <暂停原因>`；`running` 且 owner 不是本篇 → `wait`；`done` → `stop: "already_logged_in"`（扩展把它当作"登录后仍无权访问"，报 `no_access`，不暂停）。
 3. `attempts ≥ 2` → `stop: "login_failed"`。
 4. 否则 `state = running`、`owner_doi = doi`、拼 `sso_url`（第 3 节；`landing` 的主机必须与 `host` 一致且属于同一规则，否则 `stop`）→ `go`。
@@ -135,19 +166,25 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 2. `stage = "login"` 期间，标签页可以经过任意主机（出版商 SSO、联盟发现页、学校 IdP、认证页），**不因换站点停止跟踪**；但除认证主机外什么都不做。
 3. 主框架在 `auth_host`（精确相等、https）上 `onCompleted`：
    - 没有该主机的主机权限 → `login/result no_permission`，通知"请在 PaperNest 扩展选项页授权 <auth_host>"。
-   - 用 `scripting.executeScript({target: {tabId, documentIds: [事件里的 documentId]}})` 注入**只读**函数 `inspectLoginPage(selectors, markers)`，返回 `{hasForm, captcha, secondFactor, error}`（布尔），不返回页面文字。
+   - 用 `scripting.executeScript({target: {tabId, documentIds: [事件里的 documentId]}})` 注入**只读**函数 `inspectLoginPage(selectors, markers, formWaitMs)`，返回 `{hasForm, captcha, secondFactor, error}`（布尔），不返回页面文字。认证页可能是单页应用（第 11 节），`onCompleted` 时表单还没渲染：函数内部每 250 ms 查一次、至多 `form_wait_seconds`，找到密码框或超时才返回（`async`，`executeScript` 支持返回 Promise）。
    - `captcha` 或 `secondFactor` → `login/result captcha|second_factor`，角标"!"，通知"学校认证需要验证码/二次验证，请在该页完成，完成后会自动继续"；不填任何东西。之后标签页回到出版商主机即视为用户已完成 → `login/result ok`，续 5.3 第 4 步。
    - 这次 running 已经提交过一次、又回到认证页且 `hasForm` → `login/result failed`，通知"学校账号登录失败，已暂停"；不再提交。（`error` 只用于通知措辞，不作为唯一判据。）
-   - `hasForm` 且未提交过 → `POST /v1/login/credentials` → 注入 `fillAndSubmit(username, password, selectors)`（同样绑 `documentIds`）：找到账号框与密码框，赋值并派发 `input`、`change` 事件，调用密码框所在表单的 `requestSubmit(submitter?)`；返回 `{submitted: boolean, reason?: "no_form" | "no_fields"}`，**不回传任何字段值**。凭据只活在这一次调用的局部变量里：不写 `storage.*`、不进日志、不进 report 的 `detail`。`submitted=false` → `login/result failed`（detail"找不到登录表单"）。
+   - 单页应用登录失败时**不发生导航**（页面用 XHR 提交后原地显示错误），不会再有 `onCompleted`。所以提交后用 `chrome.alarms` 计 `submit_settle_seconds`：到时标签页仍在同一个 `documentId`、仍在认证主机 → 再注入一次 `inspectLoginPage`：`captcha`/`secondFactor` 按上条停手等待；`hasForm` → `failed`（同上条）；都不是（例如在跳转中）→ 继续等 `login_wait_seconds`。
+   - `hasForm` 且未提交过 → `POST /v1/login/credentials` → 注入 `fillAndSubmit(username, password, selectors)`（同样绑 `documentIds`）：找到账号框与密码框，赋值并派发 `input`、`change` 事件，按 `submit_mode` 提交（规则见第 5.4 节）；返回 `{submitted: boolean, reason?: "no_form" | "no_fields" | "no_submit"}`，**不回传任何字段值**。凭据只活在这一次调用的局部变量里：不写 `storage.*`、不进日志、不进 report 的 `detail`。`submitted=false` → `login/result failed`（detail"找不到登录表单"）。
 4. 跟踪的标签页回到某出版商规则的主机并 `onCompleted`：若此前 `stage = "login"` → `login/result ok`，`stage` 回到落地页判定（8b 第 5.3 节第 1 步）；判为 `ok` 照常 claim 取 PDF；仍是 `login`/`denied` → 按 begin 第 2 条的口径报 `no_access`（登录成功但学校没订阅），**不再**登录。
 5. `login_wait_s` 到时仍未回到出版商主机（且不处在 `captcha`/`second_factor` 等待中）→ `login/result timeout`。处在验证码等待中则用 8b 的 `challenge_wait_s` 计时，超时报 `timeout`。
 6. 收到 `paused`（`/v1/session` 或 claim/begin 回 `stop`）→ 停止一切自动动作，与 8b 相同。
 
 ### 5.4 自动找登录框（选择器为空时，纯函数，放注入文件）
 
-- 密码框：主框架里第一个可见的 `input[type=password]`。表单 = 它的 `form` 属性所指表单。
-- 账号框：同一表单里排在密码框之前、最近的可见 `input`，类型为 `text`/`email`/`tel` 或无类型。
-- submitter：不传（`requestSubmit()` 无参）。
+- 密码框：主框架里唯一可见的 `input[type=password]`（多于一个 → `no_fields`）。表单 = 它的 `form` 属性所指表单；密码框可以不在表单里（单页应用），此时"范围" = 同时包住账号框与密码框的最小祖先元素，否则"范围" = 该表单。
+- 账号框：在表单内（或无表单时在整个文档里）排在密码框之前、最近的可见 `input`，类型为 `text`/`email`/`tel` 或无类型。
+- 提交方式：
+  - `form`：密码框必须在表单里，否则 `no_form`；`requestSubmit(submitter?)`，submitter 取 `submit_selector`（空则不传）。
+  - `click`：`submit_selector` 在主框架里**唯一**匹配、可见、未禁用的元素点一次；0 个或多个 → `no_submit`。
+  - `auto`：`submit_selector` 非空 → 同 `click`。否则密码框在表单里、且表单内有可见可用的 `button[type=submit]`/`input[type=submit]`/无 type 的 `button` → 同 `form`。否则找候选：可见、可用的 `button`、`input[type=button|submit]`、`[role=button]`、`a`，文字（`textContent` 或 `value`，去全部空白、转小写）与 `submit_texts` 某条去空白小写后**整串相等**。先在"范围"内找；没有候选就把"范围"换成它的父元素再找，至多向上 3 层（单页应用的按钮常在表单外一层，第 11.2 节）。某一层候选恰好一个 → 点一次；某一层候选多于一个 → `no_submit`（不再往上）；3 层都没有 → `no_submit`。不按位置、颜色或 class 猜。
+  - 不论哪种，一次 running 至多提交一次；`no_submit` 时通知"找不到学校认证页的登录按钮，请在 设置 → 自动登录 → 高级 填写登录按钮选择器"，报 `login/result failed`（detail `no_submit`，不计入"密码错误"提醒条的措辞）。
+- 赋值用原生 setter（`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set`）再派发 `input`、`change`：第 0 段的认证页用 Vue（Element UI）双向绑定，直接写 `.value` 不会更新页面状态。
 - 找不到（无表单、多个可见密码框、账号框不唯一）→ 返回 `no_fields`，不猜。
 
 ### 5.5 选项页
@@ -164,7 +201,7 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 | 不在学校认证主机以外的任何页面填写或提交 | 单测：`auth_host` 不相等（含子域、大小写变体、http）时编排不调用 `credentials`、不注入 `fillAndSubmit`；注入必带 `documentIds` |
 | 不识别、不绕过验证码与二次验证；看到就停手 | 单测：`inspectLoginPage` 报 `captcha`/`secondFactor` 时不请求凭据、不注入填写函数 |
 | 账号密码不落地 | 静态扫描：`password`、`.value =`、`requestSubmit`、`dispatchEvent` 只许出现在 `lib/login_inject.js`（与 `options.*` 的令牌框）；`login_inject.js` 不出现 `storage`、`fetch`、`console`、`sendMessage`；`autologin.js` 里凭据变量不进 `storage.*`、`report`、`log`（单测用替身记录全部调用后搜明文）|
-| 不点击 | 静态扫描：全扩展仍不出现 `.click(`；`dispatchEvent` 只派发 `input`、`change` |
+| 只点一个按钮 | 静态扫描：`.click(` 全扩展只出现在 `lib/login_inject.js` 一处（提交函数里，对第 5.4 节选出的唯一元素）；`dispatchEvent` 只派发 `input`、`change`。单测：一次 running 至多一次提交；`auto` 下候选 0 个或多个、`click` 下选择器匹配 0 个或多个时都不点；不在"范围"外找按钮 |
 | 只在登录流程里导航，且只导到接收端给的、校验过的地址 | 静态扫描：`tabs.update`、`tabs.reload` 只出现在 `lib/autologin.js`；仍不出现 `tabs.create`、`windows.create`、`location.href =`、`location.assign`；单测：`ssoUrlAllowed` 拒绝 http、规则外主机 |
 | 失败不重试 | 单测：一次 running 至多一次 `fillAndSubmit`；`failed` 后同会话不再 begin |
 | 不读 cookie 与浏览数据 | manifest 白名单不变 |
@@ -186,7 +223,7 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 
 - `UserConfig` 加 `autologin: AutologinCfg`（带默认，旧文件读入不报错）。用户级配置文件格式无版本号，纯增量。
 - 凭据库新键 `institution_username`、`institution_password`。
-- `publisher_rules.yaml` 新字段 `sso_url_template`、`sso_calibrated`。
+- 新数据文件 `adapters/data/sso_platforms.yaml`；`publisher_rules.yaml` 规则新字段 `sso_platform`、`sso_url_template`（可选覆盖）、`sso_calibrated`。
 - `acquire_log` 不新增 route：登录不是下载请求，不写 `acquire_log`；登录结果只进 `autologin.json` 与 `AssistResult`。
 - DATA_MODEL 第 2 节末尾、ARCHITECTURE（`secrets` 行、扩展接收端小节）、08b 第 5.5、8 节已在写本规格时同步。
 
@@ -195,7 +232,7 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 ### 8.1 扩展（`node --test`）
 
 - `autologin.test.js`：编排全路径（注入 `chrome.*`、`fetch`、时钟）：begin `go` → 导航 → 经过 IdP 主机不动作 → 认证页 inspect → credentials → fillAndSubmit → 回出版商 → `result ok` → 正常 claim；`wait` 的标签页在 `done` 后 reload；`stop` 各原因的 report；验证码/二次验证停手并在回到出版商后 `ok`；第二次回到认证页判 `failed`；`login_wait_s` 超时；无主机权限；`paused` 后无动作；凭据明文不出现在任何替身记录里（除 `fillAndSubmit` 的参数）。
-- `login_inject.test.js`：用 `tests/fixtures/browser/login/*.html`（虚构学校，第 0 段按真实结构脱敏后由 Haiku 生成：普通账号密码页、带图形验证码页、二次验证页、错误提示页、两个密码框页、无表单页）在 Node 里用极简 DOM 替身（不引第三方库；若做不到，改为只测纯函数部分并在 ★ 验收里补）验证 5.4 的找框规则、`inspectLoginPage` 的四个布尔、`fillAndSubmit` 返回值不含字段值。
+- `login_inject.test.js`：用 `tests/fixtures/browser/login/*.html`（虚构学校，按第 11 节的脱敏样例清单由 Haiku 生成）在 Node 里用极简 DOM 替身（不引第三方库；若做不到，改为只测纯函数部分并在 ★ 验收里补）验证 5.4 的找框规则、`inspectLoginPage` 的四个布尔、`fillAndSubmit` 返回值不含字段值。
 - `static.test.js`：第 5.6 节各行；`ssoUrlAllowed` 与 Python 共享样例 `tests/fixtures/sso_cases.json`。
 
 ### 8.2 软件侧（pytest）
@@ -203,7 +240,7 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 - `tests/unit/test_autologin_service.py`：配置校验（各非法值）、plan/apply、凭据只写不读（`autologin_status` 无明文）、`autologin.json` 读写与不含账号。
 - `tests/unit/test_acquire_assist_autologin.py`（`fake_receiver`）：第 4.2 节 begin 的每个分支；第 4.3 节六个前提各缺一个时 credentials 都是 409；一次 running 只下发一次；每会话至多 2 次；`failed` 整批暂停且之后 begin 全 `stop`；`second_factor` 不暂停整批；`done` 后另一篇 begin 得 `already_logged_in`；未启用时退化为 8b 行为；日志、`acquire_log`、job_log、任务快照、`AssistResult` 的 JSON 里搜不到替身凭据字符串。
 - `tests/integration/test_receiver.py` 补新端点的 3.2 检查与 `Cache-Control: no-store`。
-- 出版商规则：`sso_url_template` 拼接（编码、`{target_path}`、主机校验）与共享样例。
+- 出版商规则：平台模板与覆盖模板的拼接（编码、`{target_path}`、`{host}`、主机校验）与共享样例；加载器拒绝引用不存在平台的规则。
 - 三入口：`acquire autologin status/set`、`--no-autologin`；`credentials` 子命令拒绝位置参数；REST 无凭据端点（路由表扫描）；`test_interface_parity.py` 补行。
 - 界面（pytest-qt）：设置页保存后两个输入框立即为空；密码框不可复制；状态行只显示已设置/未设置；提醒条在 `last.outcome = failed` 时出现；`test_gui_static` 补"凭据不进 QSettings"（键名扫描已有，补 `institution_` 前缀）。
 
@@ -221,7 +258,7 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 4. 错误密码：用户在设置页把密码改成错的，关 Edge 重开，对 1 篇运行：应只提交一次、整批暂停 `login_failed`、有通知、设置页出现提醒条；之后用户改回正确密码。
 5. 二次验证（能复现才做，不刻意触发）：出现时扩展停手并通知，用户完成后自动续下。
 6. 合规核对：库目录、`%APPDATA%\PaperNest`、`%LOCALAPPDATA%\PaperNest\logs`、job_log 里搜用户名与密码无结果（**用户在自己的终端里搜**，架构档不接触明文）；扩展权限页只列 08b 第 5.1 节权限加用户授权的认证主机。
-7. ACS、Wiley 规则 `sso_calibrated: true`。
+7. 验收中实际跑通的规则置 `sso_calibrated: true`（至少 ACS、Wiley；Nature、Science 能做就一起做）。
 
 ## 10. 切分
 
@@ -232,3 +269,48 @@ sso_url_template: "https://pubs.acs.org/action/ssostart?idp={idp}&redirectUri={t
 4. **★ 验收**：第 9 节（Opus 主持，用户在场）。
 
 每段按 `CLAUDE.md` 收尾；规格没写清的按最保守做法继续，记进 STATUS"待架构档决定"。
+
+## 11. 第 0 段摸底结果（架构档，2026-12-14，用户在场）
+
+用户在自己的 Edge 里（挂学校 VPN，VPN 下出版商仍要机构登录）操作；架构档只截屏看地址栏、Elements 结构与 Network 的**请求网址**（未看表单数据、cookie、响应体）；没有经手密码。账号在截屏里因浏览器自动填充出现过一次，未记录。
+
+### 11.1 出版商入口（均在无登录态的 InPrivate 窗口验证：直达学校认证页，不经"选学校"页）
+
+| 出版商 | 观察 | 结论 |
+|---|---|---|
+| Wiley | 页面"Institutional Login"即 `https://<落地页主机>/action/ssostart?redirectUri=%2Fdoi%2F…`；带 `idp=` 后直达认证页；登录回到 `…/doi/…?saml_referrer`，页面"Full Access" | 模板见第 3 节；期刊在 `advanced.onlinelibrary.wiley.com` 等子域，入口用 `{host}` |
+| ACS | `ssostart` 被重定向到 `/institutional-login`（ACS 已迁 Silverchair）；选学校后第一跳是 `https://pubs.acs.org/Shibboleth.sso/Login?entityID=<entityID>`（标准 Shibboleth SP 会话发起器）；加 `&target=<完整地址>` 后登录落回该地址 | 模板见第 3 节 |
+| Springer Nature（nature.com） | 文章页"Access through your institution" → `wayf.springernature.com` → `https://sp.nature.com/saml/login?idp=<entityID>&targetUrl=<完整文章地址>` → IdP → `secure.nature.com/saml2/…` → 回文章，显示"You have full access … via <学校>" | 模板见第 3 节（地址取自观察，未单独做无登录态直达测试，★ 验收时确认） |
+| AAAS（Science） | `https://www.science.org/action/ssostart?idp=…&redirectUri=%2Ftoc%2Fscience%2Fcurrent` 直接回到目录页，条目显示可访问（学校会话仍在，未见选学校页） | 与 Wiley 同为 Atypon；★ 验收时在无登录态下再确认 |
+
+中间经过的主机：学校 IdP `idpfudan…`（SAML `/idp/profile/SAML2/Redirect/SSO`、`/idp/Authn/External`、`/idp/cas/login`）、认证主机；Nature 另经 `idp.nature.com`、`wayf.springernature.com`、`sp.nature.com`、`secure.nature.com`。均符合第 5.3 节第 2 条"途经任意主机、只在认证主机动作"。
+
+### 11.2 学校 IdP 与认证页
+
+- 联盟：CARSI。IdP entityID：`https://idpfudan.fudan.edu.cn/idp/shibboleth`（三家直达都用它验证通过）。认证主机：`id.fudan.edu.cn`（路径 `/ac/#/index?lck=…&entityId=…`，hash 路由的单页应用）。以上两项是用户的配置值，不进代码、不进样例，只记在本节与 STATUS。
+- 表单（Vue + Element UI）：`<form class="el-form login-form" autocomplete="on">` 内两个 `el-form-item`；账号框是可见 text 输入（占位"用户名（本人学工号）"）；密码框 `input[type=password][name=password]#login-password`，带 `oncut/oncopy="return false"`。
+- 提交：登录按钮 `<button type="button" class="el-button content_submit submitBtnColor el-button--primary">`，**在 `</form>` 之外**，挂 `click` 监听（上层另有 `keydown`）→ `requestSubmit()` 不会触发登录 → 本规格加 `submit_mode = "click"`。按第 5.4 节 `auto` 规则：表单内没有提交按钮 → 从"范围"（这里就是表单）向上逐层找，第 1 层父元素里就有唯一文字为"登录"的按钮 → 点它。该学校不需要任何高级配置。
+- 是否前端加密密码：未从结构上看出（未看网络负载，按约定不看）；`click` 方式由页面自己的处理函数提交，加密与否不影响。
+- 常驻文字：右栏"微信扫码登录""二维码已失效 / 请点击下方刷新按钮"；空表单校验"用户名不能为空""密码不能为空"。都不能作为二次验证或错误标记。
+- 错误密码提示与图形验证码：本次未触发，文字未知。`error_markers` 默认留空；★ 验收第 4 步（错误密码）时记下实际提示文字，补进该学校的建议配置。
+- Edge 会自动填充已保存的账号密码；扩展照样覆盖赋值，不依赖自动填充。
+
+### 11.3 `AutologinCfg` 结论
+
+不够用，已改本规格：加 `submit_mode`（默认 `auto`，第 5.4 节）、`submit_texts`、`form_wait_seconds`、`submit_settle_seconds`；`submit_selector` 在 click 模式必填；默认 `second_factor_markers` 去掉"扫码""验证码"；`{host}` 占位符；提交后原地失败的判定（第 5.3 节第 3 步末条）；原生 setter 赋值（第 5.4 节）。其余字段不变。
+
+### 11.4 脱敏样例清单（`tests/fixtures/browser/login/`，虚构"示例大学"、认证主机 `auth.example.edu.cn`，由 Haiku 按下表生成，不出现真实学校名、主机、学号）
+
+| 文件 | 内容 | 期望 |
+|---|---|---|
+| `spa_click.html` | 仿第 11.2 节结构：表单内账号框 + 密码框，`type=button` 登录按钮在表单外一层（文字"登录"，class `content_submit`），右栏常驻"微信扫码登录""刷新二维码"按钮、"二维码已失效"，空表单校验提示"用户名不能为空" | `hasForm`；`captcha`/`secondFactor`/`error` 皆假；`auto` 点到"登录"且只点一次（"刷新二维码"不算候选）；`click` + `button.content_submit` 同样；`form` 模式 → `no_submit` 或 `requestSubmit` 无效（替身无点击） |
+| `auto_far_button.html` | 登录按钮在表单外第 4 层 | `auto` → `no_submit` |
+| `auto_two_buttons.html` | 同一层有"登录"和"Login"两个按钮 | `auto` → `no_submit` |
+| `plain_form.html` | 传统 CAS 表单，`<button type=submit>` 在表单内 | `auto` 与 `form` 都走 `requestSubmit`，不点击 |
+| `captcha.html` | 账号密码之外有"请输入验证码"输入框与验证码图片 | `captcha` 真；不填 |
+| `second_factor.html` | "请输入短信验证码" + 动态码输入框 | `secondFactor` 真 |
+| `error.html` | 表单 + "用户名或密码错误"（配 `error_markers`） | `error` 真、`hasForm` 真 |
+| `two_passwords.html` | 两个可见密码框（改密页） | `no_fields` |
+| `no_form.html` | 只有扫码区，没有密码框 | `hasForm` 假、`no_fields` |
+| `click_ambiguous.html` | 两个都匹配 `submit_selector` 的按钮 | `no_submit`，不点 |
+| `late_render.html` | 页面加载后 500 ms 才由脚本插入表单 | 在 `form_wait_seconds` 内 `hasForm` 真 |
