@@ -157,6 +157,8 @@ springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
 
 8b 第 5.3 节第 2 步：`analyzePage` 判为 `login` 或 `denied` 时，若 `session.autologin` 非空 → 不立即 report，改走 5.3；否则照 8b。
 
+**另一条触发（★ 验收补，第 12 节）**：未登录的 ACS、Wiley 文章页照样带 `citation_pdf_url`，会被判为 `ok` 而去取 PDF，取回网页（`not_pdf`）。所以 claim 之后**取回的不是 PDF**、本篇未登录过、会话开了自动登录且未暂停 → 以 `soft` 方式 begin：`go`/`wait` 照 5.3；`already_logged_in`（本会话已登过这家，本篇是之前取的）→ 重载标签页重取一次；其余 `stop` → 照原结论报 `not_pdf`，不通知、不暂停。接收端对已 claim 的篇目 begin 时，把那次请求记成 `not_pdf`（仍计入限额）、篇目放回 pending，登录后可再 claim；所以每家出版商触发登录的那一篇在 `acquire_log` 里多一行 `not_pdf`。download 取法下标签页保持跟踪到下载有结论，才能这样转登录。
+
 ### 5.3 登录编排（纯函数 + 注入 `chrome.*`，放 `lib/autologin.js`，`background.js` 只装配）
 
 1. `POST /v1/login/begin`：
@@ -171,7 +173,7 @@ springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
    - 这次 running 已经提交过一次、又回到认证页且 `hasForm` → `login/result failed`，通知"学校账号登录失败，已暂停"；不再提交。（`error` 只用于通知措辞，不作为唯一判据。）
    - 单页应用登录失败时**不发生导航**（页面用 XHR 提交后原地显示错误），不会再有 `onCompleted`。所以提交后用 `chrome.alarms` 计 `submit_settle_seconds`：到时标签页仍在同一个 `documentId`、仍在认证主机 → 再注入一次 `inspectLoginPage`：`captcha`/`secondFactor` 按上条停手等待；`hasForm` → `failed`（同上条）；都不是（例如在跳转中）→ 继续等 `login_wait_seconds`。
    - `hasForm` 且未提交过 → `POST /v1/login/credentials` → 注入 `fillAndSubmit(username, password, selectors)`（同样绑 `documentIds`）：找到账号框与密码框，赋值并派发 `input`、`change` 事件，按 `submit_mode` 提交（规则见第 5.4 节）；返回 `{submitted: boolean, reason?: "no_form" | "no_fields" | "no_submit"}`，**不回传任何字段值**。凭据只活在这一次调用的局部变量里：不写 `storage.*`、不进日志、不进 report 的 `detail`。`submitted=false` → `login/result failed`（detail"找不到登录表单"）。
-4. 跟踪的标签页回到某出版商规则的主机并 `onCompleted`：若此前 `stage = "login"` → `login/result ok`，`stage` 回到落地页判定（8b 第 5.3 节第 1 步）；判为 `ok` 照常 claim 取 PDF；仍是 `login`/`denied` → 按 begin 第 2 条的口径报 `no_access`（登录成功但学校没订阅），**不再**登录。
+4. 跟踪的标签页回到某出版商规则的主机并 `onCompleted`：只有导去入口后**离开过**出版商主机（到过认证页或其他主机）才算回来——Wiley/Science 的 `ssostart`、ACS 的 `Shibboleth.sso` 本身就在出版商主机上，加载完成不算（★ 验收实测误判，第 12 节）。若此前 `stage = "login"` → `login/result ok`，标签页**导航回登录前的文章页**（第一个回到的常是 SSO 回跳中转页，机构会话尚未生效，★ 验收实测 ACS 403、Wiley 取回网页），在那里回到落地页判定（8b 第 5.3 节第 1 步）；判为 `ok` 照常 claim 取 PDF；仍是 `login`/`denied` → 按 begin 第 2 条的口径报 `no_access`（登录成功但学校没订阅），**不再**登录。
 5. `login_wait_s` 到时仍未回到出版商主机（且不处在 `captcha`/`second_factor` 等待中）→ `login/result timeout`。处在验证码等待中则用 8b 的 `challenge_wait_s` 计时，超时报 `timeout`。
 6. 收到 `paused`（`/v1/session` 或 claim/begin 回 `stop`）→ 停止一切自动动作，与 8b 相同。
 
@@ -184,6 +186,7 @@ springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
   - `click`：`submit_selector` 在主框架里**唯一**匹配、可见、未禁用的元素点一次；0 个或多个 → `no_submit`。
   - `auto`：`submit_selector` 非空 → 同 `click`。否则密码框在表单里、且表单内有可见可用的 `button[type=submit]`/`input[type=submit]`/无 type 的 `button` → 同 `form`。否则找候选：可见、可用的 `button`、`input[type=button|submit]`、`[role=button]`、`a`，文字（`textContent` 或 `value`，去全部空白、转小写）与 `submit_texts` 某条去空白小写后**整串相等**。先在"范围"内找；没有候选就把"范围"换成它的父元素再找，至多向上 3 层（单页应用的按钮常在表单外一层，第 11.2 节）。某一层候选恰好一个 → 点一次；某一层候选多于一个 → `no_submit`（不再往上）；3 层都没有 → `no_submit`。不按位置、颜色或 class 猜。
   - 不论哪种，一次 running 至多提交一次；`no_submit` 时通知"找不到学校认证页的登录按钮，请在 设置 → 自动登录 → 高级 填写登录按钮选择器"，报 `login/result failed`（detail `no_submit`，不计入"密码错误"提醒条的措辞）。
+- 按钮的"可用"在**填值之后**判：单页应用的登录按钮填值前是禁用的（Element UI `is-disabled`），双向绑定看到 `input` 事件后**异步**解禁（★ 验收实测）。所以选按钮时：某层可用候选恰好一个 → 用它；没有可用候选而禁用候选恰好一个 → 用它；其余照上面判歧义。填值后按钮仍禁用 → 每 100 ms 查一次、至多 3 秒（`enableWaitMs`），等到再点；等不到 → `no_submit`，不点。`fillAndSubmit` 因此是 `async`。
 - 赋值用原生 setter（`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set`）再派发 `input`、`change`：第 0 段的认证页用 Vue（Element UI）双向绑定，直接写 `.value` 不会更新页面状态。
 - 找不到（无表单、多个可见密码框、账号框不唯一）→ 返回 `no_fields`，不猜。
 
@@ -254,7 +257,7 @@ springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
 
 1. 用户在设置页填认证主机、entityID、账号密码，启用；在扩展选项页授权认证主机。`acquire autologin status` 显示就绪、无明文。
 2. 用户**完全关闭 Edge 再打开**，手动打开一篇 ACS 订阅文章，确认显示未登录（无权访问）。
-3. 待下载里准备 ≥ 3 篇订阅文献，至少 1 篇 ACS、1 篇 Wiley。界面"协助下载"（勾"自动登录学校账号"）：**用户不登录、不点下载**。通过判据：每家出版商至多一次自动登录、成功；全部接住（`via=extension`）→ 自动入库；`acquire_log` 每篇恰好一行 route=extension、outcome=ok；相邻两行时间差 ≥ 20 秒；`autologin.json` 为 `ok`。
+3. 待下载里准备 ≥ 3 篇订阅文献，至少 1 篇 ACS、1 篇 Wiley。界面"协助下载"（勾"自动登录学校账号"）：**用户不登录、不点下载**。通过判据：每家出版商至多一次自动登录、成功；全部接住（`via=extension`）→ 自动入库；`acquire_log` 每篇**最后**恰好一行 route=extension、outcome=ok（每家触发登录的那篇另有一行 `not_pdf`，见 5.2）；相邻两行时间差 ≥ 20 秒；`autologin.json` 为 `ok`。
 4. 错误密码：用户在设置页把密码改成错的，关 Edge 重开，对 1 篇运行：应只提交一次、整批暂停 `login_failed`、有通知、设置页出现提醒条；之后用户改回正确密码。
 5. 二次验证（能复现才做，不刻意触发）：出现时扩展停手并通知，用户完成后自动续下。
 6. 合规核对：库目录、`%APPDATA%\PaperNest`、`%LOCALAPPDATA%\PaperNest\logs`、job_log 里搜用户名与密码无结果（**用户在自己的终端里搜**，架构档不接触明文）；扩展权限页只列 08b 第 5.1 节权限加用户授权的认证主机。
@@ -314,3 +317,13 @@ springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
 | `no_form.html` | 只有扫码区，没有密码框 | `hasForm` 假、`no_fields` |
 | `click_ambiguous.html` | 两个都匹配 `submit_selector` 的按钮 | `no_submit`，不点 |
 | `late_render.html` | 页面加载后 500 ms 才由脚本插入表单 | 在 `form_wait_seconds` 内 `hasForm` 真 |
+
+## 12. ★ 验收结果（架构档，2026-12-15，用户在场，真实库副本 `D:\Dev\papernest-accept10d`）
+
+用户在日常 Edge 里操作；架构档只读截屏，用户自己在设置页输入账号密码，合规搜索在用户自己的终端里做（无命中）。
+
+- **正确密码**：6 篇（ACS 3、Wiley 3）分三批由扩展取到并入库，用户未登录、未点下载。每批每家至多一次自动登录、`ok`；`acquire_log` 每篇最后一行 `ok`、`route=extension`，触发登录的篇目另有一行 `not_pdf`；相邻两行间隔 23–42 秒；`autologin.json` 为 `ok`。ACS、Wiley 置 `sso_calibrated: true`。Nature、Science 本次未验。
+- **错误密码**（Wiley 1 篇）：只提交一次；整批 `login_failed` 暂停；暂停横幅与"打开设置"、设置页提醒条出现。**系统通知未见弹出**（用户认为不要紧；可能是 Windows 对 Edge 的通知设置，未查）。复旦认证页的错误提示是一闪即逝的浮层，15 秒后检查时已不在，`error_markers` 仍留空，判定靠"提交后仍见表单"。
+- **验收中改的**（各有测试）：① 未登录页带 PDF meta → 取回非 PDF 时 soft begin（5.2）；② 出版商主机上的登录入口页被当成"已回来"（5.3 第 4 步）；③ 登录按钮填值前禁用（5.4）；④ 登录回到的中转页上就取 PDF 失败 → 导航回原文章页（5.3 第 4 步）；⑤ 任务实时快照被节流后无新事件就不写出，暂停横幅不出现 → 心跳顺带写出；⑥ 暂停后指示灯误报"等待扩展连接" → 显示"已暂停"。
+- **第 2 段留下的真实浏览器问题**：原生 setter **能**触发 Vue 绑定（按钮异步解禁）；`submit_mode=form` 在该单页应用上无效（按钮 `type=button` 在表单外）；认证主机上 `onCompleted` 带 `documentId`；ACS `Shibboleth.sso`、Wiley `ssostart` 中转页误判已修，Nature `secure.nature.com` 未验；轮询 30 秒体感可接受（`submit_settle_seconds` 15 秒实际受 `chrome.alarms` 下限约 30 秒）。
+- **其他观察**：同一出版商每小时 10 次的限额把前几轮失败的请求也算进去，验收中途 ACS 被限额挡住（行为正确）；关掉 Edge 不会清掉出版商的机构登录 cookie，复验要在 `edge://settings/content/all` 删站点数据；网络不通（FlClash 规则）时 IdP 报 `ERR_CONNECTION_CLOSED`，扩展按总超时收场。
