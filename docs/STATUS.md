@@ -109,6 +109,29 @@
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
 
+### 10f 第 1 段（执行档，2026-12-15）
+
+**做了什么**（均为纯函数，未碰 `port.py`、`FakeDoc`、`com.py` 与入口层）：
+- `services/word/markers.py`：`expand_numbers`（`2,5–7`、三种连字符、倒序/跨度>50/越界判非引用）、`build_superscript_markers`（上标片段→标记，丢弃 `+`、`-2`、`2+`、`®`；紧贴片段合并并给提示）、`build_bracket_markers`、`choose_form`（取多者、平手取上标）、可疑判断（`unit`/`after_digit`/`after_paren`/`jump`，可疑默认不勾）、`numbering_changes`（首次出现排号核对）。输入用自带的 `Span`（字段同端口 `MarkSpan`），第 2 段在端口层转换。
+- `services/word/refmatch.py`：`parse_reference_text`（DOI、网址、年份、第一作者姓、标题候选；支持 ACS/RSC/Nature/Angew/APA/GB-T 与中文）、`match_reference`/`match_all`（DOI 优先→标题+年+作者打分→sure/candidates/unknown；两条对同一篇都降候选并标 `duplicate`）。
+- `services/word/trace.py`：痕迹部件读写（命名空间 `urn:papernest:word:trace:v1`）、书签名 `PN_<cite_id>`/`PN_bib` 与反解、`key_by_number`。
+- `headings.is_references_heading_loose`；`store.py` 加 `Adopted` 与可选 `<adopted at from>` 元素（来源不在三值内则忽略）。
+- `tests/fixtures/word/refstrings.json`（Haiku 生成，45 条、20 篇库；我改了 acs-09，原标题与库里一篇重名自相矛盾）。
+- 单测：`test_word_markers.py`、`test_word_refmatch.py`、`test_word_trace.py`、`test_word_headings.py`、`test_word_store.py` 补 adopted。
+
+**没做**：端口增补、FakeDoc、`com.py`、`adopt.py`、转副本加痕迹、Crossref 整串查询、P13、三入口、界面（第 2、3 段）；第 9 节里 `test_word_adopt.py` 与痕迹往返用例依赖 FakeDoc，留第 2 段。
+
+**踩的坑**：
+- RSC/Angew 用逗号分隔、标题不在句号之间：标题候选除句子段外再加逗号段（去引号）。
+- GB/T "Berg A." 无逗号的姓在前写法要先于通用规则识别；`(accessed 2024)` 的年份不是出版年，解析前先剔除。
+- 规格 3.2 的 `mg cm-2` 里的 `-2` 本身不是候选写法，直接不入标记表；`cm2`/`m2` 才进可疑。
+
+**待架构档决定**：
+1. 规格 3.2"前一个字符是右括号"判可疑，会把 `(see Fig. 1)12` 这类真引用也标可疑（默认不勾）；按规格做了，真实稿件若误伤多可放宽。
+2. 跳号判断让所有候选（含可疑的）参与追踪，免得单位类假标记引起后面连环误报；代价是偶尔漏报。
+3. 标题候选在规格"前两段 ≥20 字符"之外加了逗号段（最多 5 个），为的是 RSC 格式；认错率由样例回归把关，样例内 0。
+4. 紧贴合并后的标记含多个 `Span`（`Marker.parts`），第 2 段 `replace_span_with_control` 一次只换一个片段，合并标记怎么换（先换首片段并删其余？）请架构档定。
+
 ### 阶段 10d 第 4 段 ★ 验收（架构档，2026-12-15，用户在场）
 
 **前置**：unit 2401 过 1 跳、integration 484、gui 421、node 169 全过，ruff、pyright 0 错；`state.db` 备份到 `D:\Dev\accept10d-backup\state.db`（SHA256 与原件一致）；真实库 robocopy 到 `D:\Dev\papernest-accept10d`，副本 `papernest.toml` 用 deepseek-v4-flash。用户在设置页自己输入账号密码；`acquire autologin status` 只显示"已设置"。

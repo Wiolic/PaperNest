@@ -80,3 +80,14 @@ def test_pick_part() -> None:
     chosen, warnings = pick_part(["<a/>", "<b/>"])
     assert chosen == "<a/>"
     assert len(warnings) == 1 and "2" in warnings[0]
+
+
+def test_adopted_roundtrip_and_ignore_bad_source() -> None:
+    from papernest.services.word.store import Adopted
+
+    store = DocStore(style="nature", adopted=Adopted("2026-12-14T10:00:00", "superscript"))
+    xml = serialize(store)
+    assert parse(xml) == store
+    assert serialize(parse(xml)) == xml
+    assert parse(xml.replace('from="superscript"', 'from="bogus"')).adopted is None
+    assert serialize(DocStore(style="nature")).count("adopted") == 0

@@ -1,0 +1,901 @@
+{
+ "library": [
+  {
+   "citekey": "berg2024nitro",
+   "title": "Catalytic Hydrogenation of Nitroarenes over Single-Atom Iron Sites",
+   "authors": [
+    "Anna Berg",
+    "Carlos Mendez"
+   ],
+   "year": 2024,
+   "journal": "Journal of the American Chemical Society",
+   "doi": "10.1000/jacs.2024.0001"
+  },
+  {
+   "citekey": "okafor2023membrane",
+   "title": "Ion-Selective Polymer Membranes for Lithium Recovery from Brine",
+   "authors": [
+    "Chidi Okafor",
+    "Lena Hoffmann"
+   ],
+   "year": 2023,
+   "journal": "Journal of Membrane Science",
+   "doi": "10.1000/mem.2023.0457"
+  },
+  {
+   "citekey": "sato2022perovskite",
+   "title": "Interface Passivation Strategies for Wide-Bandgap Perovskite Photovoltaics",
+   "authors": [
+    "Haruto Sato",
+    "Mei Lin"
+   ],
+   "year": 2022,
+   "journal": "Nature Energy",
+   "doi": null
+  },
+  {
+   "citekey": "novak2021lipase",
+   "title": "Engineering Thermostable Lipases through Consensus Mutagenesis",
+   "authors": [
+    "Petra Novak",
+    "Jonas Weber"
+   ],
+   "year": 2021,
+   "journal": "ACS Catalysis",
+   "doi": "10.1000/acscat.2021.0112"
+  },
+  {
+   "citekey": "dubois2020graph",
+   "title": "Graph Neural Networks for Predicting Solvent Effects in Reaction Kinetics",
+   "authors": [
+    "Marie Dubois",
+    "Ravi Patel"
+   ],
+   "year": 2020,
+   "journal": "Chemical Science",
+   "doi": "10.1000/chemsci.2020.0873"
+  },
+  {
+   "citekey": "kim2024battery",
+   "title": "Operando Raman Spectroscopy of Sodium-Ion Battery Cathode Degradation",
+   "authors": [
+    "Joon Kim",
+    "Sara Ahmed"
+   ],
+   "year": 2024,
+   "journal": "Angewandte Chemie International Edition",
+   "doi": "10.1000/ange.2024.0331"
+  },
+  {
+   "citekey": "larsen2019cryo",
+   "title": "Cryo-Electron Microscopy Workflows for Membrane Protein Complexes",
+   "authors": [
+    "Erik Larsen",
+    "Yuki Tanaka"
+   ],
+   "year": 2019,
+   "journal": "Structure",
+   "doi": null
+  },
+  {
+   "citekey": "rossi2023microfluidic",
+   "title": "Microfluidic Droplet Screening for Directed Evolution Campaigns",
+   "authors": [
+    "Giulia Rossi",
+    "Tomas Vidal"
+   ],
+   "year": 2023,
+   "journal": "Lab on a Chip",
+   "doi": "10.1000/loc.2023.0215"
+  },
+  {
+   "citekey": "fischer2022catalysis",
+   "title": "Machine Learning Guided Discovery of Earth-Abundant Oxygen Evolution Catalysts",
+   "authors": [
+    "Lukas Fischer",
+    "Amira Haddad"
+   ],
+   "year": 2022,
+   "journal": "Nature Catalysis",
+   "doi": "10.1000/natcat.2022.0067"
+  },
+  {
+   "citekey": "silva2021polymer",
+   "title": "Sequence-Controlled Polymers via Automated Iterative Synthesis",
+   "authors": [
+    "Ana Silva",
+    "Peter Hunt"
+   ],
+   "year": 2021,
+   "journal": "Macromolecules",
+   "doi": null
+  },
+  {
+   "citekey": "brandt2024protein",
+   "title": "Deep Generative Models for De Novo Protein Binder Design",
+   "authors": [
+    "Noah Brandt",
+    "Eva Lindqvist"
+   ],
+   "year": 2024,
+   "journal": "Nature Biotechnology",
+   "doi": "10.1000/nbt.2024.0190"
+  },
+  {
+   "citekey": "moreau2020flow",
+   "title": "Continuous Flow Synthesis of Pharmaceutical Intermediates under Mild Conditions",
+   "authors": [
+    "Claire Moreau",
+    "Samuel Owusu"
+   ],
+   "year": 2020,
+   "journal": "Organic Process Research and Development",
+   "doi": "10.1000/oprd.2020.0044"
+  },
+  {
+   "citekey": "ibrahim2023spectro",
+   "title": "Spectroscopic Fingerprints of Hydrogen Bonding in Ionic Liquids",
+   "authors": [
+    "Yusuf Ibrahim",
+    "Nadia Corbin"
+   ],
+   "year": 2023,
+   "journal": "Physical Chemistry Chemical Physics",
+   "doi": null
+  },
+  {
+   "citekey": "garcia2022coating",
+   "title": "Self-Healing Coatings Based on Dynamic Covalent Networks for Steel",
+   "authors": [
+    "Luis Garcia",
+    "Ingrid Solberg"
+   ],
+   "year": 2022,
+   "journal": "Progress in Organic Coatings",
+   "doi": "10.1000/poc.2022.0099"
+  },
+  {
+   "citekey": "walsh2021cocrystal",
+   "title": "Crystal Engineering of Cocrystals for Improved Drug Solubility",
+   "authors": [
+    "Oliver Walsh",
+    "Priya Nair"
+   ],
+   "year": 2021,
+   "journal": "Crystal Growth & Design",
+   "doi": "10.1000/cgd.2021.0140"
+  },
+  {
+   "citekey": "walsh2018cocrystal",
+   "title": "Crystal Engineering of Cocrystals for Improved Drug Stability",
+   "authors": [
+    "Oliver Walsh",
+    "Hana Kobayashi"
+   ],
+   "year": 2018,
+   "journal": "Crystal Growth & Design",
+   "doi": null
+  },
+  {
+   "citekey": "zhang2023graphene",
+   "title": "基于石墨烯复合纳滤膜的水体有机污染物高效去除机理与性能评价研究",
+   "authors": [
+    "张伟",
+    "李明"
+   ],
+   "year": 2023,
+   "journal": "膜科学与技术",
+   "doi": "10.1000/mst.2023.0031"
+  },
+  {
+   "citekey": "wang2021perovskite",
+   "title": "钙钛矿太阳能电池界面缺陷钝化策略的研究进展与展望综述",
+   "authors": [
+    "王芳",
+    "赵磊"
+   ],
+   "year": 2021,
+   "journal": "化学进展",
+   "doi": null
+  },
+  {
+   "citekey": "liu2020dedup",
+   "title": "面向大规模数据的分布式文献去重算法设计与工程实现方法研究",
+   "authors": [
+    "刘洋",
+    "陈静"
+   ],
+   "year": 2020,
+   "journal": "计算机工程与应用",
+   "doi": "10.1000/cea.2020.0517"
+  },
+  {
+   "citekey": "sun2018superalloy",
+   "title": "热处理工艺对镍基高温合金微观组织与蠕变性能的影响规律分析",
+   "authors": [
+    "孙悦",
+    "周涛"
+   ],
+   "year": 2018,
+   "journal": "金属学报",
+   "doi": null
+  }
+ ],
+ "cases": [
+  {
+   "id": "acs-01",
+   "style": "acs",
+   "text": "Berg, A.; Mendez, C. Catalytic Hydrogenation of Nitroarenes over Single-Atom Iron Sites. J. Am. Chem. Soc. 2024, 146, 8001–8012. DOI: 10.1000/jacs.2024.0001.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "berg2024nitro",
+    "by": "doi"
+   },
+   "doi": "10.1000/jacs.2024.0001",
+   "url": null,
+   "year": 2024,
+   "first_author": "Berg",
+   "title": "Catalytic Hydrogenation of Nitroarenes over Single-Atom Iron Sites"
+  },
+  {
+   "id": "acs-02",
+   "style": "acs",
+   "text": "Okafor, C.; Hoffmann, L. Ion-Selective Polymer Membranes for Lithium Recovery from Brine. J. Membr. Sci. 2023, 680, 121700. DOI: 10.1000/mem.2023.0457.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "okafor2023membrane",
+    "by": "doi"
+   },
+   "doi": "10.1000/mem.2023.0457",
+   "url": null,
+   "year": 2023,
+   "first_author": "Okafor",
+   "title": "Ion-Selective Polymer Membranes for Lithium Recovery from Brine"
+  },
+  {
+   "id": "acs-03",
+   "style": "acs",
+   "text": "Sato, H.; Lin, M. Interface Passivation Strategies for Wide-Bandgap Perovskite Photovoltaics. Nat. Energy 2022, 7, 45–53.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "sato2022perovskite",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "Sato",
+   "title": "Interface Passivation Strategies for Wide-Bandgap Perovskite Photovoltaics"
+  },
+  {
+   "id": "acs-04",
+   "style": "acs",
+   "text": "Novak, P.; Weber, J. Engineering thermostable lipases through consensus mutagenesis. ACS Catal. 2021, 11, 2210–2219.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "novak2021lipase",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "Novak",
+   "title": "Engineering thermostable lipases through consensus mutagenesis"
+  },
+  {
+   "id": "acs-05",
+   "style": "acs",
+   "text": "Kim, J.; Ahmed, S. Operando Raman Spectroscopy of Na-Ion Battery Cathode Degradation. Angew. Chem. Int. Ed. 2024, 63, e202400331.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "kim2024battery",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2024,
+   "first_author": "Kim",
+   "title": "Operando Raman Spectroscopy of Na-Ion Battery Cathode Degradation"
+  },
+  {
+   "id": "acs-06",
+   "style": "acs",
+   "text": "Tanaka, Y.; Brandt, N. Quantum Dot Photocatalysts for Solar Hydrogen Evolution in Saline Water. J. Am. Chem. Soc. 2023, 145, 12044–12051.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2023,
+   "first_author": "Tanaka",
+   "title": "Quantum Dot Photocatalysts for Solar Hydrogen Evolution in Saline Water"
+  },
+  {
+   "id": "acs-07",
+   "style": "acs",
+   "text": "Dubois, M.; Patel, R. Graph Neural Networks for Predicting Solvent Effects in Reaction Kinetics. Chem. Sci. 2020, 11, 5520–5531. DOI: 10.1000/chemsci.2020.0873.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "dubois2020graph",
+    "by": "doi"
+   },
+   "doi": "10.1000/chemsci.2020.0873",
+   "url": null,
+   "year": 2020,
+   "first_author": "Dubois",
+   "title": "Graph Neural Networks for Predicting Solvent Effects in Reaction Kinetics"
+  },
+  {
+   "id": "acs-08",
+   "style": "acs",
+   "text": "Walsh, O.; Nair, P. Crystal Engineering of Cocrystals for Improved Drug Dosing. Cryst. Growth Des. 2019, 19, 300–310.",
+   "expect": {
+    "verdict": "candidates",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2019,
+   "first_author": "Walsh",
+   "title": "Crystal Engineering of Cocrystals for Improved Drug Dosing"
+  },
+  {
+   "id": "acs-09",
+   "style": "acs",
+   "text": "Garcia, L.; Solberg, I. Corrosion Protection Guidelines for Coastal Steel Structures. https://coatings.example.org/self-healing-steel (accessed 2024).",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": "https://coatings.example.org/self-healing-steel",
+   "year": null,
+   "first_author": "Garcia",
+   "title": "Corrosion Protection Guidelines for Coastal Steel Structures"
+  },
+  {
+   "id": "rsc-01",
+   "style": "rsc",
+   "text": "A. Dubois and R. Patel, Graph Neural Networks for Predicting Solvent Effects in Reaction Kinetics, Chem. Sci., 2020, 11, 5520–5531, DOI: 10.1000/chemsci.2020.0873.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "dubois2020graph",
+    "by": "doi"
+   },
+   "doi": "10.1000/chemsci.2020.0873",
+   "url": null,
+   "year": 2020,
+   "first_author": "Dubois",
+   "title": "Graph Neural Networks for Predicting Solvent Effects in Reaction Kinetics"
+  },
+  {
+   "id": "rsc-02",
+   "style": "rsc",
+   "text": "M. Rossi and T. Vidal, Microfluidic Droplet Screening for Directed Evolution Campaigns, Lab Chip, 2023, 23, 1500–1509.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "rossi2023microfluidic",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2023,
+   "first_author": "Rossi",
+   "title": "Microfluidic Droplet Screening for Directed Evolution Campaigns"
+  },
+  {
+   "id": "rsc-03",
+   "style": "rsc",
+   "text": "L. Fischer and A. Haddad, Machine learning guided discovery of earth-abundant oxygen evolution catalysts, Nat. Catal., 2022, 5, 310–318.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "fischer2022catalysis",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "Fischer",
+   "title": "Machine learning guided discovery of earth-abundant oxygen evolution catalysts"
+  },
+  {
+   "id": "rsc-04",
+   "style": "rsc",
+   "text": "A. Silva and P. Hunt, Sequence-Controlled Polymers via Automated Iterative Synthesis, Macromolecules, 2021, 54, 3001.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "silva2021polymer",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "Silva",
+   "title": "Sequence-Controlled Polymers via Automated Iterative Synthesis"
+  },
+  {
+   "id": "rsc-05",
+   "style": "rsc",
+   "text": "Y. Ibrahim and N. Corbin, Spectroscopic Fingerprints of Hydrogen Bonding in Ionic Liquids, Phys. Chem. Chem. Phys., 2023, 25, 1103–1111.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "ibrahim2023spectro",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2023,
+   "first_author": "Ibrahim",
+   "title": "Spectroscopic Fingerprints of Hydrogen Bonding in Ionic Liquids"
+  },
+  {
+   "id": "rsc-06",
+   "style": "rsc",
+   "text": "K. Osei and L. Bauer, Flow-based electrochemical fluorination of aliphatic amines, Green Chem., 2021, 23, 4567–4575.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "Osei",
+   "title": "Flow-based electrochemical fluorination of aliphatic amines"
+  },
+  {
+   "id": "nat-01",
+   "style": "nature",
+   "text": "Brandt, N. & Lindqvist, E. Deep Generative Models for De Novo Protein Binder Design. Nature Biotechnology 42, 880–889 (2024). doi:10.1000/nbt.2024.0190",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "brandt2024protein",
+    "by": "doi"
+   },
+   "doi": "10.1000/nbt.2024.0190",
+   "url": null,
+   "year": 2024,
+   "first_author": "Brandt",
+   "title": "Deep Generative Models for De Novo Protein Binder Design"
+  },
+  {
+   "id": "nat-02",
+   "style": "nature",
+   "text": "Sato, H. & Lin, M. Interface Passivation Strategies for Wide-Bandgap Perovskite Photovoltaics. Nature Energy 7, 45–53 (2022).",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "sato2022perovskite",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "Sato",
+   "title": "Interface Passivation Strategies for Wide-Bandgap Perovskite Photovoltaics"
+  },
+  {
+   "id": "nat-03",
+   "style": "nature",
+   "text": "Fischer, L. & Haddad, A. Machine learning guided discovery of earth-abundant oxygen evolution catalysts. Nature Catalysis 5, 310–318 (2022).",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "fischer2022catalysis",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "Fischer",
+   "title": "Machine learning guided discovery of earth-abundant oxygen evolution catalysts"
+  },
+  {
+   "id": "nat-04",
+   "style": "nature",
+   "text": "Haddad, A. & Kwon, S. Protein language models for enzyme function annotation. Nature 610, 77–84 (2022).",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "Haddad",
+   "title": "Protein language models for enzyme function annotation"
+  },
+  {
+   "id": "nat-05",
+   "style": "nature",
+   "text": "Walsh, O. & Nair, P. Crystal Engineering of Cocrystals for Improved Drug Dosing. Nature 590, 210–216 (2020).",
+   "expect": {
+    "verdict": "candidates",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2020,
+   "first_author": "Walsh",
+   "title": "Crystal Engineering of Cocrystals for Improved Drug Dosing"
+  },
+  {
+   "id": "nat-06",
+   "style": "nature",
+   "text": "Garcia, L. & Solberg, I. Self-healing coatings based on dynamic covalent networks for steel. Progress in Organic Coatings 165, 106700 (2022). doi:10.1000/poc.2022.0099",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "garcia2022coating",
+    "by": "doi"
+   },
+   "doi": "10.1000/poc.2022.0099",
+   "url": null,
+   "year": 2022,
+   "first_author": "Garcia",
+   "title": "Self-healing coatings based on dynamic covalent networks for steel"
+  },
+  {
+   "id": "ang-01",
+   "style": "angew",
+   "text": "J. Kim, S. Ahmed, “Operando Raman Spectroscopy of Sodium-Ion Battery Cathode Degradation”, Angew. Chem. Int. Ed. 2024, 63, e202400331. DOI: 10.1000/ange.2024.0331",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "kim2024battery",
+    "by": "doi"
+   },
+   "doi": "10.1000/ange.2024.0331",
+   "url": null,
+   "year": 2024,
+   "first_author": "Kim",
+   "title": "Operando Raman Spectroscopy of Sodium-Ion Battery Cathode Degradation"
+  },
+  {
+   "id": "ang-02",
+   "style": "angew",
+   "text": "E. Larsen, Y. Tanaka, “Cryo-Electron Microscopy Workflows for Membrane Protein Complexes”, Structure 2019, 27, 1412–1420.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "larsen2019cryo",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2019,
+   "first_author": "Larsen",
+   "title": "Cryo-Electron Microscopy Workflows for Membrane Protein Complexes"
+  },
+  {
+   "id": "ang-03",
+   "style": "angew",
+   "text": "G. Rossi, T. Vidal, “Microfluidic droplet screening for directed evolution campaigns”, Angew. Chem. Int. Ed. 2023, 62, e202301234.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "rossi2023microfluidic",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2023,
+   "first_author": "Rossi",
+   "title": "Microfluidic droplet screening for directed evolution campaigns"
+  },
+  {
+   "id": "ang-04",
+   "style": "angew",
+   "text": "C. Moreau, S. Owusu, “Continuous Flow Synthesis of Pharmaceutical Intermediates under Mild Conditions”, Angew. Chem. Int. Ed. 2020, 59, 9876–9882.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "moreau2020flow",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2020,
+   "first_author": "Moreau",
+   "title": "Continuous Flow Synthesis of Pharmaceutical Intermediates under Mild Conditions"
+  },
+  {
+   "id": "ang-05",
+   "style": "angew",
+   "text": "M. Chen, H. Zhou, “Electrochemical C–H Amination of Heteroarenes Using Recyclable Mediators”, Angew. Chem. Int. Ed. 2022, 61, e202207890.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "Chen",
+   "title": "Electrochemical C–H Amination of Heteroarenes Using Recyclable Mediators"
+  },
+  {
+   "id": "ang-06",
+   "style": "angew",
+   "text": "S. Ahmed, J. Kim, “Operando Raman Spectroscopy of Sodium-Ion Battery Cathode Degr.”, Angew. Chem. Int. Ed. 2024, 63, e202400331.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "kim2024battery",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2024,
+   "first_author": "Ahmed",
+   "title": "Operando Raman Spectroscopy of Sodium-Ion Battery Cathode Degr."
+  },
+  {
+   "id": "apa-01",
+   "style": "apa",
+   "text": "Dubois, M., & Patel, R. (2020). Graph neural networks for predicting solvent effects in reaction kinetics. Chemical Science, 11(20), 5520–5531. https://doi.org/10.1000/chemsci.2020.0873",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "dubois2020graph",
+    "by": "doi"
+   },
+   "doi": "10.1000/chemsci.2020.0873",
+   "url": null,
+   "year": 2020,
+   "first_author": "Dubois",
+   "title": "Graph neural networks for predicting solvent effects in reaction kinetics"
+  },
+  {
+   "id": "apa-02",
+   "style": "apa",
+   "text": "Novak, P., & Weber, J. (2021). Engineering thermostable lipases through consensus mutagenesis. ACS Catalysis, 11(4), 2210–2219.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "novak2021lipase",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "Novak",
+   "title": "Engineering thermostable lipases through consensus mutagenesis"
+  },
+  {
+   "id": "apa-03",
+   "style": "apa",
+   "text": "Silva, A., & Hunt, P. (2021). Sequence-controlled polymers via automated iterative synthesis. Macromolecules, 54(7), 3001–3010.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "silva2021polymer",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "Silva",
+   "title": "Sequence-controlled polymers via automated iterative synthesis"
+  },
+  {
+   "id": "apa-04",
+   "style": "apa",
+   "text": "Walsh, O., & Nair, P. (2021). Crystal engineering of cocrystals for improved drug solubility. Crystal Growth & Design, 21(3), 1155–1163.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "walsh2021cocrystal",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "Walsh",
+   "title": "Crystal engineering of cocrystals for improved drug solubility"
+  },
+  {
+   "id": "apa-05",
+   "style": "apa",
+   "text": "Schmidt, R., & Lee, J. (2019). Long-read nanopore sequencing of enzyme variant libraries. Nucleic Acids Research, 47(9), 4410–4421.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2019,
+   "first_author": "Schmidt",
+   "title": "Long-read nanopore sequencing of enzyme variant libraries"
+  },
+  {
+   "id": "apa-06",
+   "style": "apa",
+   "text": "Okafor, C., & Hoffmann, L. (2023). Ion-selective polymer membranes for lithium recovery from brine. Journal of Membrane Science, 680, 121700. https://doi.org/10.1000/mem.2023.0457",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "okafor2023membrane",
+    "by": "doi"
+   },
+   "doi": "10.1000/mem.2023.0457",
+   "url": null,
+   "year": 2023,
+   "first_author": "Okafor",
+   "title": "Ion-selective polymer membranes for lithium recovery from brine"
+  },
+  {
+   "id": "apa-07",
+   "style": "apa",
+   "text": "Ibrahim, Y., & Corbin, N. (2023). Spectroscopic fingerprints of hydrogen bonding in ionic liquids. Physical Chemistry Chemical Physics, 25(2), 1103–1111.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "ibrahim2023spectro",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2023,
+   "first_author": "Ibrahim",
+   "title": "Spectroscopic fingerprints of hydrogen bonding in ionic liquids"
+  },
+  {
+   "id": "apa-08",
+   "style": "apa",
+   "text": "Mendez, C. (2023). Open catalogue of ionic liquid spectra [Web page]. https://spectra.example.org/ionic-liquids",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": "https://spectra.example.org/ionic-liquids",
+   "year": 2023,
+   "first_author": "Mendez",
+   "title": "Open catalogue of ionic liquid spectra"
+  },
+  {
+   "id": "gbt-01",
+   "style": "gbt7714",
+   "text": "张伟, 李明. 基于石墨烯复合纳滤膜的水体有机污染物高效去除机理与性能评价研究[J]. 膜科学与技术, 2023, 43(2): 10-18. DOI: 10.1000/mst.2023.0031.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "zhang2023graphene",
+    "by": "doi"
+   },
+   "doi": "10.1000/mst.2023.0031",
+   "url": null,
+   "year": 2023,
+   "first_author": "张伟",
+   "title": "基于石墨烯复合纳滤膜的水体有机污染物高效去除机理与性能评价研究"
+  },
+  {
+   "id": "gbt-02",
+   "style": "gbt7714",
+   "text": "王芳, 赵磊. 钙钛矿太阳能电池界面缺陷钝化策略的研究进展与展望综述[J]. 化学进展, 2021, 33(5): 800-812.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "wang2021perovskite",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2021,
+   "first_author": "王芳",
+   "title": "钙钛矿太阳能电池界面缺陷钝化策略的研究进展与展望综述"
+  },
+  {
+   "id": "gbt-03",
+   "style": "gbt7714",
+   "text": "刘洋, 陈静. 面向大规模数据的分布式文献去重算法设计与工程实现方法研究[J]. 计算机工程与应用, 2020, 56(17): 120-127. DOI: 10.1000/cea.2020.0517.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "liu2020dedup",
+    "by": "doi"
+   },
+   "doi": "10.1000/cea.2020.0517",
+   "url": null,
+   "year": 2020,
+   "first_author": "刘洋",
+   "title": "面向大规模数据的分布式文献去重算法设计与工程实现方法研究"
+  },
+  {
+   "id": "gbt-04",
+   "style": "gbt7714",
+   "text": "孙悦, 周涛. 热处理工艺对镍基高温合金微观组织与蠕变性能的影响规律分析[J]. 金属学报, 2018, 54(9): 1301-1310.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "sun2018superalloy",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2018,
+   "first_author": "孙悦",
+   "title": "热处理工艺对镍基高温合金微观组织与蠕变性能的影响规律分析"
+  },
+  {
+   "id": "gbt-05",
+   "style": "gbt7714",
+   "text": "赵敏, 钱浩. 基于深度学习的工业管道焊缝缺陷自动检测方法研究[J]. 仪器仪表学报, 2022, 43(4): 88-96.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": null,
+   "year": 2022,
+   "first_author": "赵敏",
+   "title": "基于深度学习的工业管道焊缝缺陷自动检测方法研究"
+  },
+  {
+   "id": "gbt-06",
+   "style": "gbt7714",
+   "text": "Berg A, Mendez C. Catalytic hydrogenation of nitroarenes over single-atom iron sites[J]. Journal of the American Chemical Society, 2024, 146(12): 8001-8012. DOI: 10.1000/jacs.2024.0001.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "berg2024nitro",
+    "by": "doi"
+   },
+   "doi": "10.1000/jacs.2024.0001",
+   "url": null,
+   "year": 2024,
+   "first_author": "Berg",
+   "title": "Catalytic hydrogenation of nitroarenes over single-atom iron sites"
+  },
+  {
+   "id": "gbt-07",
+   "style": "gbt7714",
+   "text": "Brandt N, Lindqvist E. Deep generative models for de novo protein binder design[J]. Nature Biotechnology, 2024, 42(5): 880-889.",
+   "expect": {
+    "verdict": "sure",
+    "citekey": "brandt2024protein",
+    "by": "title"
+   },
+   "doi": null,
+   "url": null,
+   "year": 2024,
+   "first_author": "Brandt",
+   "title": "Deep generative models for de novo protein binder design"
+  },
+  {
+   "id": "gbt-08",
+   "style": "gbt7714",
+   "text": "Berg A. Solvent parameter database for reaction kinetics[EB/OL]. https://data.example.org/solvent-params, 2022.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": "https://data.example.org/solvent-params",
+   "year": 2022,
+   "first_author": "Berg",
+   "title": "Solvent parameter database for reaction kinetics"
+  },
+  {
+   "id": "gbt-09",
+   "style": "gbt7714",
+   "text": "张伟. 高校实验室安全培训课程讲义[EB/OL]. https://courses.example.org/lab-safety, 2023.",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": "https://courses.example.org/lab-safety",
+   "year": 2023,
+   "first_author": "张伟",
+   "title": "高校实验室安全培训课程讲义"
+  },
+  {
+   "id": "web-04",
+   "style": "acs",
+   "text": "Okafor, C. Ion-selective membrane test protocol. https://protocols.example.org/membrane-test (accessed 2024).",
+   "expect": {
+    "verdict": "unknown",
+    "citekey": null,
+    "by": null
+   },
+   "doi": null,
+   "url": "https://protocols.example.org/membrane-test",
+   "year": null,
+   "first_author": "Okafor",
+   "title": "Ion-selective membrane test protocol"
+  }
+ ]
+}
