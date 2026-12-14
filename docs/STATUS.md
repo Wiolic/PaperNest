@@ -61,7 +61,8 @@
 - **10d 第 0 段摸底**（2026-12-14，架构档，用户在场）：用户在 Edge（挂 EasyConnect，FlClash TUN 全局下出版商流量不走学校 VPN，所以仍要机构登录）里操作，架构档只截屏看地址、Elements 与请求网址。Wiley、ACS、Nature、Science 四家都能带 entityID 直达学校认证页；学校认证页是单页应用、登录按钮在表单外，`requestSubmit` 无效。按用户要求改为更通用的做法：SSO 入口**按平台**（atypon / shibboleth_sp / springer_nature）配模板，提交方式默认 `auto`（自动找唯一"登录"按钮）。规格 08c 第 1、2、3、5.3、5.4、5.6、8、9 节已改，新增第 11 节摸底结果与脱敏样例清单。见「10d 第 0 段摸底」。
 - **10d 第 1 段**（2026-12-14，执行档）：软件侧自动登录——`AutologinCfg`、凭据两键、`autologin.json`、`services/autologin.py` 与三入口、SSO 平台规则与拼接、`acquire_assist` 的 `LoginGate` 与三个 `/v1/login/*` 端点；见"阶段 10d 第 1 段"。
 - **10d 第 2 段**（2026-12-14，执行档，分支 `worktree-agent-a102abcd1ad60d3d0`）：扩展侧自动登录——`lib/autologin.js` 编排、`lib/login_inject.js` 两个注入函数、选项页授权认证主机、静态扫描改写、认证页样例 11 个；`node --test extension/test` 169 过。接收端（第 1 段）并行实现，未联调；见「阶段 10d 第 2 段」。
-- **下一步**：10d 第 1、2 段（Sonnet，可并行）与 10f 第 1 段（纯算法，可并行）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
+- **10d 第 1、2 段合并**（2026-12-14，架构档）：两分支合入 main；补正闸门"已登录"按出版商记（`done_publishers`，换一家出版商另开一次 running，规格 4.2 已改）；裁决两段待决 10 条（见「10d 第 1、2 段合并与裁决」）。全量：unit 2401 过 1 跳、integration 484、gui 400、node 169 全过，ruff、pyright 0 错。
+- **下一步**：10d 第 3 段界面与说明（Sonnet），可与 10f 第 1 段（纯算法）并行；之后 10d 第 4 段 ★ 验收（Opus，用户在场）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
 
@@ -102,6 +103,15 @@
 - **RIS 是否写 `VL/IS/SP`**：目前只写旧脚本的字段（TY、AU、TI、JO、PY、DO、UR、N1、ER）。同上，EndNote 实测后定。 **已裁决**：加，字段非空才写，页码区间拆成 `SP`/`EP`。
 
 第 11–38 条（阶段 2 三段执行中记下的问题）已在阶段 2 验收时全部裁决，见下方"阶段 2 验收"记录；原文见 git 历史（提交 `ba7b031`）。
+
+### 10d 第 1、2 段合并与裁决（架构档，2026-12-14）
+
+- 合并：`worktree-agent-a43206354b21aa554`（第 1 段软件侧）、`worktree-agent-a102abcd1ad60d3d0`（第 2 段扩展侧），STATUS 冲突两边条目都保留。
+- 补正（规格漏洞）：原规格 `LoginGate.done` 后一律回 `already_logged_in`，但学校会话按认证主机共享、每家出版商要各走一次 SAML——Wiley 登完后 ACS 会被误报无权访问。改为闸门记 `done_publishers`，只有同一家才回 `already_logged_in`，换一家另开 running（学校会话在时不耗凭据，不在时可再下发一次，仍受每会话 2 次约束）。新增测试 `test_other_publisher_after_done_opens_new_running`。
+- 协议增补（已实现，规格 4.2 表格未逐字改，以代码与本条为准）：`/v1/session.autologin` 另带 `submit_settle_s`、`form_wait_s`、`second_factor_markers`、`error_markers`；credentials 的 `selectors` 另带 `submit_mode`、`submit_texts`、`form_wait_ms`、`submit_settle_ms`；`wait` 响应带 `retry_after_s: 30`；扩展发 `failed`/`timeout`/`no_permission` 后不再补 report，接收端自记 owner 篇结论。
+- 裁决第 2 段待决：标记随会话下发（已做，扩展不再为检查耗一次凭据）；轮询 30 秒可；"中转页被提前判回到出版商"（ACS `Shibboleth.sso`、Nature `secure.nature.com`）留 ★ 验收看日志；login/result 后不补 report（已由接收端兜底）。
+- 裁决第 1 段待决：`AssistResult.autologin` 维持 `captcha`→`second_factor`、`no_permission`→`timeout` 的合并（`autologin.json` 保留原值）；启用开关不要求凭据已存，缺凭据时 plan 为 `incomplete` 并警告；设置页提醒条只对 `failed`/`timeout`/`no_permission` 出现（第 3 段落实）；非 owner 的 result 静默忽略、`detail` 不记；三端点 pending 由处理器判；CLI 标记选项整体替换。均照执行档做法，不改。
+- `docs/openapi.json` 由执行档按快照测试重生成（新增三条路由），已核对只含新路由。
 
 ### 10d 第 0 段摸底（架构档，用户在场，2026-12-14）
 

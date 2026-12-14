@@ -123,7 +123,7 @@ springer_nature: "https://sp.nature.com/saml/login?idp={idp}&targetUrl={target}"
 
 **`login/begin`**（处理器）：
 1. 本会话未启用自动登录、该篇不是 `pending`、主机不属于有 SSO 入口（`sso_platform` 或 `sso_url_template`）的规则、或该篇已经 begin 过一次（每篇至多一次）→ `stop: "login_required"`（扩展按 8b 原路 `report(login_required)`，整批暂停）。
-2. `LoginGate.state = failed` → `stop: "login_failed"`；`paused` → `stop: <暂停原因>`；`running` 且 owner 不是本篇 → `wait`；`done` → `stop: "already_logged_in"`（扩展把它当作"登录后仍无权访问"，报 `no_access`，不暂停）。
+2. `LoginGate.state = failed` → `stop: "login_failed"`；`paused` → `stop: <暂停原因>`；`running` 且 owner 不是本篇 → `wait`；`done` 且**本篇所属出版商规则**已登录成功过 → `stop: "already_logged_in"`（扩展把它当作"登录后仍无权访问"，报 `no_access`，不暂停）；`done` 但换了一家出版商 → 照第 4 条另开一次 running（学校会话按认证主机共享，每家出版商要各走一次 SAML；学校会话还在时不会再到认证页、不耗凭据，不在时可再下发一次，受第 3 条"至多 2 次"约束）。闸门因此另记 `done_publishers`（2026-12-14 合并第 1 段时架构档补正）。
 3. `attempts ≥ 2` → `stop: "login_failed"`。
 4. 否则 `state = running`、`owner_doi = doi`、拼 `sso_url`（第 3 节；`landing` 的主机必须与 `host` 一致且属于同一规则，否则 `stop`）→ `go`。
 
