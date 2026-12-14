@@ -1050,7 +1050,8 @@ def ingest_from_review(
 ) -> ReviewIngestResult:
     """`meta_check` 裁决"入库"：同步建条目；`write_notes` 时调一次 P12（缓存命中不重复调）。
 
-    `doi_mismatch` 必须给 `use`（found | candidate）；`candidate` 去掉 DOI。
+    `doi_mismatch` 必须给 `use`（found | candidate）；`candidate` 整条按文件题录，DOI 也用文件里的
+    （10e 验收裁决：用户选"按文件的"就是信文件，DOI 不丢）。
     `suspect_duplicate` 是用户明确要入库，不再查重；`use` 对它没有意义，给了就忽略并提示。
     """
     reason = payload.get("reason")
@@ -1060,8 +1061,8 @@ def ingest_from_review(
         if use == "found":
             cand = MetaCandidate.model_validate(payload["found"])
         elif use == "candidate":
-            cand = cand.model_copy(update={"doi": None})
-            cand.warnings.append("已按审核不使用文件里的 DOI")
+            cand = cand.model_copy(deep=True)
+            cand.warnings.append("已按审核采用文件里的题录与 DOI（DOI 查到的记录标题与文件不一致）")
         else:
             raise PaperNestError(
                 ErrorCode.INVALID_ARGUMENT,

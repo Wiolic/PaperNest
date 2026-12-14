@@ -145,12 +145,13 @@ def test_doi_mismatch_use_found(ctx: ServiceContext, tmp_path: Path) -> None:
     assert res.citekey in {t.citekey for t in ctx.state.triage_list()}
 
 
-def test_doi_mismatch_use_candidate_drops_doi(ctx: ServiceContext, tmp_path: Path) -> None:
+def test_doi_mismatch_use_candidate_keeps_file_doi(ctx: ServiceContext, tmp_path: Path) -> None:
+    # 10e 验收裁决：选"按文件的"时 DOI 也用文件里的，不丢
     item = mismatch_item(ctx, tmp_path)
     res = decide(ctx, item, action="ingest", use="candidate")
     p = note_of(ctx, res.citekey or "").paper
-    assert p.title == FILE_TITLE and p.doi is None
-    assert any("不使用文件里的 DOI" in w for w in res.warnings)
+    assert p.title == FILE_TITLE and p.doi == item.payload["candidate"]["doi"] and p.doi
+    assert any("文件里的题录与 DOI" in w for w in res.warnings)
 
 
 def test_doi_mismatch_with_notes_calls_p12_once(ctx: ServiceContext, tmp_path: Path) -> None:

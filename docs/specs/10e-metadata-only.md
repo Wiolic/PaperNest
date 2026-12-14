@@ -161,7 +161,7 @@ FileSource: {kind: "file", path: str} | {kind: "file", data_b64: str, filename: 
 - **查新候选**：已有 OpenAlex 的题录与摘要；有 DOI 时再查 Crossref，用它补卷期页、作者、出处并核对标题；查不到就用 OpenAlex 的。没有 DOI 的候选直接用 OpenAlex 的。
 - **文件条目有 DOI**（"先核对"）：Crossref → OpenAlex 取记录，与文件标题比相似度（`textsim.title_similarity`，阈值 `[ingest] crossref_title_threshold`，默认 0.90）：
   - ≥ 阈值：**用查到的题录**（标题、作者、年、出处、卷期页、类型），文件只补查到记录里为空的项（摘要、url、关键词）。
-  - < 阈值：进审核 `meta_check`（`reason: doi_mismatch`），两边题录都放进 payload，由用户选"按查到的"、"按文件的（去掉 DOI）"或"跳过"。
+  - < 阈值：进审核 `meta_check`（`reason: doi_mismatch`），两边题录都放进 payload，由用户选"按查到的"、"按文件的（整条用文件题录，DOI 也保留文件里的；10e 验收裁决，原为去掉 DOI）"或"跳过"。
   - 都查不到或网络失败：按文件题录入库，DOI 保留，条目 warnings 记"DOI 未核实：<原因>"。
 - **文件条目无 DOI**：按文件题录入库，不查标题（避免几百次检索；以后可用 `paper enrich` 补）。
 
@@ -231,7 +231,7 @@ def apply_ingest_meta(ctx, plan_id: str, selected: list[str] | None = None,
 ### 5.4 审核 `meta_check`
 
 - payload：`reason`（`doi_mismatch` | `suspect_duplicate`）、`candidate`（文件或来源题录）、`found`（查到的记录，仅 `doi_mismatch`）、`match`（命中 citekey 与相似度，仅 `suspect_duplicate`）、`write_notes`、`similarity`。
-- 决定（`services.review.resolve`）：`{"action": "skip"}`；`{"action": "ingest", "use": "found" | "candidate"}`（`use` 只对 `doi_mismatch` 有意义；`candidate` 时去掉 DOI）。`ingest` 同步建条目（若 `write_notes` 则调一次 P12，与 PDF 审核裁决后调 LLM 的口径相同）。
+- 决定（`services.review.resolve`）：`{"action": "skip"}`；`{"action": "ingest", "use": "found" | "candidate"}`（`use` 只对 `doi_mismatch` 有意义；`candidate` 时整条用文件题录，DOI 保留）。`ingest` 同步建条目（若 `write_notes` 则调一次 P12，与 PDF 审核裁决后调 LLM 的口径相同）。
 
 ## 6. 之后拿到 PDF
 
@@ -379,3 +379,12 @@ def apply_attach_pdf(ctx, plan: AttachPlan) -> AttachResult
 | 2 | 第 6、7 节：自动挂回、手动附上、找 PDF、`fulltext_rewrite`、重生成/doctor/导出/性能数据适配 | 1 | 改动入库提交路径，全量测试必须过 |
 | 3 | 第 9 节三入口与 OpenAPI；第 7.3 节查新结果导出 RIS/BibTeX；第 8 节桌面界面与使用说明 | 2 | 界面由架构档复核、截图 `docs/screens/10e-*.png` |
 | 4 | ★ 第 12 节手工验收 | 3 | 架构档主持 |
+
+## 14. 验收追加：Word 参考文献表的文字格式（2026-12-14，用户在场定）
+
+用户要求插入 Word 的引用与参考文献表"文字格式"照投稿稿件（JACS 稿：正文 Times New Roman 12 磅、2 倍行距、两端对齐；参考文献每条同正文、悬挂缩进 0.75 cm；小节标题为加粗 14 磅普通段落）。只改文字格式，不改引用样式（CSL）。为对其他文档同样适用，按"跟随文档"做，不写死数值：
+
+- **引用号**：不变（只设上标等字符格式，字体字号跟随所在段落，原本如此）。
+- **参考文献表**（`ComDoc.set_bibliography`，每次刷新都套）：先套内置"书目"样式，再照**第一处引用所在正文段**复制段落格式（行距、对齐、段前段后）与字体、字号（取该段第一个字符），另加悬挂缩进 21.25 磅（0.75 cm，左缩进 = 正文左缩进 + 21.25）；先清字符单位缩进。文档里还没有引用时只用"书目"样式。某项被 Word 拒绝时跳过，不影响刷新。
+- **"参考文献"标题**（`create_bibliography_at_end` 新建表时）：从文末往前至多 300 段，找一个已有的小节标题（2–40 字、整段加粗、不以句号或冒号结尾、不在表格与控件里），照抄其样式、段落格式与字体；找不到才用"标题 1"。
+- 本机 Word 自验（稿件副本，3 条 ACS）：表的段落为 `line=480`、`ind left=425 hanging=425`、`jc=both`，标题与稿件 "Acknowledgments" 相同（加粗 14 磅），与原稿参考文献逐项一致。COM 部分不进 pytest（同第 10 节 `com.py` 惯例，手工验收覆盖）。
