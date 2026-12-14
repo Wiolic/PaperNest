@@ -458,3 +458,41 @@ def test_concurrent_search_from_threads(idx: Index) -> None:
     fn: Callable[[int], int] = lambda _i: idx.search(_q(text="catalyst")).total  # noqa: E731
     with ThreadPoolExecutor(4) as ex:
         assert set(ex.map(fn, range(20))) == {idx.search(_q(text="catalyst")).total}
+
+
+def test_concurrent_sync_from_two_instances_does_not_collide(
+    lib: Library, idx: Index, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """后台任务与界面各持一个 Index；一方读完现有行后另一方插入同一条，不能撞 UNIQUE。"""
+    import threading
+
+    ck = "2025-JACS-Raced-Entry"
+    write_note(lib.note_path(ck), Note(paper=make_paper(citekey=ck, title="Raced entry")))
+    other = Index(lib)
+    errors: list[BaseException] = []
+
+    def run_other() -> None:
+        try:
+            other.sync()
+        except BaseException as e:  # noqa: BLE001 - 收集后断言
+            errors.append(e)
+
+    real_scandir = index_mod.os.scandir
+    fired: list[threading.Thread] = []
+
+    def scandir(path: object) -> object:
+        # 在 idx 扫描 notes/ 时（已读完 known）让另一个实例抢先同步
+        if not fired and Path(str(path)) == lib.notes_dir:
+            t = threading.Thread(target=run_other)
+            fired.append(t)
+            t.start()
+            t.join(timeout=0.5)
+        return real_scandir(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(index_mod.os, "scandir", scandir)
+    idx.sync()
+    monkeypatch.setattr(index_mod.os, "scandir", real_scandir)
+    fired[0].join(timeout=30)
+    other.close()
+    assert errors == []
+    assert idx.get(ck) is not None

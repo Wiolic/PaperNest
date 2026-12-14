@@ -326,8 +326,9 @@ class Index:
         return has_main, si
 
     def sync(self) -> SyncReport:
-        with self._lock:
-            conn = self._connect()
+        # 先拿写锁再读现有行：另一个连接（如后台任务里的 Index）可能刚插入同一条，
+        # 在事务外读 known 会以为是新条目，再插入就撞 UNIQUE（10e 验收时遇到）。
+        with self._lock, self._tx() as conn:
             report = SyncReport()
             vocab = Vocab.load(self.library.root / "vocab")
             vocab_hash = self._vocab_hash()
@@ -355,70 +356,70 @@ class Index:
                         if e.is_file() and e.name.endswith(".md") and not e.name.startswith("."):
                             on_disk[e.name[:-3]] = Path(e.path)
 
-            with self._tx() as tx:
-                for ck in sorted(set(known) | set(broken)):
-                    if ck not in on_disk:
-                        self._delete_paper(tx, ck)
-                        tx.execute("DELETE FROM index_errors WHERE citekey=?", (ck,))
-                        if ck in known:
-                            report.removed.append(ck)
-
-                for ck in sorted(on_disk):
-                    path = on_disk[ck]
-                    stat = _file_stat(path)
-                    if stat is None:
-                        continue
-                    size, mtime = stat
-                    prev = known.get(ck) or broken.get(ck)
-                    if prev and not vocab_changed and prev[0] == size and prev[1] == mtime:
-                        report.unchanged += 1
-                        if ck in old_errors:
-                            report.errors.append(IndexError_(citekey=ck, error=old_errors[ck]))
-                        continue
-                    try:
-                        digest = _sha256(path.read_bytes())
-                    except OSError as e:
-                        self._record_error(tx, ck, str(e), size, mtime, "")
-                        report.errors.append(IndexError_(citekey=ck, error=str(e)))
-                        continue
-                    if prev and not vocab_changed and prev[2] == digest:
-                        # 只是 mtime 变了（如复制、touch），内容没变，不重新解析
-                        table = "papers" if ck in known else "index_errors"
-                        tx.execute(
-                            f"UPDATE {table} SET note_size=?, note_mtime=? WHERE citekey=?",
-                            (size, mtime, ck),
-                        )
-                        report.unchanged += 1
-                        if ck in old_errors:
-                            report.errors.append(IndexError_(citekey=ck, error=old_errors[ck]))
-                        continue
-                    try:
-                        note = read_note(path, sections_cfg)
-                    except PaperNestError as e:
-                        if ck in known:
-                            self._delete_paper(tx, ck)
-                            report.removed.append(ck)
-                        self._record_error(tx, ck, e.message, size, mtime, digest)
-                        report.errors.append(IndexError_(citekey=ck, error=e.message))
-                        continue
+            tx = conn
+            for ck in sorted(set(known) | set(broken)):
+                if ck not in on_disk:
+                    self._delete_paper(tx, ck)
                     tx.execute("DELETE FROM index_errors WHERE citekey=?", (ck,))
-                    existed = ck in known
-                    if existed:
-                        self._delete_paper(tx, ck)
-                    self._insert_paper(tx, note, vocab, size, mtime, digest)
-                    if existed:
-                        report.updated.append(ck)
-                    else:
-                        report.added.append(ck)
+                    if ck in known:
+                        report.removed.append(ck)
 
-                self._refresh_files(tx, has_main, si_count)
-                self._sync_fulltext(tx, set(on_disk))
-                self._sync_performance(tx)
-                tx.execute(
-                    "INSERT INTO meta VALUES('vocab_hash', ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    (vocab_hash,),
-                )
+            for ck in sorted(on_disk):
+                path = on_disk[ck]
+                stat = _file_stat(path)
+                if stat is None:
+                    continue
+                size, mtime = stat
+                prev = known.get(ck) or broken.get(ck)
+                if prev and not vocab_changed and prev[0] == size and prev[1] == mtime:
+                    report.unchanged += 1
+                    if ck in old_errors:
+                        report.errors.append(IndexError_(citekey=ck, error=old_errors[ck]))
+                    continue
+                try:
+                    digest = _sha256(path.read_bytes())
+                except OSError as e:
+                    self._record_error(tx, ck, str(e), size, mtime, "")
+                    report.errors.append(IndexError_(citekey=ck, error=str(e)))
+                    continue
+                if prev and not vocab_changed and prev[2] == digest:
+                    # 只是 mtime 变了（如复制、touch），内容没变，不重新解析
+                    table = "papers" if ck in known else "index_errors"
+                    tx.execute(
+                        f"UPDATE {table} SET note_size=?, note_mtime=? WHERE citekey=?",
+                        (size, mtime, ck),
+                    )
+                    report.unchanged += 1
+                    if ck in old_errors:
+                        report.errors.append(IndexError_(citekey=ck, error=old_errors[ck]))
+                    continue
+                try:
+                    note = read_note(path, sections_cfg)
+                except PaperNestError as e:
+                    if ck in known:
+                        self._delete_paper(tx, ck)
+                        report.removed.append(ck)
+                    self._record_error(tx, ck, e.message, size, mtime, digest)
+                    report.errors.append(IndexError_(citekey=ck, error=e.message))
+                    continue
+                tx.execute("DELETE FROM index_errors WHERE citekey=?", (ck,))
+                existed = ck in known
+                if existed:
+                    self._delete_paper(tx, ck)
+                self._insert_paper(tx, note, vocab, size, mtime, digest)
+                if existed:
+                    report.updated.append(ck)
+                else:
+                    report.added.append(ck)
+
+            self._refresh_files(tx, has_main, si_count)
+            self._sync_fulltext(tx, set(on_disk))
+            self._sync_performance(tx)
+            tx.execute(
+                "INSERT INTO meta VALUES('vocab_hash', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (vocab_hash,),
+            )
             return report
 
     def _record_error(
