@@ -181,14 +181,15 @@ def test_begin_stop_reasons_before_gate(rig: Rig, ready: None) -> None:
         out["mismatch"] = rig.rcv.login_begin(DOIS[0], ACS, landing(WILEY))
         # landing 是 http
         out["http"] = rig.rcv.login_begin(DOIS[0], ACS, f"http://{ACS}/doi/x")
-        # 第二篇已 claim：不再是 pending
+        # 第二篇已有结论（claim 后报了 not_pdf）：既不是 pending 也不是 claimed
         rig.rcv.claim(DOIS[1])
-        out["claimed"] = rig.rcv.login_begin(DOIS[1], ACS, landing(ACS, 1))
+        rig.rcv.report(DOIS[1], "not_pdf")
+        out["done"] = rig.rcv.login_begin(DOIS[1], ACS, landing(ACS, 1))
         # 之后第一篇仍可正常 begin（前面的拒绝没有消耗名额）
         out["ok"] = rig.rcv.login_begin(DOIS[0], ACS, landing(ACS))
 
     run_script(rig, step)
-    for k in ("no_sso_rule", "no_rule", "mismatch", "http", "claimed"):
+    for k in ("no_sso_rule", "no_rule", "mismatch", "http", "done"):
         assert (out[k].go, out[k].stop) == (False, "login_required"), k
     assert out["ok"].go is True
 
@@ -617,3 +618,64 @@ def test_owner_item_gets_verdict_without_extension_report(
     assert res.paused is not None and res.paused.reason == verdict
     row = rig.ctx.state.wanted_get(w0.id)
     assert row is not None and row.failure_reason == verdict and row.attempts == 1
+
+
+# ---- 取回的不是 PDF 再转登录（规格 08c 5.2 第 2 条，10d ★ 验收发现） ----
+
+
+def test_claimed_item_can_begin_login_and_claim_again(rig: Rig, ready: None) -> None:
+    """未登录页也带 citation_pdf_url：先 claim、取回网页，再 begin。
+
+    那次请求记 not_pdf，登录后再领一次。
+    """
+    out: dict[str, Any] = {}
+
+    def step() -> None:
+        assert rig.rcv.claim(DOIS[0], ACS).go
+        out["begin"] = rig.rcv.login_begin(DOIS[0], ACS, landing(ACS))
+        out["state"] = {i.doi: i.state for i in rig.rcv.session().items}[DOIS[0]]
+        rig.rcv.login_credentials(DOIS[0], AUTH)
+        rig.rcv.login_result(DOIS[0], "ok")
+        out["claim2"] = rig.rcv.claim(DOIS[0], ACS)
+        rig.rcv.deliver(DOIS[0], _pdf(0))
+
+    res = run_script(rig, step, n=1)
+    assert out["begin"].go and out["state"] == "pending"
+    assert out["claim2"].go
+    assert res.caught == 1 and res.autologin == "ok"
+    rows = rig.log_rows("extension")
+    assert [r["outcome"] for r in rows] == ["not_pdf", "ok"]
+    assert "转自动登录" in rows[0]["detail"]
+
+
+def test_claimed_item_after_publisher_done_is_reopened_for_retry(rig: Rig, ready: None) -> None:
+    """同家已登录过：回 already_logged_in，且把本篇放回 pending，扩展重载后可再领一次。"""
+    out: dict[str, Any] = {}
+
+    def step() -> None:
+        rig.rcv.login_begin(DOIS[0], ACS, landing(ACS))
+        rig.rcv.login_credentials(DOIS[0], AUTH)
+        rig.rcv.login_result(DOIS[0], "ok")
+        assert rig.rcv.claim(DOIS[1], ACS).go
+        out["begin"] = rig.rcv.login_begin(DOIS[1], ACS, landing(ACS, 1))
+        out["state"] = {i.doi: i.state for i in rig.rcv.session().items}[DOIS[1]]
+
+    run_script(rig, step)
+    assert out["begin"].stop == "already_logged_in"
+    assert out["state"] == "pending"
+
+
+def test_claimed_item_without_sso_rule_stays_claimed(rig: Rig, ready: None) -> None:
+    """规则没有 SSO 入口：begin 回 login_required，不动那次领取，扩展照原结论报 not_pdf。"""
+    out: dict[str, Any] = {}
+
+    def step() -> None:
+        assert rig.rcv.claim(DOIS[0], "www.sciencedirect.com").go
+        out["begin"] = rig.rcv.login_begin(
+            DOIS[0], "www.sciencedirect.com", f"https://www.sciencedirect.com/science/article/{0}"
+        )
+        out["state"] = {i.doi: i.state for i in rig.rcv.session().items}[DOIS[0]]
+
+    run_script(rig, step, n=1)
+    assert out["begin"].stop == "login_required"
+    assert out["state"] == "claimed"

@@ -139,10 +139,12 @@ export function createAutologin(ctx) {
 
   /**
    * 5.3 第 1 步。返回 true 表示已接手（导航、等待或已 report）；false 表示请调用方按 8b 原路处理。
-   * @param {{cfg: any, s: import("./protocol.js").SessionInfo, tabId: number, e: any, landing: string, host: string, label: string}} p
+   * soft：由"取回的不是 PDF"触发（5.2 第 2 条）。此时 stop 不 report、交回调用方照原结论报；
+   * already_logged_in 说明这家刚在本会话登录过，本篇可能是在那之前取的，重载重取一次。
+   * @param {{cfg: any, s: import("./protocol.js").SessionInfo, tabId: number, e: any, landing: string, host: string, label: string, soft?: boolean}} p
    */
   async function begin(p) {
-    const { cfg, s, tabId, e, landing, host, label } = p;
+    const { cfg, s, tabId, e, landing, host, label, soft } = p;
     const al = s.autologin;
     if (!al) return false;
     const st = await ctx.getState();
@@ -153,6 +155,15 @@ export function createAutologin(ctx) {
     ctx.log(`login/begin tab=${tabId} ${e.doi} → ${r ? r.status : "连不上"} ${decision ? ("go" in decision && decision.go ? "go" : JSON.stringify(decision)) : "无效"}`);
     if (!decision) return false;
     if (!decision.go) {
+      if (soft && !("wait" in decision)) {
+        if (decision.stop !== "already_logged_in") return false;
+        e.stage = "landing";
+        e.loggedIn = true;
+        await ctx.save();
+        ctx.log(`本会话已登录过该出版商，重取一次 tab=${tabId} ${e.doi}`);
+        await chromeApi.tabs.reload(tabId);
+        return true;
+      }
       if ("wait" in decision) {
         e.stage = "login_wait";
         e.login = { started: now(), submitted: false, awaiting: null };
@@ -177,7 +188,7 @@ export function createAutologin(ctx) {
       return true;
     }
     e.stage = "login";
-    e.login = { started: now(), submitted: false, awaiting: null };
+    e.login = { started: now(), submitted: false, awaiting: null, back: landing };
     await ctx.save();
     deps.timers.set(`login:${tabId}`, al.login_wait_s * 1000);
     try {
@@ -202,20 +213,46 @@ export function createAutologin(ctx) {
     if (!ok || !ok.s.autologin) return ok ? ctx.untrack(tabId) : undefined;
     const { cfg, s } = ok;
     const host = hostOf(url);
-    if (isAuthPage(url, s.autologin.auth_host)) return handleAuthPage(tabId, e, cfg, s, url, documentId);
+    if (isAuthPage(url, s.autologin.auth_host)) {
+      if (e.login && !e.login.left) {
+        e.login.left = true;
+        await ctx.save();
+      }
+      return handleAuthPage(tabId, e, cfg, s, url, documentId);
+    }
+    if (matchRule(host, s.rules) && !e.login?.left) {
+      // 入口本身在出版商主机上（Wiley/Science 的 ssostart、ACS 的 Shibboleth.sso）：还没离开过出版商，不算回来
+      ctx.log(`登录入口页 tab=${tabId} ${e.doi} host=${host}`);
+      return;
+    }
     if (matchRule(host, s.rules)) {
       // 回到出版商主机：登录成功（或用户已完成验证码、二次验证）
       clearTimers(tabId);
       if (e.login?.awaiting) await deps.setBadge("");
       await sendResult(cfg, e, "ok");
+      const back = e.login?.back;
       e.stage = "landing";
       e.loggedIn = true;
       e.login = undefined;
       await ctx.save();
       ctx.log(`登录回到出版商 tab=${tabId} ${e.doi} host=${host}`);
+      // 第一个回到出版商的页常是 SSO 回跳的中转页，机构会话还没完全生效（10d ★ 验收：ACS 403、Wiley 取回网页）。
+      // 回原文章页重新走一遍判定，和登录后才打开的篇目一样。
+      if (back && back !== url) {
+        try {
+          await chromeApi.tabs.update(tabId, { url: back });
+          return;
+        } catch {
+          // 导航不了就在当前页上继续
+        }
+      }
       return ctx.resume(tabId, url);
     }
-    // 途经出版商 SSO、联盟发现页、学校 IdP 等：什么都不做，继续跟踪
+    // 途经联盟发现页、学校 IdP 等：什么都不做，继续跟踪；记下已离开出版商
+    if (e.login && !e.login.left) {
+      e.login.left = true;
+      await ctx.save();
+    }
   }
 
   /**

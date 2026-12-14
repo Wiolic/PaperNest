@@ -56,7 +56,7 @@ export const DOWNLOAD_WAIT_S = 180; // download 取法等浏览器下完的上�
  * @property {import("./analyze.js").PdfCandidate[]} [urls]
  * @property {number} [maxBytes]
  * @property {boolean} [loggedIn]  本篇已走过一次自动登录；之后仍要登录或无权访问就报 no_access，不再登录
- * @property {{started: number, submitted: boolean, awaiting?: "captcha" | "second_factor" | null, requested?: boolean, settleDoc?: string}} [login]
+ * @property {{started: number, submitted: boolean, awaiting?: "captcha" | "second_factor" | null, requested?: boolean, settleDoc?: string, left?: boolean, back?: string}} [login]  left：导去入口后已离开过出版商主机（之后回到出版商才算登录完成）；back：登录前的文章页，登录成功后回到这里重新判定
  */
 
 /**
@@ -74,6 +74,7 @@ export const DOWNLOAD_WAIT_S = 180; // download 取法等浏览器下完的上�
  * @property {string} host
  * @property {"meta" | "template"} method
  * @property {import("./analyze.js").PdfCandidate[]} rest  尚未尝试的候选
+ * @property {number} [tabId]  发起下载的标签页：下完前保持跟踪，取回的不是 PDF 时可转去自动登录
  */
 
 /**
@@ -363,8 +364,7 @@ export function createOrchestrator(deps) {
     const maxBytes = e.maxBytes ?? 0;
 
     if (cfg.fetchMode === "download") {
-      await untrack(tabId);
-      return startDownload(cfg, { doi: e.doi, host: landingHost, rest: urls });
+      return startDownload(cfg, { doi: e.doi, host: landingHost, rest: urls, tabId });
     }
 
     /** @type {{outcome: string, method: "meta" | "template", status?: number}} */
@@ -381,6 +381,7 @@ export function createOrchestrator(deps) {
       last = { outcome: got.outcome, method: cand.method, status: got.status };
       if (got.outcome === "too_large") break;
     }
+    if (last.outcome === "not_pdf" && (await loginAfterNotPdf(cfg, tabId))) return;
     await report(cfg, e, landingHost, last.outcome, { method: last.method, httpStatus: last.status });
     return untrack(tabId);
   }
@@ -414,7 +415,7 @@ export function createOrchestrator(deps) {
         continue;
       }
       const st = await getState();
-      (st.downloads ??= {})[String(id)] = { doi: d.doi, host: d.host, method: cand.method, rest };
+      (st.downloads ??= {})[String(id)] = { doi: d.doi, host: d.host, method: cand.method, rest, tabId: d.tabId };
       await save();
       deps.timers.set(`download:${id}`, DOWNLOAD_WAIT_S * 1000);
       log(`下载 id=${id} ${d.doi} host=${d.host}`);
@@ -423,7 +424,30 @@ export function createOrchestrator(deps) {
       if (item?.state === "complete" || item?.state === "interrupted") await settleDownload(id, item);
       return;
     }
+    if (last?.outcome === "not_pdf" && d.tabId !== undefined && (await loginAfterNotPdf(cfg, d.tabId))) return;
     if (last) await report(cfg, { doi: d.doi }, d.host, last.outcome, { method: last.method, detail: last.detail, httpStatus: last.httpStatus });
+    if (d.tabId !== undefined) await untrack(d.tabId);
+  }
+
+  /**
+   * 规格 08c 5.2 第 2 条：ACS、Wiley 的未登录文章页也带 citation_pdf_url，落地页判成 ok，
+   * 取回来却是网页。此时若本篇还没登录过、会话启用了自动登录，就当"要登录"走一次 begin（soft）。
+   * 返回 true 表示已接手；false 表示请照原结论 report。
+   * @param {Config} cfg
+   * @param {number} tabId
+   */
+  async function loginAfterNotPdf(cfg, tabId) {
+    const st = await getState();
+    const e = st.tracked[String(tabId)];
+    if (!e || e.loggedIn || !e.landing) return false;
+    const s = await fetchSession(cfg);
+    const item = s?.items.find((i) => i.doi === e.doi);
+    if (!s || !s.autologin || s.paused || s.session !== e.session) return false;
+    if (item?.state !== "pending" && item?.state !== "claimed") return false;
+    const host = hostOf(e.landing);
+    const label = matchRule(host, s.rules)?.name ?? host;
+    log(`取回的不是 PDF，试自动登录 tab=${tabId} ${e.doi} host=${host}`);
+    return autologin.begin({ cfg, s, tabId, e, landing: e.landing, host, label, soft: true });
   }
 
   /**
@@ -456,7 +480,9 @@ export function createOrchestrator(deps) {
     let fail;
     if (item?.state === "complete" && downloadLooksPdf(item)) {
       log(`下载完成 id=${id} ${d.doi}`);
-      return report(cfg, { doi: d.doi }, d.host, "handoff", { method: d.method });
+      await report(cfg, { doi: d.doi }, d.host, "handoff", { method: d.method });
+      if (d.tabId !== undefined) await untrack(d.tabId);
+      return;
     }
     if (item?.state === "complete") {
       fail = { outcome: "not_pdf", method: d.method, detail: "下载的不是 PDF" };
@@ -542,6 +568,7 @@ export function createOrchestrator(deps) {
       log(`下载超时 id=${idText} ${d.doi}`);
       // 文件之后若下完，仍由软件的监视目录接住；扩展不取消、不删除下载
       if (dcfg) await report(dcfg, { doi: d.doi }, d.host, "timeout", { method: d.method });
+      if (d.tabId !== undefined) await untrack(d.tabId);
       return;
     }
     const tabId = Number(idText);

@@ -540,7 +540,9 @@ class _ExtHandler:
                 return LoginDecision(go=False, stop=self.paused.reason)
             if self.closed.is_set():
                 return LoginDecision(go=False, stop="session_closed")
-            if cfg is None or w is None or self._state(w) != "pending":
+            # claimed：已领过许可、取回的不是 PDF（未登录页也带 citation_pdf_url，规格 08c 5.2）
+            st = self._state(w) if w is not None else None
+            if cfg is None or w is None or st not in ("pending", "claimed"):
                 return stop
             tpl, rule_hosts, publisher = self._sso_template(host)
             if tpl is None or w.doi is None or normalize_doi(w.doi) in self.login_begun:
@@ -551,8 +553,10 @@ class _ExtHandler:
             if gate.state == "paused":
                 return LoginDecision(go=False, stop=gate.pause_reason or "login_required")
             if gate.state == "running" and gate.owner_doi != w.id:
+                self._reopen_claim(w)
                 return LoginDecision(go=False, wait=True, retry_after_s=30)
             if gate.state == "done" and publisher in gate.done_publishers:
+                self._reopen_claim(w)
                 return LoginDecision(go=False, stop="already_logged_in")
             if gate.attempts >= _MAX_LOGIN_SUBMITS:
                 return LoginDecision(go=False, stop="login_failed")
@@ -562,6 +566,7 @@ class _ExtHandler:
             url = build_sso_url(tpl, idp=cfg.idp_entity_id, landing=landing, rule_hosts=rule_hosts)
             if url is None:
                 return stop
+            self._reopen_claim(w)
             gate.state = "running"
             gate.owner_doi = w.id
             gate.started_at = self.rt.now()
@@ -572,6 +577,18 @@ class _ExtHandler:
         self.job.log(f"自动登录：开始（{publisher}）")
         self.notify()
         return LoginDecision(go=True, sso_url=url)
+
+    def _reopen_claim(self, w: WantedItem) -> None:
+        """已领许可的篇目转去登录：那次请求记成 not_pdf（仍计入限额），放回 pending 以便登录后再领。
+        调用方须持有 lock。"""
+        if self._state(w) != "claimed":
+            return
+        row_id = self.rows.pop(w.id, None)
+        if row_id is not None:
+            self.ctx.state.acquire_log_update(
+                row_id, outcome="not_pdf", detail="未登录，取回的不是 PDF；转自动登录"
+            )
+        self.ext_state[w.id] = "pending"
 
     def login_credentials(self, doi: str, auth_host: str) -> LoginCredentials | None:
         """唯一读取并外发学校账号密码的地方。第 4.3 节六个前提缺一不可；其余一律 None。"""

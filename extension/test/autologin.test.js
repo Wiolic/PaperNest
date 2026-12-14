@@ -68,6 +68,9 @@ function resp(body, status = 200) {
  *   denyHosts?: string[],
  *   pages?: Record<number, string>,
  *   items?: any[],
+ *   pdfBodies?: string[],     取 PDF 地址时依次返回的网页（用完后回真 PDF）
+ *   fetchMode?: "fetch" | "download",
+ *   downloadItem?: any,       download 取法下 searchDownload 的结果
  * }} o
  */
 function harness(o = {}) {
@@ -94,6 +97,7 @@ function harness(o = {}) {
   const inspectQ = [...(o.inspects ?? [])];
   const fillQ = [...(o.fills ?? [])];
   const pages = o.pages ?? {};
+  const pdfQ = [...(o.pdfBodies ?? [])];
   const h = {
     clock: 1_000_000,
     alState: "running",
@@ -166,7 +170,7 @@ function harness(o = {}) {
       calls.posts++;
       return resp('{"result": "caught"}');
     }
-    if (url.startsWith("https://pubs.demo.test/")) return resp(PDF);
+    if (url.startsWith("https://pubs.demo.test/")) return resp(pdfQ.length ? /** @type {string} */ (pdfQ.shift()) : PDF);
     throw new Error("未知请求 " + url);
   };
   const chrome = {
@@ -193,7 +197,7 @@ function harness(o = {}) {
   };
   const make = () =>
     createOrchestrator({
-      getConfig: async () => ({ port: 47615, token: "tok", fetchMode: "fetch" }),
+      getConfig: async () => ({ port: 47615, token: "tok", fetchMode: o.fetchMode ?? "fetch" }),
       fetch: /** @type {any} */ (fakeFetch),
       storage: {
         get: async (k) => store.get(k),
@@ -205,7 +209,7 @@ function harness(o = {}) {
       readPage: async (tabId) => ({ html: pages[tabId] ?? okPage(DOI_A), url: landing(tabId === 2 ? DOI_B : DOI_A) }),
       hasHostAccess: async (url) => !(o.denyHosts ?? []).includes(new URL(url).hostname),
       download: async () => 1,
-      searchDownload: async () => undefined,
+      searchDownload: async () => o.downloadItem,
       notify: async (id, msg) => void calls.notes.push(`${id}:${msg}`),
       setBadge: async (t) => void calls.badges.push(t),
       timers: {
@@ -781,4 +785,139 @@ test("normalizeAuthHost：只许主机名", () => {
   for (const bad of ["", "https://auth.example.edu.cn", "auth.example.edu.cn/ac", "auth.example.edu.cn:8443", "*.example.edu.cn", "localhost", "a b.c", "-a.b.c"]) {
     assert.equal(normalizeAuthHost(bad), null, bad);
   }
+});
+
+// ---- 取回的不是 PDF 再转登录（规格 08c 5.2 第 2 条；未登录的 ACS、Wiley 文章页也带 citation_pdf_url） ----
+
+const HTML_PAGE = "<html><body>article page</body></html>";
+
+/** 落地页判 ok（带 citation_pdf_url），取回的是网页 */
+async function landOkGetHtml(hs, tabId = 1, doi = DOI_A) {
+  hs.pages[tabId] = okPage(doi);
+  await hs.orch.onDoiNavigation(tabId, `https://doi.org/${doi}`);
+  await hs.orch.onCompleted(tabId, landing(doi), `doc-landing-${tabId}`);
+}
+
+test("取回网页 → begin（不先 report）→ 登录回来 → 再 claim → 交付真 PDF", async () => {
+  const hs = harness({ pdfBodies: [HTML_PAGE, HTML_PAGE] });
+  await landOkGetHtml(hs);
+  assert.equal(hs.calls.claims.length, 1);
+  assert.deepEqual(hs.calls.begins, [{ doi: DOI_A, host: "pubs.demo.test", landing: landing(DOI_A) }]);
+  assert.deepEqual(hs.calls.reports, [], "转登录时不报 not_pdf");
+  assert.deepEqual(hs.calls.updates, [{ tabId: 1, url: SSO_URL }]);
+
+  await hs.orch.onCompleted(1, AUTH_URL, "doc-auth");
+  assert.equal(hs.calls.fills.length, 1);
+  await hs.orch.onCompleted(1, landing(DOI_A), "doc-back");
+  assert.deepEqual(hs.calls.results, [{ doi: DOI_A, outcome: "ok" }]);
+  assert.equal(hs.calls.claims.length, 2);
+  assert.equal(hs.calls.posts, 1);
+  assert.deepEqual(hs.calls.reports, []);
+  assert.deepEqual((await hs.orch.getState()).tracked, {});
+});
+
+test("登录后取回的仍是网页：照报 not_pdf，不再 begin", async () => {
+  const hs = harness({ pdfBodies: [HTML_PAGE, HTML_PAGE, HTML_PAGE, HTML_PAGE] });
+  await landOkGetHtml(hs);
+  await hs.orch.onCompleted(1, AUTH_URL, "doc-auth");
+  await hs.orch.onCompleted(1, landing(DOI_A), "doc-back");
+  assert.equal(hs.calls.begins.length, 1);
+  assert.equal(hs.calls.reports.length, 1);
+  assert.equal(hs.calls.reports[0].outcome, "not_pdf");
+  assert.deepEqual((await hs.orch.getState()).tracked, {});
+});
+
+test("会话没开自动登录：取回网页照 8b 报 not_pdf", async () => {
+  const hs = harness({ autologin: null, pdfBodies: [HTML_PAGE, HTML_PAGE] });
+  await landOkGetHtml(hs);
+  assert.deepEqual(hs.calls.begins, []);
+  assert.equal(hs.calls.reports[0].outcome, "not_pdf");
+});
+
+test("begin 回 login_required（如该家没有 SSO 入口）：照报 not_pdf，不通知、不暂停", async () => {
+  const hs = harness({ begin: [{ go: false, stop: "login_required" }], pdfBodies: [HTML_PAGE, HTML_PAGE] });
+  await landOkGetHtml(hs);
+  assert.equal(hs.calls.begins.length, 1);
+  assert.equal(hs.calls.reports.length, 1);
+  assert.equal(hs.calls.reports[0].outcome, "not_pdf");
+  assert.deepEqual(hs.calls.notes, []);
+  assert.deepEqual((await hs.orch.getState()).tracked, {});
+});
+
+test("begin 回 already_logged_in：重载标签页重取一次，仍是网页才报 not_pdf", async () => {
+  const hs = harness({ begin: [{ go: false, stop: "already_logged_in" }], pdfBodies: [HTML_PAGE, HTML_PAGE] });
+  await landOkGetHtml(hs);
+  assert.deepEqual(hs.calls.reloads, [1]);
+  assert.deepEqual(hs.calls.reports, []);
+  assert.equal((await hs.orch.getState()).tracked["1"].loggedIn, true);
+  await hs.orch.onCompleted(1, landing(DOI_A), "doc-reload");
+  assert.equal(hs.calls.claims.length, 2);
+  assert.equal(hs.calls.posts, 1, "重取拿到真 PDF");
+  assert.equal(hs.calls.begins.length, 1);
+});
+
+test("download 取法：浏览器下回网页 → 标签页仍在跟踪 → begin", async () => {
+  const hs = harness({
+    fetchMode: "download",
+    downloadItem: { state: "complete", mime: "text/html", filename: "C:\\dl\\PaperNest\\a.htm" },
+  });
+  await landOkGetHtml(hs);
+  assert.equal(hs.calls.begins.length, 1);
+  assert.deepEqual(hs.calls.reports, []);
+  assert.deepEqual(hs.calls.updates, [{ tabId: 1, url: SSO_URL }]);
+  assert.equal((await hs.orch.getState()).tracked["1"].stage, "login");
+});
+
+test("download 取法：下到真 PDF 后报 handoff 并停止跟踪标签页", async () => {
+  const hs = harness({
+    fetchMode: "download",
+    downloadItem: { state: "complete", mime: "application/pdf", filename: "C:\\dl\\PaperNest\\a.pdf" },
+  });
+  await landOkGetHtml(hs);
+  assert.deepEqual(hs.calls.begins, []);
+  assert.equal(hs.calls.reports[0].outcome, "handoff");
+  assert.deepEqual((await hs.orch.getState()).tracked, {});
+});
+
+test("入口页在出版商主机上（ssostart、Shibboleth.sso）：加载完成不算回到出版商，经认证页提交后回来才算", async () => {
+  const hs = harness();
+  await landOnLogin(hs);
+  await hs.orch.onCompleted(1, SSO_URL, "doc-sso");
+  assert.deepEqual(hs.calls.results, [], "入口页不发 result ok");
+  assert.equal((await hs.orch.getState()).tracked["1"].stage, "login");
+  assert.equal(hs.calls.claims.length, 0);
+
+  await hs.orch.onCompleted(1, IDP_URL, "doc-idp");
+  await hs.orch.onCompleted(1, AUTH_URL, "doc-auth");
+  assert.equal(hs.calls.fills.length, 1, "到认证页照常填写提交");
+  hs.pages[1] = okPage(DOI_A);
+  await hs.orch.onCompleted(1, landing(DOI_A), "doc-back");
+  assert.deepEqual(hs.calls.results, [{ doi: DOI_A, outcome: "ok" }]);
+  assert.equal(hs.calls.posts, 1);
+});
+
+test("入口页直接 302 到认证页（没有入口页 onCompleted）：照常认出回到出版商", async () => {
+  const hs = harness();
+  await landOnLogin(hs);
+  await hs.orch.onCompleted(1, AUTH_URL, "doc-auth");
+  hs.pages[1] = okPage(DOI_A);
+  await hs.orch.onCompleted(1, landing(DOI_A), "doc-back");
+  assert.deepEqual(hs.calls.results, [{ doi: DOI_A, outcome: "ok" }]);
+});
+
+test("登录后先落在出版商的中转页：result ok，但回原文章页再判定，不在中转页上 claim", async () => {
+  const hs = harness({ pdfBodies: [HTML_PAGE, HTML_PAGE] });
+  await landOkGetHtml(hs);
+  await hs.orch.onCompleted(1, AUTH_URL, "doc-auth");
+  const relay = "https://pubs.demo.test/action/ssostart?redirectUri=%2Fdoi%2Fx";
+  await hs.orch.onCompleted(1, relay, "doc-relay");
+  assert.deepEqual(hs.calls.results, [{ doi: DOI_A, outcome: "ok" }]);
+  assert.deepEqual(hs.calls.updates.at(-1), { tabId: 1, url: landing(DOI_A) }, "导航回原文章页");
+  assert.equal(hs.calls.claims.length, 1, "中转页上不 claim");
+  assert.equal((await hs.orch.getState()).tracked["1"].stage, "landing");
+
+  await hs.orch.onCompleted(1, landing(DOI_A), "doc-back");
+  assert.equal(hs.calls.claims.length, 2);
+  assert.equal(hs.calls.posts, 1);
+  assert.deepEqual(hs.calls.reports, []);
 });
