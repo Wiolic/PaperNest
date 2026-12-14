@@ -47,6 +47,7 @@ __all__ = [
     "SelCiteParams",
     "SelCiteResult",
     "SelCiteTarget",
+    "activate_document",
     "apply_cite_selection",
     "apply_cite_selection_job",
     "load_cite_selection_result",
@@ -304,3 +305,9 @@ def apply_cite_selection_job(
 ) -> SelCiteApplyResult:
     """按任务结果里的 target 写入：调用方（MCP）不传 target，免得 agent 编造锚点。"""
     return apply_cite_selection(ctx, load_cite_selection_result(ctx, job_id).target, citekeys)
+
+
+def activate_document(ctx: ServiceContext, doc_key: str | None) -> None:
+    """把那份文档的 Word 窗口提到前台（插入成功后用）；不改文档、不动选区。"""
+    with W._session(ctx, doc_key, write=False) as d:
+        d.activate()

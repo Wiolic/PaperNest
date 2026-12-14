@@ -19,7 +19,7 @@ from papernest.services.citations import CiteResult
 from papernest.services.context import ServiceContext
 from papernest.services.word import REVISION_WARNING, DocReference, DocStatus, StyleInfo
 from papernest.services.word.port import DocInfo
-from papernest.services.word.selcite import SelCiteResult
+from papernest.services.word.selcite import SelCiteResult, SelCiteTarget
 
 # 规格 10 第 9 节的文案；Word 不在时整块显示它
 OFFLINE_TEXT = {
@@ -175,15 +175,18 @@ class CiteView:
     text: str
     result: CiteResult | None
     meta: dict[str, str] = field(default_factory=dict)  # citekey → 期刊 · 年份
+    target: SelCiteTarget | None = None  # Word 选中任务：来源句（插入时插到它的句末）
 
 
 def load_cite_job(ctx: ServiceContext, job_id: str) -> CiteView:
     rec = jobs.get_job(ctx, job_id)
     result: CiteResult | None = None
+    target: SelCiteTarget | None = None
     if rec.result and rec.kind == SELCITE_KIND:
         # 展开成与卡片同形的结果：一条论点（contradict 等照 claim.judged 原样）
         sel = SelCiteResult.model_validate(rec.result)
         result = CiteResult(claims=[sel.claim], llm_calls=sel.llm_calls)
+        target = sel.target
     elif rec.result:
         result = CiteResult.model_validate(rec.result)
     meta: dict[str, str] = {}
@@ -192,7 +195,7 @@ def load_cite_job(ctx: ServiceContext, job_id: str) -> CiteView:
             for j in c.judged:
                 bits = [b for b in (journal_short(ctx, j.journal), str(j.year or "")) if b]
                 meta[j.citekey] = " · ".join(bits)
-    return CiteView(rec, _cite_text(rec), result, meta)
+    return CiteView(rec, _cite_text(rec), result, meta, target)
 
 
 def default_picks(result: CiteResult) -> list[str | None]:
