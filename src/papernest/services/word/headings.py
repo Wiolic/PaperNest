@@ -26,6 +26,31 @@ def is_references_heading(text: str, heading_cfg: str = "References") -> bool:
     return t in _REF_HEADINGS or (bool(h) and t == h)
 
 
+_LOOSE_HEADINGS = frozenset(
+    {
+        "references",
+        "reference",
+        "referencesandnotes",
+        "notesandreferences",
+        "bibliography",
+        "literaturecited",
+        "参考文献",
+    }
+)
+
+
+def is_references_heading_loose(text: str, heading_cfg: str = "References") -> bool:
+    """接管用的宽松判断（规格 10f 第 2.1 节）：不要求标题样式，容许末尾冒号与"参 考 文 献"。
+
+    只在接管时用；10 的既有调用点仍用 `is_references_heading`。
+    """
+    t = _squash(text).rstrip(":：")
+    if not t:
+        return False
+    h = _squash(heading_cfg)
+    return t in _LOOSE_HEADINGS or (bool(h) and t == h)
+
+
 def heading_level(style_name: str) -> int | None:
     """标题样式段返回级别（Title/无数字取 1）；不是标题样式返回 None。
 
