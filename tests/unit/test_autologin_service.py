@@ -296,7 +296,9 @@ def test_packaged_rules_have_expected_sso_platforms() -> None:
     assert by["Wiley"].sso_platform == "atypon" and by["AAAS"].sso_platform == "atypon"
     assert by["ACS"].sso_platform == "shibboleth_sp"
     assert by["Springer Nature (Nature)"].sso_platform == "springer_nature"
-    for name in ("Wiley", "AAAS", "ACS", "Springer Nature (Nature)"):
+    for name in ("Wiley", "ACS"):  # 08c ★ 验收通过（2026-12-15）
+        assert by[name].sso_calibrated is True
+    for name in ("AAAS", "Springer Nature (Nature)"):
         assert by[name].sso_calibrated is False
     for name in ("Elsevier", "Springer Nature (SpringerLink)", "RSC", "Cell Press"):
         assert by[name].sso_platform is None
