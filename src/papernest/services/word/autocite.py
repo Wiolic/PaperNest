@@ -34,6 +34,7 @@ from papernest.services.word.locate import (
 from papernest.services.word.port import (
     BIB_TAG,
     OBJECT_MARK,
+    ControlRef,
     ParagraphText,
 )
 from papernest.services.word.refresh import RefreshResult
@@ -56,7 +57,7 @@ __all__ = [
     "estimate_autocite",
     "prepare_autocite",
     "run_autocite",
-]
+]  # 另有 classify_paragraphs、bib_ranges_of 供 selcite 使用
 
 
 # ---- 参数与结果 ----
@@ -131,12 +132,15 @@ def _clean(text: str) -> str:
     return text.replace(OBJECT_MARK, "")
 
 
-def body_paragraphs(
+def classify_paragraphs(
     paragraphs: list[ParagraphText], bib_ranges: list[tuple[int, int]], heading: str
-) -> tuple[list[ParagraphText], int]:
-    """规格 6.2：返回要分析的段落与被跳过的非空段落数。"""
-    out: list[ParagraphText] = []
-    skipped = 0
+) -> list[tuple[ParagraphText, str]]:
+    """规格 6.2 的逐段判断，自动建议与选中文字引文献（10g）共用。
+
+    kind：`empty`（空段，不计入跳过）、`refs`（参考文献部分，含其标题段）、`heading`（标题样式）、
+    `bib`（参考文献表）、`table`（表格内）、`short`（不足 MIN_PARA_CHARS）、`body`（要分析）。
+    """
+    out: list[tuple[ParagraphText, str]] = []
     in_refs = False
     refs_level: int | None = None  # 参考文献标题段本身的标题级别；非标题样式为 None
     for p in paragraphs:
@@ -145,23 +149,40 @@ def body_paragraphs(
             if level is not None and (refs_level is None or level <= refs_level):
                 in_refs = False
             else:
-                skipped += bool(_clean(p.text).strip())
+                out.append((p, "refs" if _clean(p.text).strip() else "empty"))
                 continue
         if is_references_heading(p.text, heading):
             in_refs, refs_level = True, level
-            skipped += 1
+            out.append((p, "refs"))
             continue
         text = _clean(p.text).strip()
         if not text:
+            out.append((p, "empty"))
             continue
         in_bib = any(a <= p.index <= b for a, b in bib_ranges) or p.style_name in (
             "书目",
             "Bibliography",
         )
-        if level is not None or in_bib or p.in_table or len(text) < MIN_PARA_CHARS:
-            skipped += 1
-            continue
-        out.append(p)
+        if level is not None:
+            out.append((p, "heading"))
+        elif in_bib:
+            out.append((p, "bib"))
+        elif p.in_table:
+            out.append((p, "table"))
+        elif len(text) < MIN_PARA_CHARS:
+            out.append((p, "short"))
+        else:
+            out.append((p, "body"))
+    return out
+
+
+def body_paragraphs(
+    paragraphs: list[ParagraphText], bib_ranges: list[tuple[int, int]], heading: str
+) -> tuple[list[ParagraphText], int]:
+    """规格 6.2：返回要分析的段落与被跳过的非空段落数。"""
+    kinds = classify_paragraphs(paragraphs, bib_ranges, heading)
+    out = [p for p, k in kinds if k == "body"]
+    skipped = sum(1 for _, k in kinds if k not in ("body", "empty"))
     return out, skipped
 
 
@@ -217,15 +238,21 @@ class _Snapshot:
     has_selection: bool = False
 
 
+def bib_ranges_of(controls: list[ControlRef]) -> list[tuple[int, int]]:
+    """参考文献表控件占的主文段落区间（含两端）。"""
+    out: list[tuple[int, int]] = []
+    for c in controls:
+        if c.tag == BIB_TAG and c.story == "main":
+            n = c.text.count("\n") + 1 if c.text else 1
+            out.append((c.para_index, c.para_index + n - 1))
+    return out
+
+
 def _read_document(ctx: ServiceContext, doc: str | None, need_selection: bool) -> _Snapshot:
     with word_lock(), W._com(ctx):
         d = W.resolve_document(W._get_port(ctx), doc)
         paragraphs = d.paragraphs()
-        bibs: list[tuple[int, int]] = []
-        for c in d.controls():
-            if c.tag == BIB_TAG and c.story == "main":
-                n = c.text.count("\n") + 1 if c.text else 1
-                bibs.append((c.para_index, c.para_index + n - 1))
+        bibs = bib_ranges_of(d.controls())
         snap = _Snapshot(d.info.key, d.info.name, paragraphs, bibs)
         if need_selection:
             sel = d.selection()
