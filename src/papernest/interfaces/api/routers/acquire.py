@@ -16,6 +16,7 @@ from papernest.services import acquire as svc
 from papernest.services import acquire_assist as assist_svc
 from papernest.services import acquire_extension as ext_svc
 from papernest.services import acquire_wanted as wanted_svc
+from papernest.services import autologin as login_svc
 from papernest.services.acquire import (
     AcquireParams,
     AcquirePlan,
@@ -26,6 +27,11 @@ from papernest.services.acquire import (
 from papernest.services.acquire_assist import AssistParams, AssistPlan
 from papernest.services.acquire_extension import PairPlan, RevealResult
 from papernest.services.acquire_wanted import WantedAddResult
+from papernest.services.autologin import (
+    AutologinConfigPatch,
+    AutologinConfigPlan,
+    AutologinStatus,
+)
 
 router = APIRouter(tags=["acquire"])
 
@@ -172,3 +178,21 @@ def pair_apply(ctx: CtxDep, response: Response, body: PairBody | None = None) ->
 def reveal_extension(ctx: CtxDep) -> RevealResult:
     """在运行 serve 的机器上打开扩展目录。"""
     return ext_svc.reveal_dir(ctx)
+
+
+# ---- 自动登录学校账号（规格 08c 第 6 节）：只有非秘密配置与状态；没有任何凭据端点 ----
+
+
+@router.get("/acquire/autologin", response_model=AutologinStatus)
+def autologin_status() -> AutologinStatus:
+    return login_svc.autologin_status()
+
+
+@router.post("/acquire/autologin/plan", response_model=AutologinConfigPlan)
+def autologin_plan(body: AutologinConfigPatch) -> AutologinConfigPlan:
+    return login_svc.plan_autologin_config(body)
+
+
+@router.post("/acquire/autologin", response_model=AutologinStatus)
+def autologin_apply(body: AutologinConfigPatch) -> AutologinStatus:
+    return login_svc.apply_autologin_config(body)

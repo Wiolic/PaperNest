@@ -321,6 +321,20 @@ PARITY: list[tuple[str, tuple[str, ...] | None, list[Route], list[str]]] = [
     ("acquire.extension.reveal", None, [("POST", "/api/v1/acquire/extension/reveal")], []),
     ("acquire.extension.status", ("acquire", "extension", "status"), [], []),
     ("acquire.extension.path", ("acquire", "extension", "path"), [], []),
+    # 阶段 10d（规格 08c 第 6 节）：自动登录。账号密码只经 CLI 交互输入，REST 与 MCP 都没有凭据入口
+    (
+        "autologin.status",
+        ("acquire", "autologin", "status"),
+        [("GET", "/api/v1/acquire/autologin")],
+        [],
+    ),
+    (
+        "autologin.config",
+        ("acquire", "autologin", "set"),
+        [("POST", "/api/v1/acquire/autologin/plan"), ("POST", "/api/v1/acquire/autologin")],
+        [],
+    ),
+    ("autologin.credentials", ("acquire", "autologin", "credentials"), [], []),
     # 阶段 10（规格 10 第 10 节）：Word 引用；表移到光标处无 MCP（光标是用户在 Word 里的操作）
     (
         "word.status",

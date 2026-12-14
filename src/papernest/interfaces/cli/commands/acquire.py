@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import contextlib
+import getpass
 import sys
 from pathlib import Path
 from typing import Annotated, Any
@@ -28,6 +29,7 @@ from papernest.services import acquire as svc
 from papernest.services import acquire_assist as assist_svc
 from papernest.services import acquire_extension as ext_svc
 from papernest.services import acquire_wanted as wanted_svc
+from papernest.services import autologin as login_svc
 from papernest.services.ingest import IngestParams, IngestReport
 from papernest.services.jobs import run_foreground
 
@@ -43,6 +45,15 @@ extension_app = typer.Typer(
     no_args_is_help=True,
 )
 acquire_app.add_typer(extension_app, name="extension")
+
+autologin_app = typer.Typer(
+    help=(
+        "自动登录学校账号：assist 期间由扩展代你走一遍出版商的机构登录。\n\n"
+        "账号密码只存系统凭据库（只写不读），用 `credentials` 子命令交互输入，不接受命令行参数。"
+    ),
+    no_args_is_help=True,
+)
+acquire_app.add_typer(autologin_app, name="autologin")
 
 IdsArg = Annotated[list[str] | None, typer.Argument(help="待下载条目编号（acquire list 里看）")]
 
@@ -296,12 +307,20 @@ _EXT_PLAN_TEXT = {
 }
 
 
+_AUTOLOGIN_PLAN_TEXT = {
+    "ready": "已就绪，需要登录时由扩展代走机构登录",
+    "off": "未启用",
+    "incomplete": "未配置完整（见警告）",
+}
+
+
 def assist_plan_lines(plan: assist_svc.AssistPlan) -> list[str]:
     lines = [f"共 {len(plan.items)} 篇；监视目录：{plan.watch_dir}"]
     lines += [f"  {i.title or i.doi}  {i.landing_url}" for i in plan.items]
     lines += [f"  跳过 {x}" for x in plan.skipped]
     lines += [f"警告：{w}" for w in plan.warnings]
     lines.append(f"扩展：{_EXT_PLAN_TEXT[plan.extension]}")
+    lines.append(f"自动登录：{_AUTOLOGIN_PLAN_TEXT[plan.autologin]}")
     return lines
 
 
@@ -319,9 +338,20 @@ def assist_result_lines(r: assist_svc.AssistResult) -> list[str]:
     lines += [f"警告：{w}" for w in r.warnings]
     if r.paused is not None:
         lines.append(f"扩展已暂停（{r.paused.reason}）：{r.paused.hint}")
+    if r.autologin != "unused":
+        lines.append(f"自动登录：{_AUTOLOGIN_RESULT_TEXT[r.autologin]}")
     if r.ingest_hint:
         lines.append(r.ingest_hint)
     return lines
+
+
+_AUTOLOGIN_RESULT_TEXT = {
+    "unused": "未使用",
+    "ok": "成功",
+    "failed": "失败",
+    "second_factor": "需要验证码或二次验证，等你在页面上完成",
+    "timeout": "超时或缺少授权",
+}
 
 
 @acquire_app.command("assist")
@@ -340,6 +370,9 @@ def acquire_assist(
     no_extension: Annotated[
         bool, typer.Option("--no-extension", help="不启动扩展接收端，只监视下载目录")
     ] = False,
+    no_autologin: Annotated[
+        bool, typer.Option("--no-autologin", help="本次不让扩展自动登录学校账号")
+    ] = False,
     apply: Annotated[bool, typer.Option("--apply", help="开始协助；缺省只输出预览")] = False,
     library: LibraryOpt = None,
     as_json: JsonOpt = False,
@@ -354,6 +387,7 @@ def acquire_assist(
                 timeout_minutes=timeout,
                 ingest_after=not no_ingest,
                 extension=not no_extension,
+                autologin=not no_autologin,
             )
         except ValueError as e:
             raise PaperNestError(
@@ -377,6 +411,14 @@ def acquire_assist(
         _finish_with_ingest(sc, rec, result, assist_result_lines(result), as_json)
 
 
+def _autologin_line(s: login_svc.AutologinSummary | None) -> str:
+    if s is None or s.state == "unconfigured":
+        return "未配置"
+    if s.state == "last_failed":
+        return f"上次失败（{s.last_at or '-'}）"
+    return "已就绪"
+
+
 @acquire_app.command("status")
 def acquire_status(
     ctx: typer.Context, library: LibraryOpt = None, as_json: JsonOpt = False
@@ -397,6 +439,7 @@ def acquire_status(
                 f"最近一次机构请求：{st.last_institutional_at or '无'}",
                 f"扩展：{'已配对' if st.extension_paired else '未配对'}"
                 f"（端口 {st.extension_port}）",
+                f"自动登录：{_autologin_line(st.autologin)}",
                 "清单："
                 + ("、".join(f"{k} {v}" for k, v in sorted(st.wanted_counts.items())) or "空"),
             ]
@@ -464,6 +507,161 @@ def extension_path(as_json: JsonOpt = False) -> None:
             typer.echo(_dump({"path": str(d)}))
         else:
             typer.echo(str(d))
+
+
+def _autologin_status_lines(st: login_svc.AutologinStatus) -> list[str]:
+    lines = [
+        f"自动登录：{'已启用' if st.enabled else '未启用'}；{'已就绪' if st.ready else '未就绪'}",
+        f"认证主机：{st.auth_host or '未设置'}",
+        f"IdP entityID：{st.idp_entity_id or '未设置'}",
+        f"学校账号：{'已设置' if st.username_set else '未设置'}；"
+        f"学校密码：{'已设置' if st.password_set else '未设置'}",
+    ]
+    if st.missing:
+        lines.append(f"还缺：{'、'.join(st.missing)}")
+    if st.last is not None:
+        lines.append(
+            f"上次自动登录：{st.last.at} {st.last.outcome}"
+            f"（{st.last.publisher or '-'}，{st.last.auth_host}）"
+        )
+    return lines
+
+
+@autologin_app.command("status")
+def autologin_status_cmd(as_json: JsonOpt = False) -> None:
+    """自动登录的配置、账号密码是否已设置（只显示"已设置/未设置"）、上次结果。"""
+    with _guard(as_json):
+        st = login_svc.autologin_status()
+        _emit(st, as_json, lambda: "\n".join(_autologin_status_lines(st)))
+
+
+@autologin_app.command("set")
+def autologin_set(
+    auth_host: Annotated[
+        str | None,
+        typer.Option("--auth-host", help="学校统一认证页主机名，如 authserver.example.edu.cn"),
+    ] = None,
+    idp: Annotated[str | None, typer.Option("--idp", help="学校 IdP 的 entityID")] = None,
+    enable: Annotated[
+        bool | None, typer.Option("--enable/--disable", help="总开关；缺省不改")
+    ] = None,
+    username_selector: Annotated[
+        str | None, typer.Option("--username-selector", help="账号框选择器；空串 = 自动找")
+    ] = None,
+    password_selector: Annotated[
+        str | None, typer.Option("--password-selector", help="密码框选择器；空串 = 自动找")
+    ] = None,
+    submit_mode: Annotated[
+        str | None, typer.Option("--submit-mode", help="auto / form / click")
+    ] = None,
+    submit_selector: Annotated[
+        str | None, typer.Option("--submit-selector", help="登录按钮选择器；click 模式必填")
+    ] = None,
+    submit_text: Annotated[
+        list[str] | None,
+        typer.Option("--submit-text", help="auto 模式认按钮的文字（可多次，整体替换）"),
+    ] = None,
+    error_marker: Annotated[
+        list[str] | None,
+        typer.Option("--error-marker", help="密码错误提示的文字片段（可多次，整体替换）"),
+    ] = None,
+    second_factor_marker: Annotated[
+        list[str] | None,
+        typer.Option("--second-factor-marker", help="二次验证文字（可多次，整体替换）"),
+    ] = None,
+    login_wait: Annotated[
+        int | None, typer.Option("--login-wait", help="从导去登录入口到回到出版商页面的最长秒数")
+    ] = None,
+    form_wait: Annotated[
+        int | None, typer.Option("--form-wait", help="等认证页登录框渲染出来的最长秒数")
+    ] = None,
+    submit_settle: Annotated[
+        int | None, typer.Option("--submit-settle", help="提交后不跳转时，过多少秒再检查页面")
+    ] = None,
+    apply: Annotated[bool, typer.Option("--apply", help="真正保存；缺省只预览")] = False,
+    as_json: JsonOpt = False,
+) -> None:
+    """改自动登录的非秘密配置（缺省只预览，`--apply` 保存到用户级配置）。"""
+    with _guard(as_json):
+        try:
+            patch = login_svc.AutologinConfigPatch(
+                enabled=enable,
+                auth_host=auth_host,
+                idp_entity_id=idp,
+                username_selector=username_selector,
+                password_selector=password_selector,
+                submit_mode=submit_mode,  # type: ignore[arg-type]  # 模型校验取值
+                submit_selector=submit_selector,
+                submit_texts=submit_text,
+                error_markers=error_marker,
+                second_factor_markers=second_factor_marker,
+                login_wait_seconds=login_wait,
+                form_wait_seconds=form_wait,
+                submit_settle_seconds=submit_settle,
+            )
+        except ValueError as e:
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT, "--submit-mode 须是 auto/form/click"
+            ) from e
+        plan = login_svc.plan_autologin_config(patch)
+        if not apply:
+            _emit(
+                plan,
+                as_json,
+                lambda: "\n".join(
+                    [
+                        f"将改：{'、'.join(plan.changed) or '无变化'}",
+                        *(f"警告：{w}" for w in plan.warnings),
+                        "（预览；加 --apply 保存）",
+                    ]
+                ),
+            )
+            return
+        st = login_svc.apply_autologin_config(patch)
+        _emit(
+            st,
+            as_json,
+            lambda: "\n".join(
+                [f"已保存：{'、'.join(plan.changed) or '无变化'}", *_autologin_status_lines(st)]
+            ),
+        )
+
+
+def _read_username() -> str:
+    return input("学校账号：")
+
+
+def _read_password() -> str:
+    return getpass.getpass("学校密码（输入不回显）：")
+
+
+@autologin_app.command(
+    "credentials", context_settings={"allow_extra_args": True, "ignore_unknown_options": True}
+)
+def autologin_credentials(
+    ctx: typer.Context,
+    delete: Annotated[bool, typer.Option("--delete", help="删除已保存的账号密码")] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="与 --delete 合用：不再确认")] = False,
+    as_json: JsonOpt = False,
+) -> None:
+    """交互输入学校账号密码并存入系统凭据库（只写不读，不接受命令行参数）。"""
+    with _guard(as_json):
+        if ctx.args:
+            # 不回显多出来的参数：它很可能就是被误写在命令行上的密码
+            raise PaperNestError(
+                ErrorCode.INVALID_ARGUMENT,
+                "credentials 不接受命令行参数；请直接运行本命令，按提示输入账号与密码",
+            )
+        if delete:
+            if not yes and not typer.confirm("确定删除系统凭据库里的学校账号密码？"):
+                raise typer.Exit(1)
+            login_svc.delete_institution_credentials()
+            _emit({"deleted": True}, as_json, lambda: "已删除学校账号密码。")
+            return
+        username = _read_username()
+        password = _read_password()
+        login_svc.set_institution_credentials(username, password)
+        _emit({"saved": True}, as_json, lambda: "已保存到系统凭据库（之后只显示“已设置”）。")
 
 
 def _stdin_is_tty() -> bool:

@@ -46,6 +46,7 @@
             "enum": [
               "challenge",
               "login_required",
+              "login_failed",
               "consecutive_failures"
             ],
             "title": "Reason",
@@ -185,6 +186,16 @@
       "AcquireStatus": {
         "additionalProperties": false,
         "properties": {
+          "autologin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutologinSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "batch_limit": {
             "title": "Batch Limit",
             "type": "integer"
@@ -500,6 +511,11 @@
       "AssistParams": {
         "additionalProperties": false,
         "properties": {
+          "autologin": {
+            "default": true,
+            "title": "Autologin",
+            "type": "boolean"
+          },
           "extension": {
             "default": true,
             "title": "Extension",
@@ -549,6 +565,16 @@
       "AssistPlan": {
         "additionalProperties": false,
         "properties": {
+          "autologin": {
+            "default": "off",
+            "enum": [
+              "ready",
+              "off",
+              "incomplete"
+            ],
+            "title": "Autologin",
+            "type": "string"
+          },
           "batch_limit": {
             "default": 0,
             "title": "Batch Limit",
@@ -1010,6 +1036,434 @@
           }
         },
         "title": "AutociteParams",
+        "type": "object"
+      },
+      "AutologinCfg": {
+        "additionalProperties": false,
+        "description": "扩展自动登录机构入口（规格 08c 第 2.1 节）。全部非秘密；账号密码在系统凭据库。",
+        "properties": {
+          "auth_host": {
+            "default": "",
+            "title": "Auth Host",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error_markers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Error Markers",
+            "type": "array"
+          },
+          "form_wait_seconds": {
+            "default": 10,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Form Wait Seconds",
+            "type": "integer"
+          },
+          "idp_entity_id": {
+            "default": "",
+            "title": "Idp Entity Id",
+            "type": "string"
+          },
+          "login_wait_seconds": {
+            "default": 120,
+            "maximum": 1800.0,
+            "minimum": 10.0,
+            "title": "Login Wait Seconds",
+            "type": "integer"
+          },
+          "password_selector": {
+            "default": "",
+            "title": "Password Selector",
+            "type": "string"
+          },
+          "second_factor_markers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Second Factor Markers",
+            "type": "array"
+          },
+          "submit_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "form",
+              "click"
+            ],
+            "title": "Submit Mode",
+            "type": "string"
+          },
+          "submit_selector": {
+            "default": "",
+            "title": "Submit Selector",
+            "type": "string"
+          },
+          "submit_settle_seconds": {
+            "default": 15,
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Submit Settle Seconds",
+            "type": "integer"
+          },
+          "submit_texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Submit Texts",
+            "type": "array"
+          },
+          "username_selector": {
+            "default": "",
+            "title": "Username Selector",
+            "type": "string"
+          }
+        },
+        "title": "AutologinCfg",
+        "type": "object"
+      },
+      "AutologinConfigPatch": {
+        "additionalProperties": false,
+        "description": "只含用户要改的非秘密字段；None 表示不改。",
+        "properties": {
+          "auth_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Host"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "error_markers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Markers"
+          },
+          "form_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form Wait Seconds"
+          },
+          "idp_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idp Entity Id"
+          },
+          "login_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Wait Seconds"
+          },
+          "password_selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Selector"
+          },
+          "second_factor_markers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Factor Markers"
+          },
+          "submit_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "form",
+                  "click"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submit Mode"
+          },
+          "submit_selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submit Selector"
+          },
+          "submit_settle_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submit Settle Seconds"
+          },
+          "submit_texts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submit Texts"
+          },
+          "username_selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username Selector"
+          }
+        },
+        "title": "AutologinConfigPatch",
+        "type": "object"
+      },
+      "AutologinConfigPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AutologinCfg"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AutologinCfg"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "changed"
+        ],
+        "title": "AutologinConfigPlan",
+        "type": "object"
+      },
+      "AutologinLast": {
+        "additionalProperties": false,
+        "description": "上次自动登录结果：不含账号、不含 URL 查询串。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "auth_host": {
+            "title": "Auth Host",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "failed",
+              "second_factor",
+              "captcha",
+              "timeout",
+              "no_permission"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "publisher": {
+            "default": "",
+            "title": "Publisher",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "auth_host",
+          "outcome"
+        ],
+        "title": "AutologinLast",
+        "type": "object"
+      },
+      "AutologinStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_host": {
+            "title": "Auth Host",
+            "type": "string"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "idp_entity_id": {
+            "title": "Idp Entity Id",
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutologinLast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "password_set": {
+            "title": "Password Set",
+            "type": "boolean"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "username_set": {
+            "title": "Username Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "auth_host",
+          "idp_entity_id",
+          "username_set",
+          "password_set",
+          "complete",
+          "ready"
+        ],
+        "title": "AutologinStatus",
+        "type": "object"
+      },
+      "AutologinSummary": {
+        "additionalProperties": false,
+        "description": "`acquire status` 与 MCP 里的一行摘要。",
+        "properties": {
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "last_outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Outcome"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "unconfigured",
+              "last_failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "AutologinSummary",
         "type": "object"
       },
       "Bind": {
@@ -8771,6 +9225,107 @@
           }
         },
         "summary": "Assist Plan",
+        "tags": [
+          "acquire"
+        ]
+      }
+    },
+    "/api/v1/acquire/autologin": {
+      "get": {
+        "operationId": "autologin_status_api_v1_acquire_autologin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutologinStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Autologin Status",
+        "tags": [
+          "acquire"
+        ]
+      },
+      "post": {
+        "operationId": "autologin_apply_api_v1_acquire_autologin_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutologinConfigPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutologinStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Autologin Apply",
+        "tags": [
+          "acquire"
+        ]
+      }
+    },
+    "/api/v1/acquire/autologin/plan": {
+      "post": {
+        "operationId": "autologin_plan_api_v1_acquire_autologin_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutologinConfigPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutologinConfigPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Autologin Plan",
         "tags": [
           "acquire"
         ]
