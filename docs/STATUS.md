@@ -70,7 +70,8 @@
 - **10g 第 2 段**（2026-12-15，执行档，同分支）：三入口——REST `GET /word/selection-target`、`POST /word/cite-selection`（202）、`POST /word/cite-selection/apply`；CLI `word cite-selection`（`--target`、`--apply`、`--yes` 等）；MCP `word_selection_target`、`word_cite_selection`、`word_cite_selection_apply{job_id, citekeys}`；入口对照表与 OpenAPI 快照已补。见"阶段 10g 第 2 段"。
 - **10g 第 3 段**（2026-12-15，执行档，同分支）：界面——`gui/hotkey.py` 全局快捷键、`dialogs/selcite.py` 浮动小窗、设置页新增"写作"一节放快捷键、引文献卡"取 Word 选中"与插到来源句；截图 `docs/screens/10g-*.png`。★ 验收（第 4 段）未做。见"阶段 10g 第 3 段"。
 - **10g 第 1–3 段核对与合并**（2026-12-15，架构档）：三段待决 16 条全部照准；全量 unit+integration+gui 3540 过 1 跳，ruff、pyright 0 错；分支快进合入 main。
-- **下一步**：10g 第 4 段 ★ 验收（用户在场，规格第 8 节）；10f 第 2 段。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
+- **10g 第 4 段 ★ 验收**（2026-12-17，架构档主持，用户在场）：**用户签收**。验收中修 6 处问题、按用户要求加 5 项（快捷键改 Ctrl+Shift+I、小窗可拖可调、提速到约 5 秒、整段分句插、候选标"文中已引 [n]"），规格补 8.1 节；新增 PLAN 10h"入库提速降本"。见"阶段 10g 第 4 段 ★ 验收"。
+- **下一步**：10f 第 2 段；10h 规格（入库提速降本，架构档）。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。阶段 10 第 6 段 ★ 与 10b 第 4 段 ★ 的验收结论另一对话没写进本文件，需要时找用户补。
 
 ## 待用户决定
 
@@ -91,6 +92,13 @@
 - ~~**会议论文等非期刊条目类型**~~：已定（规格 10 第 0.1 节）——正式条目；citekey 中段回退词与导出映射见 DATA_MODEL 第 4 节。
 
 ## 待架构档决定
+
+10g 第 4 段 ★ 验收留下（2026-12-17）：
+
+- **GB/T 7714 编号折叠用连字符还是 en dash**：国标示例为 "[6-8]"，我们统一出 en dash "6–8"（`render.collapse_numbers`）。是否按样式区分待定。
+- **多句分句插只在浮动小窗**：写作页卡片、REST、MCP 对多句目标仍按单句处理（插在最后一句末）。是否把 `apply_cite_selection_parts` 开到三入口待定（REST/MCP 需新参数 `picks{part: keys}`）。
+- **快速模式的思考开关只对 `deepseek.com` 生效**：其他兼容接口不发该参数（照常思考，较慢）。若用户换模型需再看。
+- **候选上限 30→20、分句时每句 10**：为速度调低；漏召回目前没见到，留观察。
 
 阶段 1 中规格没写清、按最保守做法处理的地方：
 
@@ -187,6 +195,34 @@
 - 附带发现（不做进软件）：若让出版商流量走学校 VPN，可能按 IP 直接认机构、无需登录；但用户 FlClash 必须 TUN + 全局，Windows 版无法让指定地址绕过，故不采用。
 
 **待用户决定**：无。
+
+### 阶段 10g 第 4 段 ★ 验收（架构档主持，用户在场，2026-12-17）
+
+**环境**：真实库副本 `D:\Dev\papernest-accept10g`（robocopy 自 `papernest-library`，2709 个文件），虚构验收稿件 `D:\Dev\accept10g-doc\验收稿件-10g.docx`（库外，不进 git），LLM 两档都用 deepseek-v4-flash，ACS 样式。
+
+**结论：签收。** 规格第 8 节五步：
+- 第 2 步 5 句（含中文、句末已有引用、只放光标）：修复后全部插对位置、文献用户认可；位置错误 0（修复前 1 次，见下第 1 条）。
+- 第 3 步 Ctrl+Z 一次撤一处：正常。
+- 第 4 步写作页"取 Word 选中"：修复后插在来源句末（修复前插在光标处，见第 3 条）。
+- 第 5 步跨段选择：提示改用自动建议，文档不变。
+- 追加：整段三句分句插、候选"文中已引 [n]"，用户确认正常。
+
+**修的问题**：
+1. 三击选中整段时 COM 取的段号是下一段（选区终点落在下一段开头），锚点找不到，插入落到光标处插错句。`com.selection()` 改用 `End-1` 定段；无锚点时先核对光标仍在原段且段落未改，否则 `not_located`（不再盲插）。
+2. 编号不折叠（ACS 出 "2,3,4,5"）：citeproc-py 不实现 `collapse="citation-number"`，加 `render.collapse_numbers`（≥3 连号合 en dash）；4 个编号样式的期望文件同步改。
+3. 写作页卡片带来源句找文献后，`open_job` 用任务视图的空 `target` 覆盖了来源句，插入退回光标处：按任务记住来源句（`_job_sources`）。
+4. 小窗无边框、定宽、按排版事件自动定高：看不到底、拖不动，且定高与排版互相触发使主线程空转（插入后"卡很久"，实测插入本身 7 秒内完成）。改为带标题栏的置顶工具窗、只在出结果时定一次高。
+5. 小窗弹出抢焦点，等结果时不能在 Word 里打字：`WA_ShowWithoutActivating`。
+6. 一个中文句子 41 秒：某批判定卡到默认超时。快速模式单次 12 秒超时、立即重试一次。
+
+**提速**（用户要求 5 秒内）：DeepSeek v4 默认开思考，关掉后小调用 2.3→0.8 秒；判定改小批并行。单句实测 4.3–6.2 秒（界面端到端约 9 秒，含读写 Word 与刷新），整段三句约 10 秒。只在 `fast=True`（本功能）生效，引文献卡、自动建议仍按原顺序批。
+
+**踩坑**：
+- 脚本里 `ServiceContext.open` 要 `adapters="online"` 才有 LLM；`papernest job list --json` 在 Git Bash 下要 `PYTHONIOENCODING=utf-8`。
+- `WA_DeleteOnClose` 的小窗交给 `qtbot.addWidget` 时，后台线程回调促使提前删除，qtbot 收尾再关会报 "already deleted"；`test_selcite.py` 改为自建收尾（`isValid` 判断）。
+- 用 Python `write_text` 在 Windows 写源码会变 CRLF，改用 `write_bytes`。
+
+**未做 / 留给用户**：验收副本 `D:\Dev\papernest-accept10g` 与稿件目录 `D:\Dev\accept10g-doc` 未删；界面"最近的库"可能记成了副本，用时切回 `papernest-library`。
 
 ### 阶段 10g 第 1 段（执行档，2026-12-15，分支 `worktree-agent-a9e42c5696b986afd`）
 
