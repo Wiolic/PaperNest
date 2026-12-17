@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
@@ -50,7 +51,7 @@ from papernest.services import jobs, word
 from papernest.services.citations import ClaimResult, Judged
 from papernest.services.cite_ops import CitePlanView, CiteRequest, plan_cite_request
 from papernest.services.papers import PaperSelection
-from papernest.services.word import MAX_CITE_KEYS, SelCiteTarget
+from papernest.services.word import MAX_CITE_KEYS, DocReference, SelCiteTarget
 
 POLL_MS = 700
 TERMINAL = ("succeeded", "failed", "canceled", "interrupted")
@@ -105,9 +106,29 @@ class CandidateRow(QWidget):
         col.addLayout(head)
         if meta:
             col.addWidget(_label(meta, theme.INK_3, 12))
+        # 文中是否已引、编号几（10g ★ 验收用户追加）；读到文档后才显示
+        self.cited_line = _label("", theme.DEEP_BLUE, 12, bold=True)
+        self.cited_line.setVisible(False)
+        col.addWidget(self.cited_line)
         if j.reason:
             col.addWidget(_label(j.reason, theme.INK_2, 12))
         lay.addLayout(col, 1)
+
+    def set_cited(self, cited: bool, number: int | None = None) -> None:
+        """标出这篇已在文中被引（编号类样式带编号）；未引则不显示。"""
+        if not cited:
+            self.cited_line.setVisible(False)
+            return
+        self.cited_line.setText(f"文中已引 [{number}]" if number is not None else "文中已引")
+        self.cited_line.setVisible(True)
+
+
+def mark_cited(rows: Sequence[CandidateRow], refs: Sequence[DocReference]) -> None:
+    """按文档的已引文献表给候选行标"文中已引 [n]"。"""
+    by_key = {r.citekey: r for r in refs}
+    for row in rows:
+        ref = by_key.get(row.citekey)
+        row.set_cited(ref is not None, ref.number if ref is not None else None)
 
 
 class ClaimCard(QFrame):
@@ -160,6 +181,9 @@ class CitePanel(WritingPanel):
         self._polling = False
         # 来源句（10g）：取自 Word 选中；之后"插入所选到 Word"插到它的句末，不是光标处
         self.source: SelCiteTarget | None = None
+        # 卡片带着来源句发起的 cite 任务：结果里没有 target，打开结果时按这里接回来源句
+        # （10g ★ 验收发现：原先打开结果就把来源句清掉，插入退回了光标处）
+        self._job_sources: dict[str, SelCiteTarget] = {}
         self._filling = False
 
         outer = QVBoxLayout(self)
@@ -397,9 +421,12 @@ class CitePanel(WritingPanel):
                 self.go_btn.setEnabled(True)
                 return
             payload = self.request(confirm=True).model_dump(mode="json")
+            source = self.source
 
             def submitted(job_id: object) -> None:
                 self.job_id = str(job_id)
+                if source is not None:
+                    self._job_sources[self.job_id] = source
                 self.state_line.setText(f"预计 {calls} 次调用 · 进行中")
                 self.poll.start()
                 self.load_recent()
@@ -469,8 +496,9 @@ class CitePanel(WritingPanel):
             assert isinstance(view, CiteView)
             self.view = view
             self.fill_text(view.text)
-            self.set_source(view.target)
-            if view.target is not None:
+            target = view.target or self._job_sources.get(job_id)
+            self.set_source(target)
+            if target is not None:
                 self.mode.setCurrentIndex(self.mode.findData("sentence"))
             rec = view.job
             if rec.status == "succeeded" and view.result is not None:
@@ -509,6 +537,23 @@ class CitePanel(WritingPanel):
             self.cards.append(card)
         self.result_stack.setCurrentWidget(self.area)
         self._update_buttons()
+        self._load_cited()
+
+    def _load_cited(self) -> None:
+        """读一次 Word 文档已引的文献，给候选标"文中已引 [n]"；Word 没开等情况静默不标。"""
+        if self.session is None or not self.cards:
+            return
+        ctx = self.session.ctx
+        doc = self.source.doc_key if self.source is not None else self.page.word.doc_arg()
+        cards = list(self.cards)
+
+        def done(refs: object) -> None:
+            assert isinstance(refs, list)
+            for c in cards:
+                if isValid(c):
+                    mark_cited(c.rows, refs)  # pyright: ignore[reportUnknownArgumentType]
+
+        self.run(lambda: word.document_references(ctx, doc), done, lambda _e: None, word=True)
 
     def picked(self) -> list[str]:
         """勾选的 citekey，按论点顺序去重。"""

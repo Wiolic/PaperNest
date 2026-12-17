@@ -11,7 +11,6 @@ from PySide6.QtCore import QByteArray, QSettings
 from papernest.interfaces.gui import hotkey
 from papernest.interfaces.gui.hotkey import (
     DEFAULT_HOTKEY,
-    MOD_ALT,
     MOD_CONTROL,
     MOD_SHIFT,
     MOD_WIN,
@@ -25,8 +24,9 @@ from tests.gui.conftest import FakeHotkeyBackend
 
 def test_parse_default_and_normalization() -> None:
     spec = parse_hotkey(DEFAULT_HOTKEY)
-    assert spec.mods == MOD_CONTROL | MOD_ALT | MOD_SHIFT and spec.vk == ord("C")
-    assert format_hotkey(spec) == "Ctrl+Alt+Shift+C"
+    assert spec.mods == MOD_CONTROL | MOD_SHIFT and spec.vk == ord("I")
+    assert format_hotkey(spec) == "Ctrl+Shift+I"
+    assert format_hotkey(parse_hotkey("ctrl+alt+shift+c")) == "Ctrl+Alt+Shift+C"
     assert hotkey.normalize_hotkey(" shift + alt+CTRL+c ") == "Ctrl+Alt+Shift+C"
     assert hotkey.normalize_hotkey("win+f5") == "Win+F5"
     assert parse_hotkey("Win+F5").mods == MOD_WIN and parse_hotkey("Win+F5").vk == 0x74

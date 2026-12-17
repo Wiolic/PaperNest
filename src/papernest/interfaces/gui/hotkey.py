@@ -14,7 +14,7 @@ from typing import Any, Literal, Protocol
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, QSettings, Signal
 
-DEFAULT_HOTKEY = "Ctrl+Alt+Shift+C"
+DEFAULT_HOTKEY = "Ctrl+Shift+I"
 SHORTCUT_PREF = "selcite/hotkey"
 
 MOD_ALT = 0x0001

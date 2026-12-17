@@ -28,7 +28,12 @@ from papernest.interfaces.gui.main_window import MainWindow  # noqa: E402
 from papernest.interfaces.gui.pages.settings import SettingsPage  # noqa: E402
 from papernest.interfaces.gui.pages.writing import WritingPage  # noqa: E402
 from papernest.services.citations import ClaimResult, Judged  # noqa: E402
-from papernest.services.word import SelCiteResult, read_selection_target  # noqa: E402
+from papernest.services.word import (  # noqa: E402
+    SelCitePartResult,
+    SelCiteResult,
+    insert_citation,
+    read_selection_target,
+)
 from tests.fakes.word import FakeDoc, FakeWord  # noqa: E402
 from tests.gui.sample_library import FEATURED, make_sample_library  # noqa: E402
 
@@ -142,9 +147,11 @@ def main() -> int:
         d.show()
         return d
 
+    insert_citation(ctx, None, [keys[1]])  # 先引一篇，小窗里它标"文中已引 [1]"
     d = dialog()
     d.show_result(res)
-    wait(200)
+    win.word_pool().waitForDone(5000)
+    wait(300)
     shot(d, args.out / "10g-selcite-result.png", 24)
     d.close()
 
@@ -163,6 +170,33 @@ def main() -> int:
     wait(200)
     shot(d, args.out / "10g-selcite-error.png", 24)
     d.close()
+
+    # 多句（★ 验收用户定：整段选中时分句插）
+    doc.set_cursor(0, 0, select=len(S1) + len(S2))
+    mt = read_selection_target(ctx, None)
+    parts = [
+        SelCitePartResult(
+            part=i,
+            claim=ClaimResult(text=p.sentence, needs_citation=True, judged=[]),
+            support=sup,
+            default_keys=[sup[0].citekey],
+        )
+        for i, (p, sup) in enumerate(zip(mt.parts, [support[:3], support[1:3]], strict=True))
+    ]
+    d = dialog()
+    d.show_result(
+        SelCiteResult(
+            target=mt,
+            claim=parts[-1].claim,
+            support=parts[-1].support,
+            default_keys=parts[-1].default_keys,
+            parts=parts,
+        )
+    )
+    wait(200)
+    shot(d, args.out / "10g-selcite-multi.png", 24)
+    d.close()
+    doc.set_cursor(0, 0, select=len(S1))
 
     win.show_page("settings")
     page = win.pages["settings"]

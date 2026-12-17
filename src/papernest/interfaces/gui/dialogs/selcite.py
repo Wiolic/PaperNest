@@ -10,15 +10,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QCursor, QFont, QGuiApplication, QKeyEvent, QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from papernest.core.errors import PaperNestError
 from papernest.core.state import JobRecord
 from papernest.interfaces.gui import theme
 from papernest.interfaces.gui.library_data import journal_short
-from papernest.interfaces.gui.pages.writing_cite import CandidateRow
+from papernest.interfaces.gui.pages.writing_cite import CandidateRow, mark_cited
 from papernest.interfaces.gui.widgets.buttons import ActionButton
 from papernest.interfaces.gui.widgets.common import LinkLine
 from papernest.interfaces.gui.worker import run_in_thread
@@ -26,11 +26,13 @@ from papernest.services import jobs, word
 from papernest.services.word import SelCiteApplyResult, SelCiteParams, SelCiteResult, SelCiteTarget
 
 WIDTH = 460
-POLL_MS = 400
+POLL_MS = 200
 ERROR_CLOSE_MS = 3000
 DONE_CLOSE_MS = 1000
 TERMINAL = ("succeeded", "failed", "canceled", "interrupted")
 SENTENCE_SHOW = 90  # 小窗里最多显示的字数（约两行）
+MIN_W, MIN_H = 360, 160
+MAX_SCREEN_FRAC = 0.8  # 自动定高最多占屏幕高度的比例
 
 
 def _label(text: str, color: str = theme.INK_2, size: float = 12.5, bold: bool = False) -> QLabel:
@@ -51,6 +53,7 @@ class SelRow(CandidateRow):
     """候选行：双击 = 只插这一条。"""
 
     activated = Signal(str)
+    part = -1  # 多句时属于第几句；单句为 -1
 
     def mouseDoubleClickEvent(self, e: QMouseEvent) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton:
@@ -68,19 +71,22 @@ class SelCiteDialog(QWidget):
         super().__init__(parent)
         self.session = session
         self.word_pool = word_pool
-        self.setWindowFlags(
-            Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.FramelessWindowHint
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # 带标题栏的置顶工具窗：能拖、能拉大小、有关闭钮（★ 验收：无边框自定高的小窗
+        # 拉不动、看不全，自动定高还会和排版互相触发、空转）
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowTitle("PaperNest · 引文献")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setFixedWidth(WIDTH)
+        # 弹出时不抢焦点：用户等结果时可以继续在 Word 里打字（★ 验收反馈）
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setMinimumSize(MIN_W, MIN_H)
+        self.resize(WIDTH, MIN_H)
+        self._auto_h: int | None = None  # 上次自动定的高；用户拉过就不再自动改
         self.state = "reading"  # reading / searching / ready / inserting / done / error
         self.target: SelCiteTarget | None = None
         self.result: SelCiteResult | None = None
         self.job_id: str | None = None
         self.rows: list[SelRow] = []
+        self.part_heads: list[QLabel] = []  # 多句时每句的小标题
         self.inserted: SelCiteApplyResult | None = None
         self._polling = False
         self._closing = False
@@ -90,10 +96,7 @@ class SelCiteDialog(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         card = QFrame()
         card.setObjectName("selcite-card")
-        card.setStyleSheet(
-            f"#selcite-card {{ background: {theme.CARD}; border: 1px solid {theme.LINE_2};"
-            " border-radius: 14px; }"
-        )
+        card.setStyleSheet(f"#selcite-card {{ background: {theme.CARD}; border: none; }}")
         outer.addWidget(card)
         self.body = QVBoxLayout(card)
         self.body.setContentsMargins(0, 12, 0, 12)
@@ -114,7 +117,15 @@ class SelCiteDialog(QWidget):
         self.rows_lay = QVBoxLayout(self.rows_box)
         self.rows_lay.setContentsMargins(0, 0, 0, 0)
         self.rows_lay.setSpacing(0)
-        self.body.addWidget(self.rows_box)
+        # 候选多、屏幕矮时整窗不能超出屏幕：候选区放进滚动区，窗高按屏幕可用高度封顶
+        self.rows_scroll = QScrollArea()
+        self.rows_scroll.setWidgetResizable(True)
+        self.rows_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.rows_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rows_scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        self.rows_box.setStyleSheet("background: transparent;")
+        self.rows_scroll.setWidget(self.rows_box)
+        self.body.addWidget(self.rows_scroll, 1)
         self.more_holder: QWidget | None = None
         self.more_line: LinkLine | None = None
         self.contra_label: QLabel | None = None
@@ -159,10 +170,13 @@ class SelCiteDialog(QWidget):
             return
         assert isinstance(target, SelCiteTarget)
         self.target = target
-        self.sentence_line.setText(short_sentence(target.sentence))
         self.state = "searching"
         self.status_line.setText("找文献中…")
-        if target.already_cited:
+        if target.parts:
+            self.sentence_line.setText(f"选中了 {len(target.parts)} 句，逐句找文献")
+        else:
+            self.sentence_line.setText(short_sentence(target.sentence))
+        if target.already_cited and not target.parts:
             self._notice("这句已有引用，插入会合并进去")
         self.fit_height()
         self.submit(target)
@@ -224,6 +238,9 @@ class SelCiteDialog(QWidget):
         self.status_line.setVisible(False)
         self._clear_rows()
         ctx = self.session.ctx
+        if res.parts:
+            self._show_parts(res)
+            return
         if res.target.already_cited:
             self._notice("这句已有引用，插入会合并进去")
         if not res.claim.needs_citation:
@@ -255,6 +272,54 @@ class SelCiteDialog(QWidget):
         if self.rows:
             self.rows[0].box.setFocus()
         self.fit_height()
+        QTimer.singleShot(0, self._refit)
+        self._load_cited()
+
+    def _show_parts(self, res: SelCiteResult) -> None:
+        """多句：按句分组，每句各列前几条、第一条已勾；插入时各插各的句末。"""
+        ctx = self.session.ctx
+        n = len(res.parts)
+        self.sentence_line.setText(f"选中了 {n} 句，逐句找文献")
+        self.notice_line.setText("")
+        self.notice_line.setVisible(False)
+        for pr in res.parts:
+            part = res.target.parts[pr.part]
+            head = f"第 {pr.part + 1} 句：{short_sentence(part.sentence, 48)}"
+            if not pr.claim.needs_citation:
+                head += f"\n（不需要引用：{pr.claim.reason_if_not or '未说明原因'}）"
+            elif not pr.support:
+                head += "\n（库里没有找到支持这句的文献）"
+            elif part.already_cited:
+                head += "（已有引用，会合并进去）"
+            lab = _label(head, theme.INK_2, 12, bold=True)
+            lab.setContentsMargins(14, 6, 14, 2)
+            self.rows_lay.addWidget(lab)
+            self.part_heads.append(lab)
+            if part.anchor is None:
+                lab.setText(head + "\n（这句在段里定位不到，不能插）")
+                continue
+            for i, j in enumerate(pr.support):
+                bits = [b for b in (journal_short(ctx, j.journal), str(j.year or "")) if b]
+                row = SelRow(j, " · ".join(bits), i == 0, lambda _k: None)
+                row.part = pr.part
+                row.activated.connect(lambda k, p=pr.part: self.insert_parts({p: [k]}))
+                row.box.toggled.connect(lambda _on: self._update_buttons())
+                self.rows_lay.addWidget(row)
+                self.rows.append(row)
+        self._update_buttons()
+        if self.rows:
+            self.rows[0].box.setFocus()
+        self.fit_height()
+        QTimer.singleShot(0, self._refit)
+        self._load_cited()
+
+    def picks(self) -> dict[int, list[str]]:
+        """多句：句下标 → 勾了的文献。"""
+        out: dict[int, list[str]] = {}
+        for r in self.rows:
+            if r.box.isChecked() and r.part >= 0:
+                out.setdefault(r.part, []).append(r.citekey)
+        return out
 
     def _toggle_contra(self) -> None:
         if self.contra_label is not None:
@@ -267,6 +332,11 @@ class SelCiteDialog(QWidget):
             r.hide()
             r.deleteLater()
         self.rows = []
+        for h in self.part_heads:
+            self.rows_lay.removeWidget(h)
+            h.hide()
+            h.deleteLater()
+        self.part_heads = []
         for w in (self.more_holder, self.contra_label):
             if w is not None:
                 self.rows_lay.removeWidget(w)
@@ -291,7 +361,28 @@ class SelCiteDialog(QWidget):
 
     def insert_picked(self) -> None:
         """回车 / "插入"：插已勾的；没有可插的时无效。"""
+        if self.result is not None and self.result.parts:
+            self.insert_parts(self.picks())
+            return
         self.insert_keys(self.picked())
+
+    def insert_parts(self, picks: dict[int, list[str]]) -> None:
+        if self.state != "ready" or not picks or self.target is None:
+            return
+        ctx = self.session.ctx
+        target = self.target
+        self.state = "inserting"
+        self.status_line.setText("插入中…")
+        self.status_line.setVisible(True)
+        self._update_buttons()
+
+        def work() -> SelCiteApplyResult:
+            res = word.apply_cite_selection_parts(ctx, target, picks)
+            if res.inserted:
+                word.activate_document(ctx, target.doc_key)
+            return res
+
+        run_in_thread(work, self._on_inserted, self.fail_insert, pool=self.word_pool)
 
     def insert_keys(self, keys: list[str]) -> None:
         if self.state != "ready" or not keys or self.target is None:
@@ -320,11 +411,14 @@ class SelCiteDialog(QWidget):
             self.state = "ready"
             self.status_line.setText("")
             self.status_line.setVisible(False)
-            self._notice("那句话改动过，找不到了，请重新选中")
+            self._notice(res.warnings[-1] if res.warnings else "那句话改动过，找不到了，请重新选中")
             self._update_buttons()
             return
         self.state = "done"
-        self.status_line.setText(f"已插入 {res.rendered_text}")
+        if res.inserted_parts:
+            self.status_line.setText(f"已插入 {res.inserted_parts} 句：{res.rendered_text}")
+        else:
+            self.status_line.setText(f"已插入 {res.rendered_text}")
         self.status_line.setVisible(True)
         if res.at_caret:
             self._notice("没找到句末，已插在选区末尾")
@@ -397,24 +491,72 @@ class SelCiteDialog(QWidget):
 
     # ---- 位置与大小 ----
 
+    def _available(self) -> Any:
+        """小窗所在屏幕的可用区域（没有屏幕时返回 None）。"""
+        screen = (
+            QGuiApplication.screenAt(self.geometry().center()) or QGuiApplication.primaryScreen()
+        )
+        return screen.availableGeometry() if screen is not None else None
+
     def fit_height(self) -> None:
-        """宽度固定、内容有自动换行的字：按"给定宽度下的高度"定窗高，不然换行的标题会被截。"""
+        """按内容定一次窗高（最高到屏幕的 MAX_SCREEN_FRAC），其余靠候选区滚动。
+
+        只在内容变化时由代码调用，不挂在排版事件上；用户拉过窗口大小后不再改。
+        """
+        if self._auto_h is not None and self.height() != self._auto_h:
+            return  # 用户自己调过大小
         lay = self.layout()
         assert lay is not None
-        if self._fitting:
-            return
-        self._fitting = True
-        try:
-            lay.activate()
-            self.setFixedHeight(max(lay.totalHeightForWidth(WIDTH), lay.minimumSize().height()))
-        finally:
-            self._fitting = False
+        lay.activate()
+        self.rows_lay.activate()
+        w = self.width()
+        rows_h = self.rows_lay.totalHeightForWidth(w - 24) if self.rows_lay.count() else 0
+        others = 0
+        for lab in (self.sentence_line, self.status_line, self.notice_line):
+            if not lab.isHidden():
+                others += max(lab.heightForWidth(w - 28), lab.sizeHint().height()) + 6
+        desired = others + rows_h + 24 + 56  # 上下边距 + 按钮行
+        area = self._available()
+        if area is not None:
+            desired = min(desired, int(area.height() * MAX_SCREEN_FRAC))
+        h = max(MIN_H, desired)
+        if h != self.height():
+            self.resize(w, h)
+        self._auto_h = self.height()
+        self._keep_on_screen()
 
-    def event(self, e: QEvent) -> bool:
-        ok = super().event(e)
-        if e.type() == QEvent.Type.LayoutRequest:
-            self.fit_height()  # 子控件第一次排版后字高才准，窗高要跟着改
-        return ok
+    def _load_cited(self) -> None:
+        """读一次文档已引的文献，给候选标"文中已引 [n]"（10g ★ 验收用户追加）；读不到就不标。"""
+        if self.target is None or not self.rows:
+            return
+        ctx = self.session.ctx
+        doc = self.target.doc_key
+        rows = list(self.rows)
+
+        def done(refs: object) -> None:
+            if self._closing:
+                return
+            assert isinstance(refs, list)
+            mark_cited(rows, refs)  # pyright: ignore[reportUnknownArgumentType]
+            self._refit()
+
+        run_in_thread(
+            lambda: word.document_references(ctx, doc), done, lambda _e: None, pool=self.word_pool
+        )
+
+    def _refit(self) -> None:
+        if not self._closing:
+            self.fit_height()
+
+    def _keep_on_screen(self) -> None:
+        area = self._available()
+        if area is None:
+            return
+        fg = self.frameGeometry()
+        x = max(area.left(), min(fg.x(), area.right() - fg.width() + 1))
+        y = max(area.top(), min(fg.y(), area.bottom() - fg.height() + 1))
+        if (x, y) != (fg.x(), fg.y()):
+            self.move(x, y)
 
     def place_near_cursor(self, pos: QPoint | None = None) -> None:
         """出现在鼠标指针右下，越界则贴屏幕边。"""
@@ -429,10 +571,10 @@ class SelCiteDialog(QWidget):
         self.move(x, y)
 
     def show_front(self) -> None:
+        """显示在指针旁、置顶，但不夺焦点（见 WA_ShowWithoutActivating）。"""
         self.place_near_cursor()
         self.show()
         self.raise_()
-        self.activateWindow()
 
 
 class SelCiteController:

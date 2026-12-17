@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
 
 from papernest.interfaces.gui import hotkey
 from papernest.interfaces.gui.dialogs import selcite as dlg_mod
@@ -33,6 +35,19 @@ KEY_C = FEATURED[2][0]
 S1 = "配位环境的不对称会削弱中间体吸附。"
 S2 = "低铱载量的阳极仍可维持工业电流密度。"
 PARA = f"{S1}{S2}"
+
+
+# 小窗关掉即删除（WA_DeleteOnClose）；qtbot 收尾会再关已删的窗而报错，故自己收尾
+_OPEN: list[QWidget] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_open_dialogs():  # type: ignore[no-untyped-def]
+    yield
+    while _OPEN:
+        w = _OPEN.pop()
+        if isValid(w):
+            w.close()
 
 
 def _j(key: str, verdict: str, title: str = "T") -> Judged:
@@ -91,7 +106,7 @@ def _dialog(
 ) -> SelCiteDialog:  # type: ignore[no-untyped-def]
     dlg = SelCiteDialog(win.session, win.word_pool())
     dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-    qtbot.addWidget(dlg)
+    _OPEN.append(dlg)
     dlg.show()
     dlg.show_result(_result(_target(win), support, contra))
     return dlg
@@ -142,9 +157,102 @@ def test_double_click_inserts_only_that_row(qtbot, env) -> None:  # type: ignore
     assert win.session.ctx.state.get_word_cite(cid) == [KEY_B]  # 只插被双击的，不含已勾的第一条
 
 
+def _multi_dialog(qtbot, win: MainWindow, doc: FakeDoc) -> SelCiteDialog:  # type: ignore[no-untyped-def]
+    from papernest.services.word import SelCitePartResult
+
+    doc.set_cursor(0, 0, select=len(PARA))  # 选整段：两句
+    target = _target(win)
+    assert len(target.parts) == 2
+    parts = [
+        SelCitePartResult(
+            part=i,
+            claim=ClaimResult(text=p.sentence, needs_citation=True, judged=[]),
+            support=[_j(k, "support", f"T{k[-3:]}") for k in keys],
+            default_keys=keys[:1],
+        )
+        for i, (p, keys) in enumerate(zip(target.parts, [[KEY_A, KEY_B], [KEY_C]], strict=True))
+    ]
+    res = SelCiteResult(
+        target=target,
+        claim=parts[-1].claim,
+        support=parts[-1].support,
+        default_keys=parts[-1].default_keys,
+        parts=parts,
+    )
+    dlg = SelCiteDialog(win.session, win.word_pool())
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    _OPEN.append(dlg)
+    dlg.show()
+    dlg.show_result(res)
+    return dlg
+
+
+def test_multi_sentence_groups_rows_and_inserts_each_at_own_sentence(qtbot, env) -> None:  # type: ignore[no-untyped-def]
+    # 10g ★ 验收用户定：整段选中时分句插
+    win, doc, _w = env
+    dlg = _multi_dialog(qtbot, win, doc)
+    assert len(dlg.part_heads) == 2 and dlg.part_heads[0].text().startswith("第 1 句：")
+    assert [(r.part, r.citekey, r.box.isChecked()) for r in dlg.rows] == [
+        (0, KEY_A, True),
+        (0, KEY_B, False),
+        (1, KEY_C, True),
+    ]
+    assert dlg.picks() == {0: [KEY_A], 1: [KEY_C]}
+    doc.set_cursor(1, 3)
+    qtbot.keyClick(dlg, Qt.Key.Key_Return)
+    _settle_word(qtbot, win, dlg, "done")
+    c1, c2 = doc.cite_controls()
+    text = doc.para_text(0)
+    assert text.index(c1.text) < text.index(S2[:4]) < text.rindex(c2.text)
+    assert doc.undo_records == ["PaperNest：插入引用"]
+    assert dlg.status_line.text().startswith("已插入 2 句")
+
+
+def test_window_is_resizable_and_user_size_is_kept(qtbot, env) -> None:  # type: ignore[no-untyped-def]
+    # ★ 验收：原无边框小窗拉不动、自动定高与排版互相触发
+    win, doc, _w = env
+    dlg = _multi_dialog(qtbot, win, doc)
+    assert not (dlg.windowFlags() & Qt.WindowType.FramelessWindowHint)
+    assert dlg.minimumHeight() < dlg.maximumHeight() and dlg.minimumWidth() < dlg.maximumWidth()
+    assert not dlg.notice_line.isVisibleTo(dlg)  # 多句不显示整段的"已有引用"提示
+    dlg.resize(520, 300)
+    dlg.fit_height()
+    assert (dlg.width(), dlg.height()) == (520, 300)
+
+
+def test_multi_sentence_double_click_inserts_only_that_sentence(qtbot, env) -> None:  # type: ignore[no-untyped-def]
+    win, doc, _w = env
+    dlg = _multi_dialog(qtbot, win, doc)
+    qtbot.mouseDClick(dlg.rows[1], Qt.MouseButton.LeftButton)
+    _settle_word(qtbot, win, dlg, "done")
+    (c,) = doc.cite_controls()
+    assert win.session.ctx.state.get_word_cite(c.tag.rsplit(":", 1)[-1]) == [KEY_B]
+    assert doc.para_text(0).index(c.text) < doc.para_text(0).index(S2[:4])
+
+
+def test_rows_show_already_cited_number(qtbot, env) -> None:  # type: ignore[no-untyped-def]
+    # 10g ★ 验收用户追加：候选已在文中被引时标出编号
+    from papernest.services import word as W
+
+    win, doc, _w = env
+    doc.set_cursor(1, 2)
+    W.insert_citation(win.session.ctx, None, [KEY_B])
+    doc.set_cursor(0, 0, select=len(S1))
+    dlg = _dialog(qtbot, win, [KEY_A, KEY_B])
+    row_a, row_b = dlg.rows
+    qtbot.waitUntil(lambda: row_b.cited_line.isVisibleTo(dlg), timeout=TIMEOUT)
+    assert row_b.cited_line.text() == "文中已引 [1]"
+    assert not row_a.cited_line.isVisibleTo(dlg)
+
+
 def test_escape_closes_without_touching_document(qtbot, env) -> None:  # type: ignore[no-untyped-def]
     win, doc, _w = env
-    dlg = _dialog(qtbot, win, [KEY_A])
+    # 关掉即删除（WA_DeleteOnClose），不交给 qtbot 收尾，免得收尾时再关一次已删的窗
+    dlg = SelCiteDialog(win.session, win.word_pool())
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dlg.show()
+    dlg.show_result(_result(_target(win), [KEY_A]))
+    win.word_pool().waitForDone(5000)
     closed: list[bool] = []
     dlg.closed.connect(lambda: closed.append(True))
     qtbot.keyClick(dlg, Qt.Key.Key_Escape)
@@ -185,7 +293,7 @@ def test_already_cited_hint_and_needs_citation_false(qtbot, env) -> None:  # typ
     win, _doc, _w = env
     t = _target(win).model_copy(update={"already_cited": True})
     dlg = SelCiteDialog(win.session, win.word_pool())
-    qtbot.addWidget(dlg)
+    _OPEN.append(dlg)
     dlg.show_result(
         SelCiteResult(
             target=t,
@@ -199,7 +307,7 @@ def test_already_cited_hint_and_needs_citation_false(qtbot, env) -> None:  # typ
 def test_start_reads_target_then_submits(qtbot, env, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
     win, _doc, _w = env
     dlg = SelCiteDialog(win.session, win.word_pool())
-    qtbot.addWidget(dlg)
+    _OPEN.append(dlg)
     seen: list[SelCiteTarget] = []
     monkeypatch.setattr(dlg, "submit", seen.append)
     dlg.start()
@@ -213,7 +321,7 @@ def test_start_failure_shows_error_and_auto_closes(qtbot, env) -> None:  # type:
     win, doc, _w = env
     doc.set_cursor(1, 0, select=3)  # 选区太短
     dlg = SelCiteDialog(win.session, win.word_pool())
-    qtbot.addWidget(dlg)
+    _OPEN.append(dlg)
     dlg.start()
     qtbot.waitUntil(lambda: dlg.state == "error", timeout=TIMEOUT)
     assert dlg.status_line.text() == "选中的文字太短"
@@ -272,8 +380,8 @@ def test_main_window_registers_default_and_unregisters_slot(
     qtbot, env, hotkey_backend: FakeHotkeyBackend
 ) -> None:  # type: ignore[no-untyped-def]
     win, _doc, _w = env
-    assert win.hotkey_status.state == "ok" and win.hotkey_status.text == "Ctrl+Alt+Shift+C"
-    assert list(hotkey_backend.registered.values()) == [(7, ord("C"))]
+    assert win.hotkey_status.state == "ok" and win.hotkey_status.text == "Ctrl+Shift+I"
+    assert list(hotkey_backend.registered.values()) == [(6, ord("I"))]
 
 
 def test_main_window_honours_setting_and_off(
@@ -307,7 +415,7 @@ def test_settings_row_shows_default_changes_and_restores(
     win, _doc, _w = env
     panel = _settings_panel(win)
     panel.load()
-    assert panel.edit.text() == "Ctrl+Alt+Shift+C" and not panel.state_line.isVisibleTo(panel)
+    assert panel.edit.text() == "Ctrl+Shift+I" and not panel.state_line.isVisibleTo(panel)
     panel.edit.setText("alt+ctrl+f9")
     panel.commit()
     assert panel.edit.text() == "Ctrl+Alt+F9"
@@ -409,6 +517,54 @@ def test_card_inserts_at_source_sentence_not_caret(qtbot, card) -> None:  # type
     (c,) = doc.cite_controls()
     assert doc.para_text(0).index(c.text) < doc.para_text(0).index(S2[:4])
     assert doc.para_text(1).count(c.text) == 0
+
+
+def test_card_own_cite_job_keeps_source_and_inserts_at_sentence(qtbot, card, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """10g ★ 验收发现：卡片"找文献"发起的是 cite 任务，结果里没有 target；
+    打开结果时曾把来源句清掉，插入就退回了光标处。"""
+    from papernest.services.citations import CiteResult
+
+    win, panel, doc, notices = card
+    ctx = win.session.ctx
+    panel.fetch_btn.clicked.emit()
+    qtbot.waitUntil(lambda: panel.source is not None, timeout=TIMEOUT)
+
+    def fake_submit(kind: str, payload: dict) -> str:  # type: ignore[type-arg]
+        assert kind == "cite"
+        rec = ctx.state.job_create("cite", payload)
+        ctx.state.job_update(rec.id, status="running")
+        claim = ClaimResult(text=S1, needs_citation=True, judged=[_j(KEY_A, "support", "Ti")])
+        res = CiteResult(claims=[claim], llm_calls=2)
+        ctx.state.job_update(rec.id, status="succeeded", result=res.model_dump(mode="json"))
+        return rec.id
+
+    monkeypatch.setattr(win.session.runner, "submit", fake_submit)
+    monkeypatch.setattr(panel, "confirm_calls", lambda _v: True)
+    panel.go_btn.clicked.emit()
+    qtbot.waitUntil(lambda: panel.view is not None and bool(panel.cards), timeout=TIMEOUT)
+    assert panel.source is not None and panel.source_line.isVisibleTo(panel)
+    doc.set_cursor(1, 5)  # 光标挪到别段
+    panel.insert_selected()
+    qtbot.waitUntil(lambda: bool(notices), timeout=TIMEOUT)
+    assert notices[-1].startswith("已插到句末 ")
+    (c,) = doc.cite_controls()
+    assert doc.para_text(0).index(c.text) < doc.para_text(0).index(S2[:4])
+    assert doc.para_text(1).count(c.text) == 0
+
+
+def test_card_rows_show_already_cited_number(qtbot, card) -> None:  # type: ignore[no-untyped-def]
+    from papernest.services import word as W
+
+    win, panel, doc, _n = card
+    doc.set_cursor(1, 2)
+    W.insert_citation(win.session.ctx, None, [KEY_B])
+    doc.set_cursor(0, 0, select=len(S1))
+    panel.open_job(_finished_selection_job(win, [KEY_A, KEY_B]))
+    qtbot.waitUntil(lambda: panel.view is not None and bool(panel.cards), timeout=TIMEOUT)
+    rows = {r.citekey: r for c in panel.cards for r in c.rows}
+    qtbot.waitUntil(lambda: rows[KEY_B].cited_line.isVisibleTo(panel), timeout=TIMEOUT)
+    assert rows[KEY_B].cited_line.text() == "文中已引 [1]"
+    assert not rows[KEY_A].cited_line.isVisibleTo(panel)
 
 
 def test_card_without_source_still_inserts_at_caret(qtbot, card) -> None:  # type: ignore[no-untyped-def]
