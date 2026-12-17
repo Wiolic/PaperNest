@@ -150,6 +150,34 @@ def collapse_punct(runs: Runs) -> Runs:
 _LABEL_RE = re.compile(r"^[(\[]?(\d+)[)\].]?")
 
 
+def collapse_numbers(runs: Runs, delimiter: str) -> Runs:
+    """CSL `collapse="citation-number"`：连续 3 个及以上的编号合并成区间（2,3,4,5 → 2–5）。
+
+    citeproc-py 读了这个属性但不实现（10g ★ 验收发现）。只在编号类样式、样式声明了该属性时调用；
+    只改"数字 + 分隔符 + 数字…"这样的片段，括号与上标等格式不动。
+    """
+    if not delimiter:
+        return runs
+    pat = re.compile(r"\d+(?:" + re.escape(delimiter) + r"\d+)+")
+
+    def sub(m: re.Match[str]) -> str:
+        nums = [int(x) for x in m.group(0).split(delimiter)]
+        out: list[str] = []
+        i = 0
+        while i < len(nums):
+            j = i
+            while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+                j += 1
+            if j - i >= 2:
+                out.append(f"{nums[i]}\u2013{nums[j]}")
+            else:
+                out.extend(str(n) for n in nums[i : j + 1])
+            i = j + 1
+        return delimiter.join(out)
+
+    return [replace(r, text=pat.sub(sub, r.text)) if pat.search(r.text) else r for r in runs]
+
+
 def separate_label(runs: Runs, number: int) -> Runs:
     """局部处理 1（规格 3.4）：编号标签与正文之间补一个空格。
 
@@ -441,6 +469,12 @@ def render(
     second_align = bool(
         kind == "numeric" and default_style.root.bibliography.get("second-field-align")
     )
+    cit = default_style.root.citation
+    collapse_delim = (
+        str(cit.layout.get("delimiter") or "")
+        if kind == "numeric" and cit.get("collapse") == "citation-number"
+        else ""
+    )
 
     outs = [_render_variant(path, v, items, cites) for v in variants]
     default = outs[0]
@@ -448,7 +482,8 @@ def render(
     def citation_runs(idx: int) -> Runs:
         langs = [_item_language(items[k]) for k in cites[idx] if k in items]
         out = outs[_pick_variant(variants, langs)]
-        return fix_punctuation(html_to_runs(out.citations[idx]), punctuation_in_quote=out.piq)
+        runs = fix_punctuation(html_to_runs(out.citations[idx]), punctuation_in_quote=out.piq)
+        return collapse_numbers(runs, collapse_delim) if collapse_delim else runs
 
     bib_runs: list[Runs] = []
     for n, key in enumerate(default.order, 1):

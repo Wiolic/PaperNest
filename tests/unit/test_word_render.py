@@ -11,6 +11,7 @@ from papernest.core.errors import ErrorCode, PaperNestError
 from papernest.services.word.render import (
     BUILTIN_NAMES,
     Run,
+    collapse_numbers,
     fix_punctuation,
     html_to_runs,
     list_styles,
@@ -328,3 +329,38 @@ def test_collapse_double_punctuation() -> None:
     assert "".join(r.text for r in html_to_runs("<i>J. Am. Chem. Soc.</i>. 2020")) == (
         "J. Am. Chem. Soc. 2020"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "delim", "want"),
+    [
+        ("2,3,4,5", ",", "2\u20135"),
+        ("2,3,6", ",", "2,3,6"),
+        ("1,2,3,5,6,7,9", ",", "1\u20133,5\u20137,9"),
+        ("[4,5,6]", ",", "[4\u20136]"),
+        ("7", ",", "7"),
+        ("3, 4, 5", ", ", "3\u20135"),
+    ],
+)
+def test_collapse_numbers(text: str, delim: str, want: str) -> None:
+    assert runs_text(collapse_numbers([Run(text)], delim)) == want
+
+
+def test_render_collapses_consecutive_numbers_only_when_style_says_so() -> None:
+    # 10g ★ 验收：ACS 一处插 4 篇显示成 "2,3,4,5"，样式要求 "2–5"
+    items = {
+        f"k{i}": {
+            "id": f"k{i}",
+            "type": "article-journal",
+            "title": f"T{i}",
+            "author": [{"family": f"A{i}", "given": "B"}],
+            "issued": {"date-parts": [[2020]]},
+            "container-title": "J",
+        }
+        for i in range(1, 6)
+    }
+    cites = [["k1"], ["k2", "k3", "k4", "k5"]]
+    acs = render("american-chemical-society", items, cites)
+    assert runs_text(acs.citations[1]) == "2\u20135"
+    ieee = render("ieee", items, cites)  # IEEE 样式未声明 collapse
+    assert "\u2013" not in runs_text(ieee.citations[1])
