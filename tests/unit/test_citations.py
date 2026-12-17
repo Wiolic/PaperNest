@@ -20,6 +20,7 @@ from papernest.services.citations import (
     CiteResult,
     ClaimResult,
     Judged,
+    analyze_text,
     count_sentences,
     format_cite_text,
     plan_cite,
@@ -65,6 +66,8 @@ class StubLLM:
         *,
         job_id: Any = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> Any:
         self.tiers.append(tier)
         if schema is P7.SegmentResult:
@@ -615,3 +618,32 @@ def test_format_cite_text_old_format() -> None:
     )
     assert "无需引用：过渡句" in out
     assert "另有 3 篇候选超过上限" in out and "没有检索到候选文献" in out
+
+
+def test_fast_mode_judges_small_batches_concurrently_and_turns_thinking_off(lib: Path) -> None:
+    # 10g ★ 验收：Word 选中引文献要快——各批同时送判、批大小按并发上限摊开、关思考
+    import threading
+
+    seen_threads: set[int] = set()
+    thinking: list[bool] = []
+    barrier = threading.Barrier(2, timeout=5)  # 至少两批同时在跑才能过
+
+    class Rec(StubLLM):
+        def complete_json(self, tier: Any, system: str, user: str, schema: Any, **kw: Any) -> Any:
+            thinking.append(kw.get("thinking", True))
+            if schema is not P7.SegmentResult:
+                seen_threads.add(threading.get_ident())
+                if len(seen_threads) <= 2:
+                    barrier.wait()
+            return super().complete_json(tier, system, user, schema, **kw)
+
+    llm = Rec(segment=SEG_ONE, judge=verdicts({}))
+    ctx = make(lib, llm)
+    ctx.library.config.llm.max_concurrency = 4
+    res = analyze_text(ctx, "x", PaperSelection(), 20, NullJob(), mode="sentence", fast=True)
+    sizes = [len(b) for b in llm.judge_batches]
+    n = len(res[0].judged)
+    assert sum(sizes) == n and max(sizes) <= max(1, -(-n // 4)) and len(sizes) >= 2
+    assert len(seen_threads) >= 2 and thinking and not any(thinking)
+    ranks = [j.rank for j in sorted(res[0].judged, key=lambda j: j.rank)]
+    assert ranks == list(range(1, n + 1))  # 并发不打乱原检索名次

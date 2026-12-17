@@ -67,6 +67,8 @@ class KnowledgeLLM:
         *,
         job_id: Any = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> Any:
         kind = self._kind(schema)
         with self._lock:

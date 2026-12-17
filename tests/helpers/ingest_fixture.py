@@ -157,6 +157,8 @@ class FixtureLLM:
         *,
         job_id: str | None = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> M:
         m = MARKER_RE.search(user)
         assert m is not None, "FixtureLLM：消息里没有样例标记 [fx:<id>]"

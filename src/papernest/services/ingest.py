@@ -115,6 +115,8 @@ class CountingLLM:
         *,
         job_id: str | None = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> M:
         with self._lock:
             self.calls += 1
@@ -127,7 +129,16 @@ class CountingLLM:
             if on_event is not None:
                 on_event(text)
 
-        return self._inner.complete_json(tier, system, user, schema, job_id=job_id, on_event=hook)
+        return self._inner.complete_json(
+            tier,
+            system,
+            user,
+            schema,
+            job_id=job_id,
+            on_event=hook,
+            thinking=thinking,
+            timeout=timeout,
+        )
 
     def complete_text(
         self, tier: Tier, system: str, user: str, *, job_id: str | None = None

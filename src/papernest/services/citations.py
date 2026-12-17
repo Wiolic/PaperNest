@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -24,6 +26,9 @@ from papernest.services.papers import PaperSelection, select_papers
 
 CHUNK_CHARS = 6000
 BATCH_SIZE = P6.BATCH_SIZE
+# 快速路径（Word 选中引文献）单次请求超时：一批 5 篇关思考通常 2–5 s；卡住的请求等满默认超时
+# 会把整次拖到 30 s 以上（10g ★ 验收实测），短超时后立刻重发
+FAST_TIMEOUT = 12.0
 MAX_TEXT_CHARS = 200_000  # 防止误传整本书：超过即拒绝，而不是悄悄花掉几十次调用
 FTS_COLUMNS = ("title", "keywords", "body")  # 见 notes_fts：没有单独的 system / key_results 列
 MISSING_REASON = "模型未给出判断"
@@ -213,6 +218,7 @@ def _segment(
     text: str,
     job: JobHandle,
     calls: list[int],
+    fast: bool = False,
 ) -> list[_Claim]:
     llm = ctx.require_llm()
     system = P7.render_system()
@@ -235,6 +241,8 @@ def _segment(
             P7.SegmentResult,
             job_id=job.job_id,
             on_event=on_event,
+            thinking=False,
+            timeout=FAST_TIMEOUT if fast else None,
         )
         for c in out.claims:
             phrases = P7.regex_to_phrases(c.keyword_regex) if c.needs_citation else []
@@ -293,6 +301,7 @@ def _judge_claim(
     max_candidates: int,
     job: JobHandle,
     calls: list[int],
+    fast: bool = False,
 ) -> ClaimResult:
     result = ClaimResult(text=claim.text, needs_citation=claim.needs_citation)
     if not claim.needs_citation:
@@ -312,18 +321,26 @@ def _judge_claim(
     sec = {s.id: s.heading for s in ctx.library.config.note.sections}
     headings = (sec.get("method_points", "方法要点"), sec.get("key_results", "关键图表与数据"))
 
+    lock = threading.Lock()  # 各批并发：计数器与日志顺序要护住
+
     def on_event(msg: str) -> None:
-        calls[0] += 1
+        with lock:
+            calls[0] += 1
         job.log(f"P06 {msg}")
 
-    judged: dict[str, Judged] = {}
-    for start in range(0, len(ranked), BATCH_SIZE):
+    # fast（Word 选中引文献）：各批同时送判，批大小按并发上限摊开，让最慢的一批尽量短
+    # （10g ★ 验收：顺序跑 3 批要 60–85 s）。其余入口仍按每批 BATCH_SIZE 顺序送判。
+    workers = max(1, ctx.library.config.llm.max_concurrency) if fast else 1
+    size = max(1, min(BATCH_SIZE, math.ceil(len(ranked) / workers))) if fast else BATCH_SIZE
+    batches = [(i, ranked[i : i + size]) for i in range(0, len(ranked), size)]
+
+    def judge_batch(batch: list[str]) -> tuple[dict[str, P6.JudgeItem], str]:
         job.check_cancelled()
-        batch = ranked[start : start + BATCH_SIZE]
         cands = [_candidate_view(ctx, selected[ck]) for ck in batch]
         got: dict[str, P6.JudgeItem] = {}
         try:
-            calls[0] += 1
+            with lock:
+                calls[0] += 1
             out = llm.complete_json(
                 "summarize",
                 system,
@@ -331,16 +348,27 @@ def _judge_claim(
                 P6.schema_for(batch),
                 job_id=job.job_id,
                 on_event=on_event,
+                thinking=False,
+                timeout=FAST_TIMEOUT if fast else None,
             )
         except PaperNestError as e:
             if e.code in _CREDENTIAL_CODES or e.code == ErrorCode.CANCELLED:
                 raise
             job.log(f"[P06] 一批判断失败，该批补 unclear：{e.message[:200]}")
-            fail = f"判断失败：{e.message[:100]}"
-        else:
-            fail = MISSING_REASON
-            for item in out.judgments:
-                got.setdefault(item.citekey, item)  # 重复条目取第一条
+            return got, f"判断失败：{e.message[:100]}"
+        for item in out.judgments:
+            got.setdefault(item.citekey, item)  # 重复条目取第一条
+        return got, MISSING_REASON
+
+    if workers == 1 or len(batches) == 1:
+        outcomes = [judge_batch(b) for _, b in batches]
+    else:
+        with ThreadPoolExecutor(max_workers=min(workers, len(batches))) as pool:
+            futures = [pool.submit(judge_batch, b) for _, b in batches]
+            outcomes = [f.result() for f in futures]  # 按批次顺序取，异常原样抛出
+
+    judged: dict[str, Judged] = {}
+    for (start, batch), (got, fail) in zip(batches, outcomes, strict=True):
         missing: list[str] = []
         for offset, ck in enumerate(batch):
             row = selected[ck]
@@ -376,6 +404,7 @@ def analyze_text(
     calls: list[int] | None = None,
     selected: dict[str, PaperRow] | None = None,
     report_progress: bool = True,
+    fast: bool = False,
 ) -> list[ClaimResult]:
     """对一段文字做"拆论点（P07）→ 检索 → 判断（P06）"，`run_cite` 与 Word 自动建议共用。
 
@@ -395,7 +424,7 @@ def analyze_text(
     if mode == "sentence" and user_kw:
         claims = [_Claim(text=text, needs_citation=True, reason_if_not=None, phrases=user_kw)]
     else:
-        claims = _segment(ctx, mode, text, job, calls)
+        claims = _segment(ctx, mode, text, job, calls, fast)
     total = len(claims)
     if report_progress:
         job.progress(0, total, "")
@@ -403,7 +432,7 @@ def analyze_text(
     for i, claim in enumerate(claims):
         if report_progress:
             job.progress(i, total, claim.text[:30])
-        results.append(_judge_claim(ctx, claim, selected, max_candidates, job, calls))
+        results.append(_judge_claim(ctx, claim, selected, max_candidates, job, calls, fast))
     if report_progress:
         job.progress(total, total, "")
     return results

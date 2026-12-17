@@ -103,6 +103,8 @@ class ScriptedLLM:
         *,
         job_id: str | None = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> M:
         self.calls.append(("json", tier, system, user))
         item = self._json.pop(0)

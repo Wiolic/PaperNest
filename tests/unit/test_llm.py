@@ -278,3 +278,31 @@ def test_backoff_without_cancel_hook_sleeps_in_one_piece() -> None:
     llm, _ = make([Reply(status=503), GOOD], sleeps=sleeps)
     assert llm.complete_json("extract", "s", "u", Out).n == 1
     assert sleeps == [2.0]
+
+
+def test_thinking_off_only_sent_to_deepseek() -> None:
+    # 10g ★ 验收：DeepSeek v4 默认开思考，引文献的判断题关掉后快约 3 倍
+    llm, tr = make([GOOD, GOOD], cfg=LlmCfg(base_url="https://api.deepseek.com"))
+    llm.complete_json("summarize", "sys", "usr", Out, thinking=False)
+    llm.complete_json("summarize", "sys", "usr", Out)
+    assert tr.bodies[0]["thinking"] == {"type": "disabled"}
+    assert "thinking" not in tr.bodies[1]
+    # 别家兼容端点可能不认这个字段：不发
+    other, tr2 = make([GOOD])
+    other.complete_json("summarize", "sys", "usr", Out, thinking=False)
+    assert "thinking" not in tr2.bodies[0]
+
+
+def test_short_timeout_retries_immediately_without_backoff() -> None:
+    # 10g ★ 验收：一批请求卡住要等满超时（30 s 以上）；快速路径给短超时，超时立刻重发
+    calls = {"n": 0}
+
+    def stall_once(request: httpx.Request) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ReadTimeout("stalled", request=request)
+
+    sleeps: list[float] = []
+    llm, tr = make([GOOD], sleeps=sleeps, on_request=stall_once)
+    out = llm.complete_json("summarize", "sys", "usr", Out, timeout=5.0)
+    assert out.answer == "ok" and calls["n"] == 2 and sleeps == []

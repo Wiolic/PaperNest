@@ -69,6 +69,8 @@ class WebLLM:
         *,
         job_id: str | None = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> M:
         with self._lock:
             self.calls.append((system, user))

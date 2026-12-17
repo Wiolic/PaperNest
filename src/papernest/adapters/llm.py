@@ -48,6 +48,11 @@ def _emit(on_event: Callable[[str], None], text: str) -> None:
         log.warning("LLM 事件回调失败", exc_info=False)
 
 
+def _supports_thinking_switch(base_url: str) -> bool:
+    """只有 DeepSeek 官方端点确认接受 `thinking` 字段；别家 OpenAI 兼容端点可能因未知字段报 400。"""
+    return "deepseek.com" in (base_url or "").lower()
+
+
 def _retry_after(headers: Any) -> float:
     try:
         return max(0.0, float(headers.get("retry-after", "")))
@@ -137,12 +142,19 @@ class OpenAICompatLLM:
         json_mode: bool,
         job_id: str | None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> tuple[str, str | None]:
         openai = self._openai
         model = self._model(tier)
         kwargs: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0}
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if not thinking and _supports_thinking_switch(self._cfg.base_url):
+            # DeepSeek v4 默认开思考：短判断题关掉后快约 3 倍（10g ★ 验收实测 85 s → 18 s）
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         last_status: int | None = None
         for attempt in range(self._max_retries + 1):
             wait = 0.0
@@ -170,6 +182,13 @@ class OpenAICompatLLM:
             except (openai.APIConnectionError, openai.APITimeoutError):
                 last_status = None
                 reason = "连接失败或超时"
+                if timeout is not None:
+                    # 调用方要快（短超时）：卡住的请求立刻重发，不再退避等待
+                    if attempt == self._max_retries:
+                        break
+                    if on_event is not None:
+                        _emit(on_event, f"重试 {attempt + 1}：{reason}")
+                    continue
             else:
                 # 部分兼容端点会以 200 返回 choices 为 null/空（内容过滤、上游报错）：按可重试处理
                 if not resp.choices:
@@ -202,7 +221,13 @@ class OpenAICompatLLM:
         *,
         job_id: str | None = None,
         on_event: Callable[[str], None] | None = None,
+        thinking: bool = True,
+        timeout: float | None = None,
     ) -> M:
+        """`thinking=False`：要求关闭模型的思考模式（只对认得这个开关的端点发送）。
+
+        `timeout`：单次请求的超时（秒），覆盖配置里的；给了就表示要快，超时后立刻重发。
+        """
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -211,7 +236,13 @@ class OpenAICompatLLM:
         raw = ""
         for round_no in range(2):
             raw, finish = self._chat(
-                tier, messages, json_mode=True, job_id=job_id, on_event=on_event
+                tier,
+                messages,
+                json_mode=True,
+                job_id=job_id,
+                on_event=on_event,
+                thinking=thinking,
+                timeout=timeout,
             )
             problem: str | None = None
             if finish == "length":
