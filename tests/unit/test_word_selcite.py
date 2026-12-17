@@ -19,6 +19,7 @@ from papernest.services.word.selcite import (
     SelCiteResult,
     SelCiteTarget,
     apply_cite_selection,
+    apply_cite_selection_parts,
     read_selection_target,
 )
 from papernest.services.word.store import parse
@@ -332,6 +333,26 @@ def test_apply_without_anchor_inserts_at_caret(lib: Path) -> None:
     assert doc.para_text(0).endswith(res.rendered_text) and len(doc.undo_records) == 1
 
 
+def test_apply_without_anchor_refuses_when_caret_moved(lib: Path) -> None:
+    """等结果时用户在 Word 里点到了别段（小窗不抢焦点）：不能插在新光标处。"""
+    doc, word = _doc(f"{S1} {S1}", S3)
+    ctx, t = _target(lib, doc, word, 0, len(S1) + 1, len(S1))
+    assert t.anchor is None
+    doc.set_cursor(1, 5)
+    res = apply_cite_selection(ctx, t, [CK1])
+    assert res.not_located and not res.inserted and not res.at_caret
+    assert doc.cite_controls() == [] and doc.undo_records == []
+    assert any("光标已经离开" in w for w in res.warnings)
+
+
+def test_apply_without_anchor_refuses_when_paragraph_edited(lib: Path) -> None:
+    doc, word = _doc(f"{S1} {S1}")
+    ctx, t = _target(lib, doc, word, 0, len(S1) + 1, len(S1))
+    doc._para_at(0).items.extend(" More.")  # pyright: ignore[reportPrivateUsage]
+    res = apply_cite_selection(ctx, t, [CK1])
+    assert res.not_located and doc.cite_controls() == []
+
+
 def test_apply_validation_errors_and_wrong_document(lib: Path) -> None:
     doc, word = _basic()
     ctx, t = _target(lib, doc, word, 1, 0, len(S1))
@@ -363,7 +384,7 @@ def test_apply_rejects_protected_document(lib: Path) -> None:
 
 def test_sel_cite_params_defaults() -> None:
     p = SelCiteParams()
-    assert p.max_candidates == 30 and p.keywords == [] and p.doc is None
+    assert p.max_candidates == 20 and p.keywords == [] and p.doc is None
     assert p.selection == PaperSelection()
 
 
@@ -392,3 +413,76 @@ def test_recent_list_mixes_cite_and_word_selection_and_loads_both(lib: Path) -> 
     assert view.text == S1 and view.result is not None
     assert [c.text for c in view.result.claims] == [S1]
     assert [j.citekey for j in view.result.claims[0].judged if j.verdict == "support"] == [CK2]
+
+
+# ---- 多句（10g ★ 验收：整段选中时分句插） ----
+
+S_LAST = "Zebrafish models were not used in this particular study."
+
+
+def test_target_with_several_sentences_has_parts_and_last_anchor(lib: Path) -> None:
+    doc, word = _basic()
+    ctx, t = _target(lib, doc, word, 1, 0, len(P_BODY))
+    assert [p.sentence for p in t.parts] == [S1, S2, S_LAST]
+    assert all(p.anchor for p in t.parts) and t.anchor == t.parts[-1].anchor
+    # 只选一句：没有 parts，照旧
+    _ctx2, t1 = _target(lib, doc, word, 1, 0, len(S1))
+    assert t1.parts == []
+
+
+def test_too_many_sentences_rejected(lib: Path) -> None:
+    body = " ".join(f"Sentence number {i} is about ruthenium oxide." for i in range(8))
+    doc, word = _doc(body)
+    doc.set_cursor(0, 0, select=len(body))
+    _invalid(_ctx_for(lib, word), "一次最多选")
+
+
+def test_run_parts_judges_each_sentence(lib: Path) -> None:
+    doc, word = _basic()
+    doc.set_cursor(1, 0, select=len(P_BODY))
+    res = _run(_ctx_for(lib, word))
+    assert [pr.part for pr in res.parts] == [0, 1, 2]
+    assert all(pr.default_keys == [CK1] for pr in res.parts)
+    assert res.claim == res.parts[-1].claim and res.llm_calls >= 3
+
+
+def test_apply_parts_inserts_each_at_own_sentence_end_in_one_undo(lib: Path) -> None:
+    doc, word = _basic()
+    ctx, t = _target(lib, doc, word, 1, 0, len(P_BODY))
+    doc.set_cursor(2, 3)  # 光标挪走也不影响
+    res = apply_cite_selection_parts(ctx, t, {0: [CK1], 1: [CK2]})
+    assert res.inserted and res.inserted_parts == 2 and res.skipped_parts == 0
+    assert doc.undo_records == ["PaperNest：插入引用"] and doc.writes_outside_undo == []
+    assert doc.calls.count("create_bibliography_at_end") == 1
+    c1, c2 = doc.cite_controls()
+    text = doc.para_text(1)
+    assert f"long periods{c1.text}. Their" in text
+    assert f"of the oxide{c2.text}. Zebrafish" in text
+    assert "Zebrafish" in text and text.endswith("particular study.")  # 第 3 句没勾，不插
+
+
+def test_apply_parts_skips_sentence_that_is_gone(lib: Path) -> None:
+    doc, word = _basic()
+    ctx, t = _target(lib, doc, word, 1, 0, len(P_BODY))
+    para = doc._para_at(1)  # pyright: ignore[reportPrivateUsage]
+    new = P_BODY.replace("depends strongly on the surface structure of the oxide", "changed")
+    para.items[:] = list(new)
+    res = apply_cite_selection_parts(ctx, t, {0: [CK1], 1: [CK2]})
+    assert res.inserted_parts == 1 and res.skipped_parts == 1
+    assert any("第 2 句找不到了" in w for w in res.warnings)
+    (c,) = doc.cite_controls()
+    assert f"long periods{c.text}." in doc.para_text(1)
+
+
+def test_apply_parts_validation(lib: Path) -> None:
+    doc, word = _basic()
+    ctx, t = _target(lib, doc, word, 1, 0, len(P_BODY))
+    for picks, code in (
+        ({}, ErrorCode.INVALID_ARGUMENT),
+        ({7: [CK1]}, ErrorCode.INVALID_ARGUMENT),
+        ({0: ["nope-key"]}, ErrorCode.CITEKEY_NOT_FOUND),
+    ):
+        with pytest.raises(PaperNestError) as e:
+            apply_cite_selection_parts(ctx, t, picks)
+        assert e.value.code == code
+    assert doc.calls == []

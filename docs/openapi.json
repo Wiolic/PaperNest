@@ -7602,6 +7602,11 @@
             "title": "Inserted",
             "type": "boolean"
           },
+          "inserted_parts": {
+            "default": 0,
+            "title": "Inserted Parts",
+            "type": "integer"
+          },
           "not_located": {
             "default": false,
             "title": "Not Located",
@@ -7621,6 +7626,11 @@
             "default": "",
             "title": "Rendered Text",
             "type": "string"
+          },
+          "skipped_parts": {
+            "default": 0,
+            "title": "Skipped Parts",
+            "type": "integer"
           },
           "warnings": {
             "items": {
@@ -7659,7 +7669,7 @@
             "type": "array"
           },
           "max_candidates": {
-            "default": 30,
+            "default": 20,
             "maximum": 200.0,
             "minimum": 1.0,
             "title": "Max Candidates",
@@ -7670,6 +7680,37 @@
           }
         },
         "title": "SelCiteParams",
+        "type": "object"
+      },
+      "SelCitePart": {
+        "description": "选区里的一句（选区含两句以上时才有）。",
+        "properties": {
+          "already_cited": {
+            "title": "Already Cited",
+            "type": "boolean"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence",
+          "anchor",
+          "already_cited"
+        ],
+        "title": "SelCitePart",
         "type": "object"
       },
       "SelCiteTarget": {
@@ -7704,6 +7745,13 @@
           "para_index": {
             "title": "Para Index",
             "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SelCitePart"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "sentence": {
             "title": "Sentence",

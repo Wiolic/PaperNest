@@ -587,7 +587,12 @@ class ComDoc:
         pos = int(caret.Start)
         para_index = -1  # 光标在页眉、脚注等非主文流里时为 -1
         if int(caret.StoryType) == _WD_MAIN_STORY:
-            para_index = self._index_of(pos)
+            if has_selection:
+                # 三击选整段时选区含段落标记，末端已落到下一段开头：按最后一个实际字符算段
+                full_rng = sel.Range
+                para_index = self._index_of(max(int(full_rng.Start), int(full_rng.End) - 1))
+            else:
+                para_index = self._index_of(pos)
         in_control: str | None = None
         parent = caret.ParentContentControl
         if parent is not None and str(parent.Tag or "").startswith("papernest:"):
